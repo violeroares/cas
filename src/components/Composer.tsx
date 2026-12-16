@@ -3,7 +3,9 @@ import { ContextMeter } from './Context'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { BRANCHES, ENVIRONMENTS, FOLDERS, PERMS, PLUGINS, SLASH } from '../data'
-import { getState, openMenu, openModal, set, stop, toast, updateConv, useS } from '../store'
+import { getState, openMenu, openModal, set, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
+import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
+  unsupportedChatFile, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import type { Conv, Kind, MenuItem } from '../types'
 
 const thumb = (file: File) => new Promise<string>((resolve, reject) => {
@@ -26,13 +28,14 @@ const thumb = (file: File) => new Promise<string>((resolve, reject) => {
   image.src = source
 })
 
-type Attachment = { id: string; name: string; url?: string }
+const noFiles: ChatDraftFile[] = []
 
 const Wave = () => <Icon n="wave" s={16} />
 
 interface Props { kind: Kind; conv?: Conv; draftKey: string; home?: boolean; placeholder?: string; busy?: boolean; onSubmit: (t: string, images?: string[]) => void | boolean
+  onAttachmentSubmit?: (text: string, uploads: ChatUpload[], attachments: ChatAttachment[], rejected: (id: string) => void) => boolean
   local?: any; setLocal?: (p: any) => void }
-export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubmit, local, setLocal }: Props) {
+export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubmit, onAttachmentSubmit, local, setLocal }: Props) {
   const piChat = kind === 'chat' && (home || conv?.runtime === 'pi' || (conv?.runtime !== 'prototype' && !conv?.projectId))
   const pending = (items: MenuItem[]) => piChat
     ? items.map(item => item.sep || item.header || item.search ? item : { ...item, disabled: true })
@@ -40,15 +43,27 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const draft = useS(s => s.drafts[draftKey] ?? ''); const defs = useS(s => s.defaults); const plugins = useS(s => s.plugins)
   const ta = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const [files, setFiles] = useState<Attachment[]>([])
-  useEffect(() => setFiles([]), [draftKey])
+  const [prototypeFiles, setPrototypeFiles] = useState<ChatDraftFile[]>([])
+  const chatFiles = useS(s => s.chatDraftFiles[draftKey] ?? noFiles)
+  const files = onAttachmentSubmit ? chatFiles : prototypeFiles
+  const readingFiles = useRef(false)
+  const setFiles = (update: (current: ChatDraftFile[]) => ChatDraftFile[]) => {
+    if (onAttachmentSubmit) set(s => ({ chatDraftFiles: { ...s.chatDraftFiles, [draftKey]: update(s.chatDraftFiles[draftKey] ?? noFiles) } }))
+    else setPrototypeFiles(update)
+  }
+  useEffect(() => setPrototypeFiles([]), [draftKey])
 
   const addFiles = (list: File[]) => {
     if (!list.length) return
     const incoming = list.map(file => ({ file, id: crypto.randomUUID(), name: file.name || 'imagen.png' }))
-    setFiles(current => [...current, ...incoming.map(({ id, name }) => ({ id, name }))])
+    if (onAttachmentSubmit && (getState().chatDraftFiles[draftKey]?.length ?? 0) + incoming.length > MAX_CHAT_FILES) {
+      toast('Podés adjuntar hasta cuatro archivos por mensaje.')
+      return
+    }
+    setFiles(current => [...current, ...incoming])
     for (const { file, id } of incoming) {
-      if (!file.type.startsWith('image/')) continue
+      if (onAttachmentSubmit ? !looksLikeChatImage(file.name, file.type) || file.size > MAX_CHAT_IMAGE_BYTES
+        : !file.type.startsWith('image/')) continue
       void thumb(file).then(url => {
         setFiles(current => current.map(attachment => attachment.id === id ? { ...attachment, url } : attachment))
       }).catch(() => {})
@@ -60,8 +75,48 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   useEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px' } }, [draft])
   const setDraft = (v: string) => set(s => ({ drafts: { ...s.drafts, [draftKey]: v } }))
   const has = !!(draft.trim() || files.length)
-  const submit = () => {
-    if (!has || busy) return
+  const submit = async () => {
+    if (!has || busy || readingFiles.current) return
+    if (onAttachmentSubmit && files.length) {
+      let size = 0
+      for (const { file, name } of files) {
+        const image = looksLikeChatImage(name, file.type)
+        if (!image && !chatTextExtension.test(name)) { toast(unsupportedChatFile); return }
+        if (!file.size || file.size > (image ? MAX_CHAT_IMAGE_BYTES : MAX_CHAT_TEXT_FILE_BYTES)) {
+          toast('Cada imagen puede pesar hasta 5 MiB y cada archivo de texto hasta 64 KiB. No se admiten archivos vacíos.')
+          return
+        }
+        size += file.size
+      }
+      if (size > MAX_CHAT_UPLOAD_BYTES) { toast('Los adjuntos pueden pesar hasta 12 MiB en total.'); return }
+      readingFiles.current = true
+      try {
+        const uploads = await Promise.all(files.map(async ({ name, file }) => ({
+          name, mimeType: file.type, bytes: new Uint8Array(await file.arrayBuffer()),
+        })))
+        const current = getState()
+        if ((current.drafts[draftKey] ?? '') !== draft ||
+            current.chatDraftFiles[draftKey]?.map(file => file.id).join() !== files.map(file => file.id).join()) return
+        const attachments = files.map(({ name, url }): ChatAttachment => ({
+          name, ...(url ? { image: { mimeType: 'image/jpeg', data: url.slice('data:image/jpeg;base64,'.length) } } : {}),
+        }))
+        const restore = (target: string) => set(s => {
+          if (!s.convs.some(c => c.id === target)) return {}
+          const newer = s.drafts[target]
+          const remaining = s.chatDraftFiles[target] ?? noFiles
+          return {
+            drafts: { ...s.drafts, [target]: newer && newer !== draft ? [draft, newer].filter(Boolean).join('\n\n') : draft },
+            chatDraftFiles: { ...s.chatDraftFiles, [target]: [...files.filter(file => !remaining.some(item => item.id === file.id)), ...remaining] },
+          }
+        })
+        if (onAttachmentSubmit(draft, uploads, attachments, restore)) {
+          setDraft('')
+          setFiles(() => [])
+        }
+      } catch { toast('No se pudieron leer los archivos adjuntos. Volvé a intentar.') }
+      finally { readingFiles.current = false }
+      return
+    }
     const images = files.flatMap(file => file.url ? [file.url] : [])
     if (files.length && piChat) {
       toast('El envío de adjuntos todavía no está disponible en Chat. Quitalos para enviar solo el texto.')
@@ -73,7 +128,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     }
     if (onSubmit(draft, images) === false) return
     setDraft('')
-    setFiles([])
+    setFiles(() => [])
   }
   const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = src.perm ?? defs.perm
   const col = !home && files.length > 0

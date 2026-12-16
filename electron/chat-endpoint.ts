@@ -21,7 +21,7 @@ export function registerChatEndpoint(runtime: ModelRuntime, endpoint: Endpoint, 
     name: endpoint.name, baseUrl: endpoint.url, api: 'openai-completions', apiKey: noCredential,
     streamSimple: (model, context, options) => api.streamSimple(model, context, { ...options, fetch: transport }),
     models: [{
-      id: entry.modelId, name: entry.name, input: ['text'],
+      id: entry.modelId, name: entry.name, input: entry.input?.includes('image') ? ['text', 'image'] : ['text'],
       // Operational bounds for Pi. Unknown limits remain unknown in the catalog.
       contextWindow,
       maxTokens: entry.output ?? Math.min(4_096, Math.max(1, contextWindow - 1)),

@@ -38,9 +38,12 @@ async function main() {
   const privateServerError = 'provider-private-fixture'
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') {
-      response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }] }))
+      response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }, { id: 'fixture-text' }] }))
     } else if (request.url === '/api/show') {
-      response.end(JSON.stringify({ capabilities: ['completion', 'thinking'], thinking: { values: ['low', 'medium', 'high'] } }))
+      let body = ''
+      for await (const chunk of request) body += chunk
+      const vision = body.includes('fixture-chat') ? ['vision'] : []
+      response.end(JSON.stringify({ capabilities: ['completion', 'thinking', ...vision], thinking: { values: ['low', 'medium', 'high'] } }))
     } else if (request.url === '/api/ps') {
       response.end(JSON.stringify({ models: [] }))
     } else if (request.url === '/v1/chat/completions') {
@@ -94,7 +97,11 @@ async function main() {
     const configured = (await catalog.request({ action: 'endpoint', name: 'Fixture Chat', kind: 'ollama',
       url: 'http://127.0.0.1:' + address.port + '/v1' })).catalog!
     const model = configured.models.find(m => m.modelId === 'fixture-chat')!
+    const textModel = configured.models.find(m => m.modelId === 'fixture-text')!
+    assert(model.input?.includes('image'))
+    assert(!textModel.input?.includes('image'))
     repo.setModel(model.id, true)
+    repo.setModel(textModel.id, true)
     repo.saveUi({ defaults: { model: model.id, effort: 'high' } })
     chat = chatService(profile, repo, catalog.chatModel, delta => {
       chatDelta.push(delta)
@@ -254,7 +261,9 @@ async function main() {
       return canvas.toDataURL('image/png').split(',')[1]
     })()`)
     const selectedFile = path.join(profile, 'selector.png')
+    const removedFile = path.join(profile, 'quitar.png')
     await writeFile(selectedFile, Buffer.from(png, 'base64'))
+    await writeFile(removedFile, Buffer.from(png, 'base64'))
     const debuggerApi = window.webContents.debugger
     debuggerApi.attach('1.3')
     await debuggerApi.sendCommand('Page.enable')
@@ -291,7 +300,7 @@ async function main() {
     assert.equal(pickerResult.result.value, true)
     const backendNodeId = await chooser
     assert(backendNodeId, 'The native file chooser was not requested')
-    await debuggerApi.sendCommand('DOM.setFileInputFiles', { backendNodeId, files: [selectedFile] })
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', { backendNodeId, files: [selectedFile, removedFile] })
     await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false })
     debuggerApi.detach()
     const requestsBeforeUi = requests.length
@@ -310,9 +319,9 @@ async function main() {
       if (!composerComplete() || !document.querySelector('.selrow').innerText.includes('Proyecto o carpeta')) return 'missing home controls'
       const thumbnail = name => document.querySelector('.atts img[alt="' + name + '"]')
       const remove = name => document.querySelector('.atts button[aria-label="Quitar ' + name + '"]')
-      if (!await until(() => thumbnail('selector.png'))) return 'file picker image lacks a thumbnail'
-      remove('selector.png').click()
-      if (!await until(() => !thumbnail('selector.png'))) return 'selector image was not removed'
+      if (!await until(() => thumbnail('selector.png') && thumbnail('quitar.png'))) return 'file picker image lacks a thumbnail'
+      remove('quitar.png').click()
+      if (!await until(() => !thumbnail('quitar.png'))) return 'selector image was not removed'
 
       const box = document.querySelector('textarea[aria-label=Mensaje]')
       const text = new DataTransfer()
@@ -330,18 +339,19 @@ async function main() {
 
       const drop = new DataTransfer()
       drop.items.add(new File([pixels], 'arrastrada.png', { type: 'image/png' }))
-      drop.items.add(new File(['archivo de prueba'], 'notas.txt', { type: 'text/plain' }))
+      drop.items.add(new File(['%PDF-1.4'], 'sin-soporte.pdf', { type: 'application/pdf' }))
       box.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }))
-      if (!await until(() => thumbnail('arrastrada.png') && remove('notas.txt'))) return 'file drop not attached'
+      if (!await until(() => thumbnail('arrastrada.png') && remove('sin-soporte.pdf'))) return 'file drop not attached'
 
       document.querySelector('button[aria-label=Enviar]').click()
-      if (!await until(() => document.body.innerText.includes('El envío de adjuntos todavía no está disponible'))) return 'send did not explain attachment limitation'
-      if (box.value !== 'UI Chat fixture' || !thumbnail('portapapeles.png') || !thumbnail('arrastrada.png') || !remove('notas.txt')) return 'send silently discarded draft or files'
+      if (!await until(() => document.body.innerText.includes('Formato no compatible'))) return 'send did not explain attachment limitation'
+      if (box.value !== 'UI Chat fixture' || !thumbnail('portapapeles.png') || !thumbnail('arrastrada.png') || !remove('sin-soporte.pdf')) return 'send silently discarded draft or files'
       if (document.querySelector('.reply')) return 'an unsupported attachment was submitted'
-      remove('portapapeles.png').click()
-      remove('arrastrada.png').click()
-      remove('notas.txt').click()
-      if (!await until(() => !document.querySelector('.atts'))) return 'attachments were not removed'
+      remove('sin-soporte.pdf').click()
+      const notes = new DataTransfer()
+      notes.items.add(new File(['archivo de prueba'], 'notas.txt', { type: 'text/plain' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: notes, bubbles: true, cancelable: true }))
+      if (!await until(() => remove('notas.txt'))) return 'supported notes were not attached'
       if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
       document.querySelector('button[aria-label=Enviar]').click()
       if (!await until(() => document.querySelector('.exec-bulb[data-receiving=true]'))) return 'missing live reasoning'
@@ -353,6 +363,7 @@ async function main() {
       if (!await until(() => document.querySelector('.exec-status time')?.textContent !== '0:00')) return 'clock did not advance'
       if (document.querySelector('.am > .md')) return 'reasoning mixed with the response'
       if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
+      if (document.querySelectorAll('.um img').length !== 3 || !document.querySelector('.um .att')?.textContent.includes('notas.txt')) return 'submitted attachments are not visible'
       return true
     })()`)
     assert.equal(rendered, true)
@@ -506,7 +517,40 @@ async function main() {
       return typeof require === 'undefined'
     })()`)
     assert.equal(copiedAndRetried, true)
-    assert.equal(requests.length - requestsBeforeUi, 2, 'Only text send and retry should reach Pi')
+    assert.equal(requests.length - requestsBeforeUi, 2, 'Only the accepted multimodal send and retry should reach Pi')
+    const multimodalContent = (request: typeof requests[number]) =>
+      (request.body.messages as { role: string; content: unknown }[]).find(message => message.role === 'user')?.content
+    const sentContent = multimodalContent(requests[requestsBeforeUi])
+    assert(Array.isArray(sentContent))
+    assert.equal(sentContent.filter(block => block.type === 'image_url').length, 3)
+    assert(sentContent.some(block => block.type === 'text' && block.text === 'UI Chat fixture\n\n<file name="notas.txt">\narchivo de prueba\n</file>'))
+    assert.deepEqual(multimodalContent(requests[requestsBeforeUi + 1]), sentContent)
+    const imageUpload = { name: 'solo.png', mimeType: 'image/png', bytes: new Uint8Array(Buffer.from(png, 'base64')) }
+    const withImage = { ...value, text: '', id: randomUUID(), uploads: [imageUpload] }
+    const beforeRejected = requests.length
+    const incompatible = await chat.request({ ...withImage, model: textModel.id })
+    assert.match(incompatible.error ?? '', /no admite imágenes/)
+    assert(!repo.chatFile(withImage.id))
+    assert((await chat.request({ ...withImage, uploads: [imageUpload, imageUpload, imageUpload, imageUpload, imageUpload] })).error)
+    assert((await chat.request({ ...withImage, uploads: [{ ...imageUpload, name: '../solo.png' }] })).error)
+    assert((await chat.request({ ...withImage, uploads: [{ ...imageUpload, mimeType: 'image/jpeg' }] })).error)
+    assert((await chat.request({ ...withImage, uploads: [{ ...imageUpload, bytes: new Uint8Array(5 * 1024 * 1024 + 1) }] })).error)
+    assert.equal(requests.length, beforeRejected)
+    const imageOnly = await chat.request(withImage)
+    assert.equal(imageOnly.error, undefined)
+    assert.equal(imageOnly.messages?.[0].text, '')
+    assert.equal(imageOnly.messages?.[0].attachments?.[0].name, 'solo.png')
+    const imageOnlyContent = multimodalContent(requests.at(-1)!)
+    assert(Array.isArray(imageOnlyContent) && imageOnlyContent.length === 1 && imageOnlyContent[0].type === 'image_url')
+    assert.deepEqual((await chat.request({ action: 'read', id: withImage.id })).messages, imageOnly.messages)
+    const beforeModelChange = requests.length
+    assert.match((await chat.request({ ...value, id: withImage.id, model: textModel.id })).error ?? '', /no admite las imágenes/)
+    const other = (await catalog.request({ action: 'endpoint', kind: 'ollama', name: 'Other isolated route',
+      url: 'http://localhost:' + address.port + '/v1' })).catalog?.models.find(entry => entry.provider !== model.provider && entry.modelId === model.modelId)
+    assert(other?.input?.includes('image'))
+    repo.setModel(other.id, true)
+    assert.match((await chat.request({ ...value, id: withImage.id, model: other.id })).error ?? '', /otro proveedor o endpoint/)
+    assert.equal(requests.length, beforeModelChange)
     for (const outcome of ['error', 'cancelled']) {
       fail = outcome === 'error' ? 429 : undefined
       hold = outcome === 'cancelled'
@@ -533,12 +577,55 @@ async function main() {
       assert.equal(status, true)
     }
     hold = false
+    fail = 429
+    const rejectedAndRestored = await window.webContents.executeJavaScript(`(async () => {
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Borrador que debe conservarse')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      const files = new DataTransfer()
+      files.items.add(new File(['texto elegido'], 'conservar.txt', { type: 'text/plain' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }))
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      if (!await until(() => document.querySelector('.atts [aria-label="Quitar conservar.txt"]'))) return 'missing draft file'
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => box.value === 'Borrador que debe conservarse' &&
+        document.querySelector('.atts [aria-label="Quitar conservar.txt"]') &&
+        document.querySelector('.exec-status[data-phase=error]'))) return 'provider rejection lost the draft'
+      return true
+    })()`)
+    assert.equal(rejectedAndRestored, true)
+    fail = undefined
     const saved = repo.ui()
     assert(!JSON.stringify(saved).includes('UI Chat fixture'))
     const persisted = saved.convs as { runtime: string; msgs: unknown[] }[]
     assert.deepEqual(persisted.find(conv => conv.runtime === 'pi')?.msgs, [])
     assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fixtureKey)))
-    console.log('Chat con Pi: estados, cronómetro, razonamiento, movimiento reducido, streaming, reintentos, cancelación, persistencia, aislamiento y Composer OK')
+    await window.loadFile(path.resolve('dist/index.html'))
+    const reopened = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      const conversation = await until(() => document.querySelector('.sidebar .item'))
+      if (!conversation) return 'persisted conversation missing'
+      conversation.click()
+      const message = await until(() => document.querySelector('.um img[alt="selector.png"]')?.closest('.um'))
+      if (!message || message.querySelectorAll('img').length !== 3) return 'persisted images missing'
+      if (!message.querySelector('.att')?.textContent.includes('notas.txt')) return 'persisted document missing'
+      if (message.textContent.includes('archivo de prueba')) return 'document body was duplicated into the visible prompt'
+      return true
+    })()`)
+    assert.equal(reopened, true)
+    console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')
     process.exitCode = 0
   } finally {
     await chat?.stop()

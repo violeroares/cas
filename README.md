@@ -51,6 +51,8 @@ Los archivos originales se conservan para recuperación y ya no reciben escritur
 
 ## Chat real
 
-Con un proveedor y un modelo habilitados, abrí un Chat nuevo, elegí el modelo y su esfuerzo y enviá un mensaje de texto. El botón **Detener** cancela la respuesta en curso. El composer permite pegar, elegir y arrastrar archivos, ver miniaturas y quitar adjuntos. El envío de adjuntos al modelo mediante Pi sigue pendiente. Si hay adjuntos al enviar, CAS conserva el borrador y los archivos; quitá los adjuntos para enviar solo texto. Los controles de voz y otras funciones pendientes siguen visibles.
+Con un proveedor y un modelo habilitados, abrí un Chat nuevo, elegí el modelo y su esfuerzo y enviá un mensaje. El botón **Detener** cancela la respuesta en curso. Podés pegar, elegir o arrastrar hasta cuatro adjuntos, con un límite total de 12 MiB. Chat envía imágenes PNG, JPEG, GIF y WebP de hasta 5 MiB cada una a modelos que declaran entrada de imágenes. También envía archivos UTF-8 de hasta 64 KiB en formatos TXT, Markdown, CSV, TSV, JSON, YAML, XML y LOG como texto del mensaje. PDF, Office y otros formatos que requieren extracción o conversión quedan pendientes.
+
+Pi guarda los adjuntos con el mensaje para el historial y los reintentos. Si cambiás de proveedor o endpoint, abrí un Chat nuevo para evitar reenviar los adjuntos de la conversación anterior. Cuando se rechaza el envío, el Composer conserva el borrador y los archivos para que puedas corregirlo.
 
 Pi guarda el historial en `pi-cas-v1/chat/sessions` dentro del perfil de CAS. SQLite conserva la referencia y los metadatos de la conversación. Chat inicia sin herramientas privilegiadas, extensiones, MCP ni skills.

@@ -5,7 +5,8 @@ import path from 'node:path'
 import type { ActiveExecutionPhase, ChatDelta, ChatReply, ChatRequest } from '../src/chat-contract'
 import type { Repositories } from './repositories'
 import { validChatRequest } from './chat-ipc'
-import { beginRetry, chatBranches, finishRetry, messageText, recoverRetry } from './chat-branches'
+import { attachmentManifests, beginRetry, chatBranches, finishRetry, messageText, recoverRetry } from './chat-branches'
+import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
 type ModelResolver = Awaited<ReturnType<typeof import('./catalog').createCatalog>>['chatModel']
 type Run = { id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
@@ -84,11 +85,29 @@ export function chatService(
       const resolution = await resolveModel(request.model, request.effort, run.controller.signal)
       run.controller.signal.throwIfAborted()
       if (!resolution.model || !resolution.runtime) return { error: resolution.error ?? 'El modelo no está disponible.' }
+      const text = request.action === 'send' ? request.text.trim() : ''
+      const uploads = request.action === 'send' && request.uploads?.length
+        ? await prepareChatAttachments(text, request.uploads, resolution.model, run.controller.signal) : undefined
       manager = await managerFor(request.id, request.action === 'send')
       if (!manager) return { error: 'No se encontró la sesión de Pi.' }
       recoverRetry(manager)
+      const route = modelRoute(resolution.model)
+      const user = request.action === 'retry' ? chatBranches(manager).userFor(request.response) : undefined
+      if (request.action === 'retry' && !user) return { error: 'La respuesta ya no está en la rama activa.' }
+      const manifests = attachmentManifests(manager)
+      for (const entry of manager.getBranch(user)) {
+        if (entry.type !== 'message' || entry.message.role !== 'user') continue
+        const { content } = entry.message
+        const hasImages = typeof content !== 'string' && content.some(block => block.type === 'image')
+        const origin = manifests.get(entry.id)
+        if ((origin && origin.route !== route) || (hasImages && !origin)) {
+          return { error: 'Esta conversación tiene adjuntos que no se reenviarán a otro proveedor o endpoint. Iniciá un Chat nuevo.' }
+        }
+        if (hasImages && !resolution.model.input.includes('image')) {
+          return { error: 'El modelo seleccionado no admite las imágenes de esta conversación.' }
+        }
+      }
       if (request.action === 'retry') {
-        const user = chatBranches(manager).userFor(request.response)
         previousLeaf = manager.getLeafId() ?? undefined
         if (!user || !previousLeaf) return { error: 'La respuesta ya no está en la rama activa.' }
         retryEntry = beginRetry(manager, user, previousLeaf)
@@ -106,6 +125,7 @@ export function chatService(
       settingsManager.setRetryEnabled(false)
       settingsManager.setCompactionEnabled(false)
       settingsManager.setCacheWarmingMode('off')
+      if (uploads?.images.length) settingsManager.setImageAutoResize(false)
       const empty = () => ({ diagnostics: [], skills: [], prompts: [], themes: [] })
       const extensions = { extensions: [], errors: [], runtime: createExtensionRuntime() }
       const { session } = await createAgentSession({
@@ -232,7 +252,15 @@ export function chatService(
       })
       run.controller.signal.throwIfAborted()
       if (request.action === 'retry') await session.agent.continue()
-      else await session.prompt(request.text.trim(), { expandPromptTemplates: false })
+      else {
+        if (uploads) {
+          const manifest: AttachmentManifest = {
+            input: attachmentInput(uploads.text, uploads.images.length), route, textLength: text.length, files: uploads.files,
+          }
+          manager.appendCustomEntry(chatAttachmentsEntry, manifest)
+        }
+        await session.prompt(uploads?.text ?? text, { expandPromptTemplates: false, images: uploads?.images })
+      }
       if (run.controller.signal.aborted) return complete(stopped())
       if (providerMessage !== undefined) return complete({ error: generationError(providerMessage) })
       if (outputLimit) return complete({ error: 'La respuesta alcanzó el límite de salida del modelo.' })
@@ -240,7 +268,7 @@ export function chatService(
       return complete({}, true)
     } catch (error) {
       if (manager && retryEntry && previousLeaf) finishRetry(manager, previousLeaf)
-      return { ...(run.controller.signal.aborted ? stopped() : { error: generationError(error) }),
+      return { ...(run.controller.signal.aborted ? stopped() : { error: error instanceof AttachmentError ? error.message : generationError(error) }),
         ...(manager ? { messages: messagesFor(manager) } : {}) }
     } finally {
       clearTimeout(timeout)
