@@ -1,10 +1,12 @@
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
-import type { AuthInteraction, CredentialStore } from '@earendil-works/pi-ai'
+import { clampThinkingLevel, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
+import type { AuthInteraction, CredentialStore, ModelThinkingLevel } from '@earendil-works/pi-ai'
 import { app, shell } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
+import { registerChatEndpoint } from './chat-endpoint'
+import { modelIdentity } from '../src/persistence-contract'
 import { encryptedCredentials } from './credentials'
 import type { Repositories, Endpoint } from './repositories'
 import type { Catalog, CatalogModel, CatalogReply, CatalogRequest, LoginView } from '../src/catalog-contract'
@@ -189,7 +191,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
   const enabled = (id: string) => !settings.disabled.includes(id)
   const refresh = async (id?: string, force = false) => {
     const stored = new Set((await credentials.list()).map(p => p.providerId))
-    const ids = runtime.getProviders().map(p => p.id).filter(p => enabled(p) && (!id || id === p) && stored.has(p))
+    const ids = runtime.getProviders().filter(p => !p.id.startsWith('cas-')).map(p => p.id).filter(p => enabled(p) && (!id || id === p) && stored.has(p))
     if (ids.length) {
       await Promise.all(ids.filter(p => keyChecks.has(p) || runtime.isUsingOAuth(p)).map(verify))
       const result = await runtime.refresh({ providers: ids, allowNetwork: true, force, signal: AbortSignal.timeout(18000) })
@@ -215,7 +217,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
   const snapshot = async (): Promise<Catalog> => {
     const stored = new Map((await credentials.list()).map(p => [p.providerId, p.type]))
     const available = new Set(runtime.getAvailableSnapshot().map(m => JSON.stringify([m.provider, m.id])))
-    const providers: Catalog['providers'] = runtime.getProviders().map(p => {
+    const providers: Catalog['providers'] = runtime.getProviders().filter(p => !p.id.startsWith('cas-')).map(p => {
       const configured = stored.has(p.id)
       return {
         id: p.id, name: p.name, enabled: enabled(p.id), configured, method: stored.get(p.id),
@@ -235,6 +237,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
     const statuses = new Map(providers.map(p => [p.id, p]))
     const models = new Map<string, CatalogModel>()
     for (const m of runtime.getModels()) {
+      if (m.provider.startsWith('cas-')) continue
       const id = JSON.stringify([m.provider, m.id])
       models.set(id, {
         id, modelId: m.id, provider: m.provider, name: m.name, api: m.api, source: 'Pi',
@@ -338,5 +341,37 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
     })
   }
 
-  return { request, close: async () => { clearInterval(timer); cancelCatalogLogin(); await chain; await runtime.settleCredentialWrites() } }
+  async function chatModel(id: string, effort: string, signal: AbortSignal) {
+    const identity = modelIdentity(id)
+    if (!identity || !repo.enabledModels().includes(id)) return { error: 'Habilitá el modelo en Configuración para usarlo en Chat.' }
+    const [provider, modelId] = identity
+    if (!enabled(provider)) return { error: 'El proveedor está desactivado.' }
+    signal.throwIfAborted()
+    const endpoint = settings.endpoints.find(p => p.id === provider)
+    if (endpoint) {
+      const entry = cached.get(id)
+      if (!entry || entry.retired) return { error: 'El modelo local no está disponible. Actualizá el catálogo del proveedor.' }
+      if (effort && !entry.levels.includes(effort)) return { error: 'El nivel de esfuerzo ya no está disponible para este modelo.' }
+      const { model, level } = registerChatEndpoint(runtime, endpoint, entry, effort || entry.defaultEffort || '')
+      if (model) return { model, level, runtime }
+      return { error: 'No se pudo registrar el modelo local en Pi.' }
+    }
+    if (provider.startsWith('cas-')) return { error: 'El endpoint del modelo ya no está configurado.' }
+    const model = runtime.getModel(provider, modelId)
+    if (!model) return { error: 'El modelo no está disponible en Pi.' }
+    try {
+      const stored = await credentials.read(provider)
+      if (!stored || !await runtime.getAuth(model, { signal })) {
+        return { error: 'El proveedor necesita autenticación. Revisá sus credenciales en Configuración.' }
+      }
+    } catch {
+      signal.throwIfAborted()
+      return { error: 'No se pudo autenticar con el proveedor. Revisá la conexión y tus credenciales.' }
+    }
+    const levels = getSupportedThinkingLevels(model)
+    if (effort && !levels.some(level => level === effort)) return { error: 'El nivel de esfuerzo ya no está disponible para este modelo.' }
+    return { model, runtime, level: clampThinkingLevel(model, (effort || levels[0] || 'off') as ModelThinkingLevel) }
+  }
+
+  return { request, chatModel, close: async () => { clearInterval(timer); cancelCatalogLogin(); await chain; await runtime.settleCredentialWrites() } }
 }

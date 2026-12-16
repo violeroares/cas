@@ -57,6 +57,12 @@ const migrations = [
     maximized INTEGER NOT NULL CHECK (maximized IN (0, 1))
   ) STRICT;
   `,
+  `
+  CREATE TABLE chat_sessions (
+    conversation_id TEXT PRIMARY KEY,
+    filename TEXT NOT NULL UNIQUE
+  ) STRICT;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
@@ -74,7 +80,7 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
 export function openDatabase(profile: string) {
   const db = new DatabaseSync(path.join(profile, 'cas.sqlite'))
   try {
-    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;')
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; PRAGMA secure_delete = ON;')
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
     if (version > migrations.length) throw new Error('Unsupported database version')
     for (let index = version; index < migrations.length; index++) {

@@ -1,0 +1,418 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import os from 'node:os'
+import path from 'node:path'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { createCatalog } from '../electron/catalog'
+import { SessionManager } from '@earendil-works/pi-coding-agent'
+import { beginRetry } from '../electron/chat-branches'
+import { chatService } from '../electron/chat'
+import { validChatRequest } from '../electron/chat-ipc'
+import { openDatabase } from '../electron/database'
+import { repositories } from '../electron/repositories'
+import { persistenceRequest } from '../electron/persistence-ipc'
+import type { ChatDelta } from '../src/chat-contract'
+
+async function main() {
+  const temp = path.resolve(os.tmpdir())
+  const profile = await mkdtemp(path.join(temp, 'cas-chat-test-'))
+  app.setPath('userData', profile)
+  app.disableHardwareAcceleration()
+  app.on('window-all-closed', () => {})
+  await app.whenReady()
+  const requests: { authorization?: string; body: Record<string, unknown> }[] = []
+  const chatDelta: ChatDelta[] = []
+  let fail: number | undefined
+  let hold = false
+  let answerSuffix = 'desde Pi'
+  let streamMarkdown = false
+  let finishMarkdown: (() => void) | undefined
+  let disconnected = false
+  const privateServerError = 'provider-private-fixture'
+  const server = createServer(async (request, response) => {
+    if (request.url === '/v1/models') {
+      response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }] }))
+    } else if (request.url === '/api/show') {
+      response.end(JSON.stringify({ capabilities: ['completion', 'thinking'], thinking: { values: ['low', 'medium', 'high'] } }))
+    } else if (request.url === '/api/ps') {
+      response.end(JSON.stringify({ models: [] }))
+    } else if (request.url === '/v1/chat/completions') {
+      let input = ''
+      for await (const chunk of request) input += chunk
+      requests.push({ authorization: request.headers.authorization, body: JSON.parse(input) })
+      if (fail) {
+        response.writeHead(fail, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: privateServerError } }))
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const write = (text?: string, finish = false) => response.write('data: ' + JSON.stringify({
+        id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat',
+        choices: [{ index: 0, delta: text ? { content: text } : {}, finish_reason: finish ? 'stop' : null }],
+      }) + '\n\n')
+      if (streamMarkdown) {
+        streamMarkdown = false
+        write('## Hola desde Pi\n\n**Texto\n\n```ts\nconst n = 1')
+        finishMarkdown = () => {
+          write('\n```\n\n| Campo | Valor |\n| --- | --- |\n| Total | 1 |\n| Texto | =1+1 |\n\n- [x] Listo\n\n$$x^2$$')
+          write(undefined, true)
+          response.end('data: [DONE]\n\n')
+        }
+        return
+      }
+      write('Hola ')
+      if (hold) {
+        response.on('close', () => { disconnected = true })
+      } else {
+        write(answerSuffix)
+        write(undefined, true)
+        response.end('data: [DONE]\n\n')
+      }
+    } else response.writeHead(404).end()
+  })
+  const db = openDatabase(profile)
+  const repo = repositories(db)
+  let catalog: Awaited<ReturnType<typeof createCatalog>> | undefined
+  let chat: ReturnType<typeof chatService> | undefined
+  let window: BrowserWindow | undefined
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    assert(address && typeof address !== 'string')
+    catalog = await createCatalog(() => {}, repo)
+    const configured = (await catalog.request({ action: 'endpoint', name: 'Fixture Chat', kind: 'ollama',
+      url: 'http://127.0.0.1:' + address.port + '/v1' })).catalog!
+    const model = configured.models.find(m => m.modelId === 'fixture-chat')!
+    repo.setModel(model.id, true)
+    repo.saveUi({ defaults: { model: model.id, effort: 'high' } })
+    chat = chatService(profile, repo, catalog.chatModel, delta => {
+      chatDelta.push(delta)
+      window?.webContents.send('chat:delta', delta)
+    })
+    const id = randomUUID()
+    const value = { action: 'send', id, model: model.id, effort: 'high', text: 'Input owned by Pi' }
+    assert(validChatRequest(value))
+    assert(!validChatRequest({ ...value, id: '../other-installation' }))
+    assert(!validChatRequest({ ...value, text: ' ' }))
+    assert((await chat.request({ ...value, model: JSON.stringify(['wrong', 'wrong']) })).error)
+    const reply = await chat.request(value)
+    assert.equal(reply.error, undefined)
+    assert.deepEqual(reply.messages?.map(({ role, text }) => ({ role, text })), [{ role: 'user', text: value.text }, { role: 'assistant', text: 'Hola desde Pi' }])
+    assert.equal(chatDelta.map(delta => delta.text).join(''), 'Hola desde Pi')
+    assert.equal(requests[0].body.reasoning_effort, 'high')
+    assert(!requests[0].body.tools)
+    assert.equal(requests[0].authorization, undefined)
+    assert.equal(requests[0].body.stream, true)
+    const sessionFile = repo.chatFile(id)!
+    assert((await readFile(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile), 'utf8')).includes(value.text))
+    assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(value.text)))
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, reply.messages)
+    assert.deepEqual((await chat.request({ action: 'read', id: randomUUID() })).messages, [])
+    assert.equal((await chat.request({ ...value, text: 'Follow-up' })).messages?.length, 4)
+    assert(JSON.stringify(requests.at(-1)?.body.messages).includes(value.text))
+
+    const original = reply.messages?.find(m => m.role === 'assistant')?.id
+    assert(original)
+    const retry = { action: 'retry', id, response: original, model: model.id, effort: 'low' }
+    assert(validChatRequest(retry))
+    assert(!validChatRequest({ ...retry, response: '../foreign' }))
+    assert((await chat.request({ ...retry, response: 'unknown' })).error)
+    answerSuffix = 'alternativa'
+    const alt = await chat.request(retry)
+    assert.equal(alt.error, undefined)
+    const alternate = alt.messages?.at(-1)
+    assert(alternate?.id)
+    assert.equal(alternate.text, 'Hola alternativa')
+    assert.deepEqual(alternate.alternatives, [original, alternate.id])
+    assert.equal(requests.at(-1)?.body.reasoning_effort, 'low')
+    const payload = JSON.stringify(requests.at(-1)?.body.messages)
+    assert.equal(payload.split(value.text).length - 1, 1)
+    assert(!payload.includes('Follow-up'))
+    assert(!payload.includes('Hola desde Pi'))
+
+    // Selection is persisted in Pi and restores the continuation of the old branch.
+    const selected = await chat.request({ action: 'select', id, response: alternate.id, target: original })
+    assert.equal(selected.messages?.at(1)?.id, original)
+    assert(selected.messages?.some(m => m.text === 'Follow-up'))
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, selected.messages)
+    const back = await chat.request({ action: 'select', id, response: original, target: alternate.id })
+    assert.equal(back.messages?.at(-1)?.id, alternate.id)
+    assert(!back.messages?.some(m => m.text === 'Follow-up'))
+    assert(!(await chat.request({ ...value, text: 'Context on alternative' })).error)
+    const continuation = JSON.stringify(requests.at(-1)?.body.messages)
+    assert(continuation.includes('Hola alternativa'))
+    assert(!continuation.includes('Hola desde Pi'))
+    const beforeRetry = (await chat.request({ action: 'read', id })).messages
+
+    fail = 503
+    const failed = await chat.request({ ...retry, response: alternate.id })
+    assert(failed.error)
+    assert.deepEqual(failed.messages, beforeRetry)
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, beforeRetry)
+    fail = undefined
+    hold = true
+    chatDelta.length = 0
+    const pendingRetry = chat.request({ ...retry, response: alternate.id })
+    for (let i = 0; i < 100 && !chatDelta.length; i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert(chatDelta.some(delta => delta.id === id))
+    assert((await chat.request({ ...retry, response: alternate.id })).error)
+    assert((await chat.request({ action: 'select', id, response: alternate.id, target: original })).error)
+    await chat.request({ action: 'stop', id })
+    const stoppedRetry = await pendingRetry
+    assert(stoppedRetry.cancelled)
+    assert.deepEqual(stoppedRetry.messages, beforeRetry)
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, beforeRetry)
+    hold = false
+    disconnected = false
+    answerSuffix = 'desde Pi'
+    const manager = SessionManager.open(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile))
+    beginRetry(manager, reply.messages![0].id!, manager.getLeafId()!)
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, beforeRetry)
+    const resumed = await chat.request({ ...value, text: 'After interruption' })
+    assert.equal(resumed.error, undefined)
+    assert(resumed.messages?.some(m => m.text === 'Context on alternative'))
+
+
+    for (const [status, expected] of [[401, /autenticación/], [429, /límite/], [503, /comunicar/]] as const) {
+      fail = status
+      const error = await chat.request({ ...value, id: randomUUID() })
+      assert.match(error.error ?? '', expected)
+      assert(!JSON.stringify(error).includes(privateServerError))
+      assert(!error.messages?.some(m => m.role === 'assistant'))
+    }
+    fail = undefined
+    hold = true
+    const cancelling = randomUUID()
+    const running = chat.request({ ...value, id: cancelling })
+    for (let i = 0; i < 100 && !chatDelta.some(delta => delta.id === cancelling); i++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    assert(chatDelta.some(delta => delta.id === cancelling))
+    assert((await chat.request({ ...value, id: randomUUID() })).error)
+    await chat.request({ action: 'stop', id: cancelling })
+    assert.equal((await running).cancelled, true)
+    for (let i = 0; i < 30 && !disconnected; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    assert(disconnected)
+    hold = false
+    const fixtureKey = 'local-chat-fixture-key'
+    const login = await catalog.request({ action: 'login', id: model.provider, method: 'api_key' })
+    assert(login.login?.prompt)
+    await catalog.request({ action: 'answer', prompt: login.login.prompt.id, value: fixtureKey })
+    for (let i = 0; i < 100 && (await catalog.request({ action: 'status' })).login?.active; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    const withAuth = await chat.request({ ...value, id: randomUUID() })
+    assert(!withAuth.error)
+    assert.equal(requests.at(-1)?.authorization, 'Bearer ' + fixtureKey)
+    assert(!JSON.stringify(withAuth).includes(fixtureKey))
+
+    ipcMain.handle('catalog:request', (_event, request) => catalog!.request(request))
+    ipcMain.handle('persistence:request', (_event, request) => persistenceRequest(repo, request))
+    ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
+    ipcMain.handle('theme:set', () => false)
+    ipcMain.handle('win:zoom', () => {})
+    window = new BrowserWindow({ width: 1280, height: 800, show: false, webPreferences: {
+      preload: path.resolve('dist-electron/preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
+      backgroundThrottling: false,
+    } })
+    await window.loadFile(path.resolve('dist/index.html'))
+    const png = await window.webContents.executeJavaScript(`(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 4
+      return canvas.toDataURL('image/png').split(',')[1]
+    })()`)
+    const selectedFile = path.join(profile, 'selector.png')
+    await writeFile(selectedFile, Buffer.from(png, 'base64'))
+    const debuggerApi = window.webContents.debugger
+    debuggerApi.attach('1.3')
+    await debuggerApi.sendCommand('Page.enable')
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true })
+    const chooser = new Promise<number | undefined>(resolve => {
+      const timeout = setTimeout(() => resolve(undefined), 5000)
+      debuggerApi.on('message', function opened(_event, method, params) {
+        if (method !== 'Page.fileChooserOpened') return
+        clearTimeout(timeout)
+        debuggerApi.removeListener('message', opened)
+        resolve(params.backendNodeId)
+      })
+    })
+    const pickerResult = await debuggerApi.sendCommand('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true, expression: `(async () => {
+      const waitFor = async selector => {
+        for (let i=0;i<100;i++) {
+          const element = document.querySelector(selector)
+          if (element) return element
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+      }
+      const attach = await waitFor('.composer [data-tip=Adjuntar]')
+      if (!attach) return 'missing attachments button'
+      attach.click()
+      await waitFor('.menu button')
+      const actions = [...document.querySelectorAll('.menu button')]
+      if (actions.filter(button => !button.disabled).length !== 1) return 'wrong available actions'
+      const pick = actions.find(button => button.textContent.includes('Agregar archivos o fotos'))
+      if (!pick || pick.disabled) return 'missing actionable file picker'
+      pick.click()
+      return true
+    })()` })
+    assert(!pickerResult.exceptionDetails, JSON.stringify(pickerResult.exceptionDetails))
+    assert.equal(pickerResult.result.value, true)
+    const backendNodeId = await chooser
+    assert(backendNodeId, 'The native file chooser was not requested')
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', { backendNodeId, files: [selectedFile] })
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false })
+    debuggerApi.detach()
+    const requestsBeforeUi = requests.length
+    streamMarkdown = true
+    const rendered = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      if (!await until(() => document.querySelector('.model-select')?.textContent.includes('fixture-chat'))) return 'missing model'
+      const controls = ['[data-tip=Adjuntar]', '[data-tip=Dictar]', '[aria-label="Opciones de dictado"]', '[data-tip="Modo de voz"]']
+      const composerComplete = () => controls.every(selector => document.querySelector('.composer ' + selector)?.getBoundingClientRect().width)
+      if (!composerComplete() || !document.querySelector('.selrow').innerText.includes('Proyecto o carpeta')) return 'missing home controls'
+      const thumbnail = name => document.querySelector('.atts img[alt="' + name + '"]')
+      const remove = name => document.querySelector('.atts button[aria-label="Quitar ' + name + '"]')
+      if (!await until(() => thumbnail('selector.png'))) return 'file picker image lacks a thumbnail'
+      remove('selector.png').click()
+      if (!await until(() => !thumbnail('selector.png'))) return 'selector image was not removed'
+
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      const text = new DataTransfer()
+      text.setData('text/plain', 'UI Chat fixture')
+      if (!box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: text, bubbles: true, cancelable: true }))) return 'normal text paste was blocked'
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text.getData('text/plain'))
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+
+      const transfer = new DataTransfer()
+      const pixels = Uint8Array.from(atob(${JSON.stringify(png)}), char => char.charCodeAt(0))
+      transfer.items.add(new File([pixels], 'portapapeles.png', { type: 'image/png' }))
+      const imagePaste = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
+      box.dispatchEvent(imagePaste)
+      if (!imagePaste.defaultPrevented || !await until(() => thumbnail('portapapeles.png'))) return 'image paste not attached'
+
+      const drop = new DataTransfer()
+      drop.items.add(new File([pixels], 'arrastrada.png', { type: 'image/png' }))
+      drop.items.add(new File(['archivo de prueba'], 'notas.txt', { type: 'text/plain' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }))
+      if (!await until(() => thumbnail('arrastrada.png') && remove('notas.txt'))) return 'file drop not attached'
+
+      document.querySelector('button[aria-label=Enviar]').click()
+      if (!await until(() => document.body.innerText.includes('El envío de adjuntos todavía no está disponible'))) return 'send did not explain attachment limitation'
+      if (box.value !== 'UI Chat fixture' || !thumbnail('portapapeles.png') || !thumbnail('arrastrada.png') || !remove('notas.txt')) return 'send silently discarded draft or files'
+      if (document.querySelector('.reply')) return 'an unsupported attachment was submitted'
+      remove('portapapeles.png').click()
+      remove('arrastrada.png').click()
+      remove('notas.txt').click()
+      if (!await until(() => !document.querySelector('.atts'))) return 'attachments were not removed'
+      if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
+      document.querySelector('button[aria-label=Enviar]').click()
+      if (!await until(() => document.querySelector('.md .hljs-keyword')?.textContent === 'const')) return 'missing progressive code highlighting'
+      if (document.querySelector('[aria-label=Reintentar]')) return 'reply finalized before provider finished'
+      if (document.querySelector('.md h2')?.textContent !== 'Hola desde Pi') return 'missing streaming heading'
+      if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
+      return true
+    })()`)
+    assert.equal(rendered, true)
+    const assertThemes = async (complete: boolean) => {
+      const colors: string[] = []
+      for (const theme of ['light', 'dark']) {
+        colors.push(await window!.webContents.executeJavaScript(`(async () => {
+          document.documentElement.dataset.theme = '${theme}'
+          const root = document.querySelector('.am .md')
+          const frame = root?.querySelector('.md-code')
+          if (!frame || !root.querySelector('.hljs-keyword')) throw new Error('Code frame is missing')
+          if (${complete} && !['table', '.md-check.on', '.katex'].every(selector => root.querySelector(selector))) {
+            throw new Error('Final Markdown is missing formatted content')
+          }
+          if (frame.getBoundingClientRect().width <= 0) throw new Error('Code frame is not visible')
+          return getComputedStyle(frame).backgroundColor
+        })()`))
+      }
+      assert.notEqual(colors[0], colors[1], 'Code must use the active theme')
+    }
+    await assertThemes(false)
+    assert(finishMarkdown)
+    finishMarkdown()
+    const finished = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      return await until(() => document.querySelector('[aria-label=Reintentar]') && document.querySelector('.am .md-table'))
+    })()`)
+    assert.equal(finished, true)
+    await assertThemes(true)
+    const copiedAndRetried = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      const codeCopy = document.querySelector('.md-copy')
+      let copied
+      let resolveCopy
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: () => Promise.reject(new Error('Denied'))
+      } })
+      codeCopy.click()
+      if (!await until(() => codeCopy.getAttribute('aria-label') === 'No se pudo copiar')) return 'copy falsely reported success'
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: text => new Promise(resolve => { copied = text; resolveCopy = resolve })
+      } })
+      codeCopy.click()
+      if (!await until(() => resolveCopy && codeCopy.disabled)) return 'copy did not wait for the clipboard'
+      if (codeCopy.getAttribute('aria-label') === 'Copiado') return 'copy confirmed too early'
+      resolveCopy()
+      if (!await until(() => codeCopy.getAttribute('aria-label') === 'Copiado')) return 'copy did not confirm success'
+      if (copied !== 'const n = 1') return 'copy changed the code'
+      const tableCopy = document.querySelector('[aria-label="Copiar tabla"]')
+      tableCopy.click()
+      if (!await until(() => copied?.startsWith('Campo'))) return 'table was not copied'
+      resolveCopy()
+      if (copied !== "Campo\\tValor\\nTotal\\t1\\nTexto\\t'=1+1") return 'invalid table clipboard text'
+      delete navigator.clipboard
+      const retry = document.querySelector('[aria-label=Reintentar]')
+      if (!retry) return 'missing retry button'
+      retry.click()
+      if (!await until(() => document.querySelector('[aria-label="Alternativa activa"]')?.textContent === '2/2')) return document.body.innerText
+      document.querySelector('[aria-label="Respuesta anterior"]').click()
+      if (!await until(() => document.querySelector('[aria-label="Alternativa activa"]')?.textContent === '1/2')) return 'selection did not change'
+      if ([...document.querySelectorAll('.um')].length !== 1) return 'duplicated user message'
+      return typeof require === 'undefined'
+    })()`)
+    assert.equal(copiedAndRetried, true)
+    assert.equal(requests.length - requestsBeforeUi, 2, 'Only text send and retry should reach Pi')
+    const saved = repo.ui()
+    assert(!JSON.stringify(saved).includes('UI Chat fixture'))
+    const persisted = saved.convs as { runtime: string; msgs: unknown[] }[]
+    assert.deepEqual(persisted.find(conv => conv.runtime === 'pi')?.msgs, [])
+    assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fixtureKey)))
+    console.log('Chat con Pi: streaming, reintentos, persistencia de ramas, recuperación, errores, aislamiento, portapapeles y adjuntos OK')
+    process.exitCode = 0
+  } finally {
+    await chat?.stop()
+    await catalog?.close()
+    window?.destroy()
+    db.close()
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    if (path.dirname(profile) === temp && path.basename(profile).startsWith('cas-chat-test-')) {
+      await rm(profile, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+}
+void main().then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1) })

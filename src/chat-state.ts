@@ -1,0 +1,94 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import type { ChatBridge, ChatDelta, ChatMessage, ChatRequest } from './chat-contract'
+
+const desktop = (window as Window & { desktop?: {
+  chat: ChatBridge
+  onChatDelta: (listener: (delta: ChatDelta) => void) => () => void
+} }).desktop
+interface ChatView {
+  messages: ChatMessage[]
+  busy?: boolean
+  navigating?: boolean
+  error?: string
+  cancelled?: boolean
+}
+const empty: ChatView = { messages: [] }
+const views = new Map<string, ChatView>()
+const listeners = new Set<() => void>()
+const subscribers = (listener: () => void) => {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+const view = (id: string) => views.get(id) ?? empty
+const update = (id: string, next: ChatView) => {
+  views.set(id, next)
+  for (const listener of listeners) listener()
+}
+
+desktop?.onChatDelta(({ id, text }) => {
+  const state = view(id)
+  if (!state.busy) return
+  const previous = state.messages.at(-1)
+  const messages: ChatMessage[] = previous?.role === 'assistant'
+    ? [...state.messages.slice(0, -1), { role: 'assistant', text: previous.text + text }]
+    : [...state.messages, { role: 'assistant', text }]
+  update(id, { ...state, messages })
+})
+
+export function useChat(id?: string) {
+  const state = useSyncExternalStore(subscribers, () => id ? view(id) : empty)
+  useEffect(() => {
+    if (!id || views.has(id) || !desktop) return
+    let mounted = true
+    void desktop.chat({ action: 'read', id }).then(reply => {
+      if (mounted && !views.has(id)) update(id, { messages: reply.messages ?? [], error: reply.error })
+    }).catch(() => {
+      if (mounted && !views.has(id)) update(id, { messages: [], error: 'No se pudo abrir la sesión de Chat.' })
+    })
+    return () => { mounted = false }
+  }, [id])
+  return state
+}
+
+function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | 'select' }>, preview: (messages: ChatMessage[]) => ChatMessage[]) {
+  const { id } = request
+  const current = view(id)
+  if (current.busy || current.navigating) return false
+  const previous = current.messages
+  const navigating = request.action === 'select'
+  update(id, { messages: preview(previous), busy: !navigating, navigating })
+  void (async () => {
+    try {
+      const reply = await desktop?.chat(request)
+      update(id, {
+        messages: reply?.messages ?? previous,
+        error: reply ? reply.error : 'Abrí CAS en Electron para usar Chat.',
+        cancelled: reply?.cancelled,
+      })
+    } catch {
+      update(id, { messages: previous, error: 'Se interrumpió la comunicación con el servicio de Chat.' })
+    }
+  })()
+  return true
+}
+
+export function sendChat(id: string, model: string, effort: string, text: string) {
+  return changeChat({ action: 'send', id, model, effort, text }, previous => [...previous, { role: 'user', text: text.trim() }])
+}
+
+export function retryChat(id: string, response: string, model: string, effort: string) {
+  const index = view(id).messages.findIndex(message => message.id === response && message.role === 'assistant')
+  if (index < 0) return false
+  return changeChat({ action: 'retry', id, response, model, effort }, previous => previous.slice(0, index))
+}
+
+export function selectChatReply(id: string, response: string, target: string) {
+  return changeChat({ action: 'select', id, response, target }, previous => previous)
+}
+
+export function stopChat(id: string) {
+  void desktop?.chat({ action: 'stop', id }).catch(() => {
+    const state = view(id)
+    if (state.busy) update(id, { ...state, error: 'No se pudo solicitar la cancelación.' })
+  })
+}

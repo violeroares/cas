@@ -1,3 +1,5 @@
+import { sendChat, stopChat } from './chat-state'
+import { modelEffort, selectableModels } from './catalog'
 import type { PersistenceBridge, UiState } from './persistence-contract'
 import { useRef, useSyncExternalStore } from 'react'
 import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, Project, Theme, View } from './types'
@@ -126,12 +128,16 @@ export function togglePanel(tab?: PanelTab) {
 }
 export function updateConv(id: string, p: Partial<Conv>) { set(s => ({ convs: s.convs.map(c => c.id === id ? { ...c, ...p } : c) })) }
 export function createConv(kind: Kind, init: Partial<Conv> = {}) {
-  const s = getState(); const id = uid()
-  const c: Conv = { id, kind, title: 'Nueva conversación', msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
+  const s = getState()
+  const runtime = init.runtime ?? (kind === 'chat' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
+  const id = runtime === 'pi' ? crypto.randomUUID() : uid()
+  const c: Conv = { id, kind, title: 'Nueva conversación', runtime, msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
     ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, branch: 'main' } : {}), ...init }
   set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
 }
-export function deleteConv(id: string) { set(s => ({ convs: s.convs.filter(c => c.id !== id) })); const s = getState(); if (s.view.n === 'conv' && s.view.id === id) go({ n: 'home' }); toast('Eliminado') }
+export function deleteConv(id: string) {
+  if (getState().convs.find(c => c.id === id)?.runtime === 'pi') stopChat(id)
+  set(s => ({ convs: s.convs.filter(c => c.id !== id) })); const s = getState(); if (s.view.n === 'conv' && s.view.id === id) go({ n: 'home' }); toast('Eliminado') }
 export function createProject(name: string, desc: string) { const id = uid(); set(s => ({ projects: [mkProject({ id, name, desc, chat: [] }), ...s.projects] })); go({ n: 'project', id }); toast('Proyecto creado') }
 export function updateProject(id: string, p: Partial<Project>) { set(s => ({ projects: s.projects.map(x => x.id === id ? { ...x, ...p, updated: Date.now() } : x) })) }
 export const setPref = (k: string, v: any) => set(s => ({ prefs: { ...s.prefs, [k]: v } }))
@@ -145,9 +151,28 @@ const timers: Record<string, number[]> = {}
 function patch(cid: string, mid: string, fn: (b: Block[]) => Block[]) {
   set(s => ({ convs: s.convs.map(c => c.id !== cid ? c : { ...c, updated: Date.now(), msgs: c.msgs.map(m => m.id === mid ? { ...m, blocks: fn(m.blocks) } : m) }) }))
 }
-export function stop(cid: string) { (timers[cid] || []).forEach(clearTimeout); timers[cid] = []; set(s => ({ running: { ...s.running, [cid]: false } })) }
+export function stop(cid: string) {
+  if (getState().convs.find(c => c.id === cid)?.runtime === 'pi') { stopChat(cid); return }
+  (timers[cid] || []).forEach(clearTimeout); timers[cid] = []; set(s => ({ running: { ...s.running, [cid]: false } })) }
 export function send(cid: string, text: string, images: string[] = []) {
   const s0 = getState(); const c = s0.convs.find(x => x.id === cid); if (!c || (!text.trim() && !images.length) || s0.running[cid]) return
+  if (c.kind === 'chat' && c.runtime !== 'prototype' && (c.runtime === 'pi' || !c.projectId)) {
+    const model = selectableModels().find(entry => entry.id === c.model)
+    if (!model) { toast('Seleccioná un modelo habilitado y disponible.'); return false }
+    if (!text.trim() || images.length) { toast('Chat admite mensajes de texto en esta etapa.'); return false }
+    // Keep earlier prototype history separate from the newly created Pi session.
+    const id = c.runtime === 'pi' ? cid : createConv('chat', {
+      runtime: 'pi', title: c.title, model: c.model, effort: c.effort, perm: c.perm, folder: c.folder,
+    })
+    const effort = modelEffort(model, c.effort, s0.prefs.modelEfforts?.[model.id])
+    if (!sendChat(id, model.id, effort, text)) return false
+    const now = new Date()
+    const title = c.title === 'Nueva conversación'
+      ? 'Chat · ' + now.toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+      : c.title
+    updateConv(id, { title, updated: now.getTime() })
+    return true
+  }
   const mid = uid()
   const um: Msg = { id: uid(), role: 'user', blocks: [{ t: 'text', text }], images: images.length ? images : undefined }, am: Msg = { id: mid, role: 'assistant', blocks: [] }
   set(s => ({ running: { ...s.running, [cid]: true }, drafts: { ...s.drafts, [cid]: '' }, convs: s.convs.map(x => x.id === cid ? { ...x, title: x.msgs.length ? x.title : text.slice(0, 50) || 'Imagen', msgs: [...x.msgs, um, am], updated: Date.now() } : x) }))

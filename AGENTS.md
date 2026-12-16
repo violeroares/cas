@@ -4,13 +4,23 @@
 
 Antes de implementar una funcionalidad, consultar la documentación oficial vigente de Pi y verificar sus APIs públicas y paquetes. Usar su implementación nativa para autenticación, catálogo, capacidades, razonamiento, sesiones, contexto, streaming y ejecución. No duplicar funcionalidades de Pi. Agregar adaptadores pequeños para Electron y complementar el descubrimiento solo donde Pi carezca de información.
 
-El prototipo es la referencia visual. Conservar navegación, layout, recursos gráficos, temas, comportamiento responsive y controles de ventana. Mantener las regiones de arrastre libres de controles.
-
 Descubrir modelos y capacidades automáticamente. Conservar la identidad de cada instancia, proveedor y modelo, las preferencias y la procedencia de los datos. Representar como desconocidos los metadatos que no estén confirmados.
 
 Mantener el runtime, la red y el almacenamiento de credenciales en el proceso principal. Usar un preload con IPC tipado, acotado y validado, aislamiento de contexto y Node deshabilitado en el renderer. No exponer secretos al renderer ni persistirlos sin cifrar. No importar perfiles anteriores ni enviar credenciales a fuentes de enriquecimiento.
 
 Verificar build, pruebas relevantes, arranque de Electron y regresiones visuales. Las pruebas automatizadas usan credenciales ficticias y no realizan inferencia. Mantener la arquitectura simple y npm como gestor de paquetes.
+
+## UI FIRST
+
+El prototipo y la interfaz aprobada constituyen la referencia visual de CAS. No eliminar, ocultar, simplificar, sustituir, reubicar ni rediseñar componentes visuales sin autorización expresa del usuario.
+
+Implementar progresivamente las funcionalidades reales conservando la interfaz existente. Mantener los controles visuales de las funcionalidades pendientes, aunque deban quedar temporalmente deshabilitados. No simular operaciones reales exitosas desde esos controles.
+
+Conservar dimensiones, espaciados, iconos, bordes, tipografías, menús, cabeceras, subcabeceras, composer y distribución general. Mantener los recursos gráficos, el comportamiento responsive, los controles de ventana y las regiones de arrastre. Cualquier cambio en estos elementos requiere autorización expresa.
+
+Antes de finalizar una implementación, comprobar que la interfaz coincide con la versión aprobada en los modos claro y oscuro y corregir las regresiones visuales.
+
+PI FIRST gobierna la implementación funcional. UI FIRST gobierna la preservación de la interfaz aprobada. Ambos principios son obligatorios.
 
 ## Persistencia de CAS
 

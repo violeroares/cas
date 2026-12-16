@@ -1,11 +1,14 @@
+import { retryChat, selectChatReply, useChat } from '../chat-state'
+import { modelEffort, selectableModels } from '../catalog'
 import { ModelSelector } from '../components/ModelSelector'
 import { ContextMeter } from '../components/Context'
 import { useEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
 import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
-import { Toggle, ago, md } from '../components/ui'
-import { createConv, go, openMenu, openModal, send, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
+import { Toggle, ago } from '../components/ui'
+import { Markdown } from '../components/markdown/Markdown'
+import { createConv, getState, go, openMenu, openModal, send, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
 import { PIcon } from './Project'
 export { Library } from './Library'
@@ -13,7 +16,16 @@ export { Library } from './Library'
 function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: string }) {
   const [loc, setLoc] = useState<any>({})
   const user = useS(s => s.prefs)
-  const submit = (t: string, imgs?: string[]) => { const id = createConv(kind, kind === 'duet' ? { folder: loc.folder ?? 'C:\\Users\\chris\\Documents', ...loc } : { ...loc }); setTimeout(() => send(id, t, imgs), 30) }
+  const submit = (t: string, imgs?: string[]) => {
+    if (kind === 'chat') {
+      const model = loc.model ?? getState().defaults.model
+      if (!selectableModels().some(entry => entry.id === model)) {
+        toast('Seleccioná un modelo habilitado y disponible.')
+        return false
+      }
+      return send(createConv('chat', { ...loc, runtime: 'pi', model }), t, imgs)
+    }
+    const id = createConv(kind, kind === 'duet' ? { folder: loc.folder ?? 'C:\\Users\\chris\\Documents', ...loc } : { ...loc }); setTimeout(() => send(id, t, imgs), 30) }
   return <div className="home"><div className="spacer" /><div className="col">
     <div className="greet">{greet}</div>
     <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => setLoc({ ...loc, ...p })} />
@@ -25,10 +37,10 @@ export const ChatHome = () => <Home kind="chat" ph="¿Cómo puedo ayudarte hoy?"
 export const CodeHome = () => <Home kind="code" ph="Describe una tarea o haz una pregunta" greet={<><CasLogo s={40} />¿Qué sigue, Chris?</>} />
 export const DuetHome = () => <Home kind="duet" ph="Describe una tarea o elige una carpeta" greet={<><CasLogo s={40} />¿Sobre qué reflexionamos?</>} />
 
-function BlockView({ b, cid, mid, last, idx }: { b: Block; cid: string; mid: string; last: boolean; idx: number }) {
+function BlockView({ b, cid, mid, streaming, idx }: { b: Block; cid: string; mid: string; streaming: boolean; idx: number }) {
   const [open, setOpen] = useState(false)
   switch (b.t) {
-    case 'text': return <div>{md(b.text)}</div>
+    case 'text': return <Markdown text={b.text} streaming={streaming} />
     case 'thinking': return <div><button className="line" onClick={() => setOpen(!open)}>{b.done ? 'Razonamiento' : 'Pensando…'}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>{open && <div className="lineb">{b.text}</div>}</div>
     case 'tool': return <div><button className="line" onClick={() => setOpen(!open)}>{b.status === 'run' ? <span className="spinner" /> : null}{b.status === 'run' ? 'Ejecutando ' : 'Usó '}{b.name}{b.arg && ` (${b.arg})`}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>{open && b.out && <div className="lineb" style={{ fontFamily: 'var(--mono)', fontSize: 12.5 }}>{b.out}</div>}</div>
     case 'todos': return <div className="todo">{b.items.map((i, k) => <div key={k} className={'td' + (i.done ? ' done' : '')}><span className={'bx' + (i.done ? ' on' : '')}>{i.done && <Icon n="check" s={11} />}</span><span>{i.text}</span></div>)}</div>
@@ -42,23 +54,53 @@ function patchPerm(cid: string, mid: string, idx: number, state: 'allowed' | 'de
   set(s => ({ convs: s.convs.map(c => c.id !== cid ? c : { ...c, msgs: c.msgs.map(m => m.id !== mid ? m : { ...m, blocks: m.blocks.map((b, i) => i === idx && b.t === 'perm' ? { ...b, state } : b) }) }) }))
 }
 export function ConvView({ id }: { id: string }) {
-  const c = useS(s => s.convs.find(x => x.id === id)); const busy = useS(s => !!s.running[id]); const w = useS(s => s.prefs.width); const scrollSend = useS(s => s.prefs.scrollSend)
-  const sc = useRef<HTMLDivElement>(null); const nmsgs = c?.msgs.length ?? 0
+  const c = useS(s => s.convs.find(x => x.id === id)); const busyPrototype = useS(s => !!s.running[id]); const w = useS(s => s.prefs.width); const scrollSend = useS(s => s.prefs.scrollSend)
+  const live = c?.runtime === 'pi'
+  const piChat = live || (c?.kind === 'chat' && !c.runtime && !c.projectId)
+  const chat = useChat(live ? id : undefined)
+  const busy = live ? !!chat.busy : busyPrototype
+  const messages = live ? chat.messages.map((message, i) => ({
+    id: message.id ?? 'pi-' + i, role: message.role, blocks: [{ t: 'text' as const, text: message.text }], images: undefined,
+  })).concat(busy && chat.messages.at(-1)?.role !== 'assistant' ? [{ id: 'pi-stream', role: 'assistant', blocks: [], images: undefined }] : [])
+    : c?.msgs ?? []
+  const sc = useRef<HTMLDivElement>(null); const nmsgs = messages.length
   useEffect(() => { if (sc.current && scrollSend) sc.current.scrollTop = sc.current.scrollHeight }, [nmsgs, id, busy])
   useEffect(() => { const t = setInterval(() => { if (busy && sc.current) { const e = sc.current; if (e.scrollHeight - e.scrollTop - e.clientHeight < 140) e.scrollTop = e.scrollHeight } }, 200); return () => clearInterval(t) }, [busy])
   if (!c) return <div className="empty">Conversación no encontrada</div>
   const model = c.model ?? ''
+  const locked = busy || !!chat.navigating
+  const retry = (response: string) => {
+    const entry = selectableModels().find(item => item.id === model)
+    if (!entry) { toast('Seleccioná un modelo habilitado y disponible.'); return }
+    retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]))
+  }
   return <>
     <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc}><div className="convo">
-      {c.msgs.length === 0 && <div className="empty">Sesión vacía. Describe una tarea para empezar.</div>}
-      {c.msgs.map((m, mi) => m.role === 'user' ? <div key={m.id} className="um">{m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}{(m.blocks[0] as any).text}</div> :
-        <div key={m.id} className="am">{m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} last={mi === c.msgs.length - 1} idx={i} />)}
+      {messages.length === 0 && <div className="empty">Sesión vacía. Describe una tarea para empezar.</div>}
+      {messages.map((m, mi) => {
+        const response = live ? chat.messages[mi] : undefined
+        const responseId = response?.id
+        const alternatives = response?.alternatives ?? []
+        const selected = responseId ? alternatives.indexOf(responseId) : -1
+        return m.role === 'user' ? <div key={m.id} className="um">{m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}{(m.blocks[0] as any).text}</div> :
+        <div key={m.id} className="am">{m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={live && busy && !responseId && mi === messages.length - 1} idx={i} />)}
           {m.blocks.length === 0 && <span className="spinner" />}
-          {!(busy && mi === c.msgs.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" onClick={() => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" onClick={() => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" onClick={() => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" onClick={() => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button></div>}
-        </div>)}
+          {!(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || undefined : undefined} onClick={piChat
+            ? live && responseId && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
+            {responseId && selected >= 0 && alternatives.length > 1 && <>
+              <button className="ib" data-tip="Respuesta anterior" aria-label="Respuesta anterior" disabled={locked || selected === 0}
+                onClick={() => selectChatReply(id, responseId, alternatives[selected - 1])}><Icon n="chevL" s={13} /></button>
+              <span aria-label="Alternativa activa" aria-live="polite">{selected + 1}/{alternatives.length}</span>
+              <button className="ib" data-tip="Respuesta siguiente" aria-label="Respuesta siguiente" disabled={locked || selected === alternatives.length - 1}
+                onClick={() => selectChatReply(id, responseId, alternatives[selected + 1])}><Icon n="chevR" s={13} /></button>
+            </>}
+          </div>}
+        </div>})}
+      {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
+      {live && chat.cancelled && <div className="empty" role="status">Respuesta detenida.</div>}
     </div></div>
     <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)} />
-      <div className="foot">{c.kind === 'code' ? <span className="fl"><span>Simulado</span><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>Respuestas simuladas</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
+      <div className="foot">{c.kind === 'code' ? <span className="fl"><span>Simulado</span><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>{live ? 'Respuestas de Pi' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
 
 export function Projects() {
@@ -82,7 +124,7 @@ export function Plugins() {
     <div className="cards">{pl.filter(p => (cat === 'Todos' || p.cat === cat) && p.name.toLowerCase().includes(q.toLowerCase())).map(p => <div key={p.id} className="cardx"><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><b className="sp">{p.name}</b><Toggle on={p.on} onChange={v => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: v } : x) }))} /></div><span style={{ color: 'var(--muted)' }}>{p.desc}</span><span className="badge" style={{ width: 'fit-content', marginLeft: 0 }}>{p.cat}</span></div>)}</div></div></div>
 }
 export function Explore() {
-  return <div className="scroll"><div className="page wide"><div className="phd"><h1>Explorar</h1></div><div className="cards">{['Redactar un correo difícil', 'Planificar un viaje', 'Aprender un tema nuevo', 'Depurar código', 'Resumir un documento', 'Preparar una entrevista'].map(t => <button key={t} className="cardx click" onClick={() => { const cid = createConv('chat'); setTimeout(() => send(cid, t), 30) }}><b>{t}</b><span style={{ color: 'var(--muted)' }}>Prueba esta idea con Claude</span></button>)}</div></div></div>
+  return <div className="scroll"><div className="page wide"><div className="phd"><h1>Explorar</h1></div><div className="cards">{['Redactar un correo difícil', 'Planificar un viaje', 'Aprender un tema nuevo', 'Depurar código', 'Resumir un documento', 'Preparar una entrevista'].map(t => <button key={t} className="cardx click" onClick={() => { set(s => ({ drafts: { ...s.drafts, 'home-chat': t } })); go({ n: 'home' }, 'chat') }}><b>{t}</b><span style={{ color: 'var(--muted)' }}>Prueba esta idea con Claude</span></button>)}</div></div></div>
 }
 export function Scheduled() {
   const sc = useS(s => s.scheduled)

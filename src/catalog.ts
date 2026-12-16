@@ -24,6 +24,10 @@ export function useCatalog() { return useSyncExternalStore(subscribe, () => stat
 export const selectableModels = () => catalog.models.filter(m => m.available && enabled.has(m.id))
 export const providerLabel = (id: string) => catalog.providers.find(p => p.id === id)?.name ?? id
 export const catalogModel = (id: string) => catalog.models.find(m => m.id === id)
+export function modelEffort(model: Catalog['models'][number] | undefined, ...preferences: (string | undefined)[]) {
+  const levels = model && model.reasoning !== false && model.levels.length > 1 ? model.levels : []
+  return [...preferences, model?.defaultEffort].find(level => level !== undefined && levels.includes(level)) ?? levels[0] ?? ''
+}
 export const modelLabel = (id: string) => {
   const model = catalogModel(id)
   if (!model) return id ? 'Modelo no disponible' : 'Seleccionar modelo'

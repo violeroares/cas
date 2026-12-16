@@ -96,21 +96,3 @@ export function ago(ts: number) {
   const m = (Date.now() - ts) / 60000
   if (m < 60) return 'ahora'; if (m < 1440) return `hace ${Math.floor(m / 60)} h`; const d = Math.floor(m / 1440); return d === 1 ? 'ayer' : d < 7 ? `hace ${d} d` : '10 dic'
 }
-function Code({ lang, code }: { lang: string; code: string }) {
-  const [ok, setOk] = useState(false)
-  return <pre><div className="ch"><span>{lang || 'texto'}</span><button onClick={() => { navigator.clipboard?.writeText(code); setOk(true); setTimeout(() => setOk(false), 1200) }}>{ok ? 'Copiado' : 'Copiar'}</button></div><code>{code.replace(/\n$/, '')}</code></pre>
-}
-export function md(src: string): ReactNode {
-  const out: ReactNode[] = []; const parts = src.split(/```(\w*)\n?([\s\S]*?)(```|$)/g)
-  const inl = (s: string) => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((t, k) => t.startsWith('**') ? <b key={k}>{t.slice(2, -2)}</b> : t.startsWith('`') && t.length > 1 ? <code key={k}>{t.slice(1, -1)}</code> : t)
-  for (let i = 0; i < parts.length; i += 4) {
-    parts[i].split(/\n{2,}/).forEach((p, j) => {
-      if (!p.trim()) return; const ls = p.split('\n')
-      if (ls.every(l => /^\s*[-•]\s/.test(l))) out.push(<ul key={`${i}${j}`}>{ls.map((l, k) => <li key={k}>{inl(l.replace(/^\s*[-•]\s/, ''))}</li>)}</ul>)
-      else if (ls.every(l => /^\d+\.\s/.test(l))) out.push(<ol key={`${i}${j}`}>{ls.map((l, k) => <li key={k}>{inl(l.replace(/^\d+\.\s/, ''))}</li>)}</ol>)
-      else out.push(<p key={`${i}${j}`}>{ls.map((l, k) => <span key={k}>{inl(l)}{k < ls.length - 1 && <br />}</span>)}</p>)
-    })
-    if (i + 2 < parts.length) out.push(<Code key={'c' + i} lang={parts[i + 1]} code={parts[i + 2]} />)
-  }
-  return out
-}

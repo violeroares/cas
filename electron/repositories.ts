@@ -130,7 +130,11 @@ export function repositories(db: DatabaseSync) {
       if (key !== 'modelEfforts' && key !== 'addedProviders') pref.run('pref.' + key, JSON.stringify(value))
     }
   }
+  const getChatFile = statement('SELECT filename FROM chat_sessions WHERE conversation_id = ?')
+  const putChatFile = statement('INSERT INTO chat_sessions VALUES (?, ?) ON CONFLICT(conversation_id) DO UPDATE SET filename = excluded.filename')
   return {
+    chatFile: (id: string) => getChatFile.get(id)?.filename as string | undefined,
+    setChatFile: (id: string, filename: string) => { putChatFile.run(id, filename) },
     imported: (source: string) => !!hasImport.get(source),
     import(source: string, apply: () => void) {
       transaction(db, () => {
