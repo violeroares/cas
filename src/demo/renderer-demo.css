@@ -1,0 +1,7 @@
+.md-demo{height:100%;display:flex;flex-direction:column;background:var(--main)}
+.md-demo-bar{display:flex;align-items:center;gap:10px;height:52px;flex:none;padding:0 16px;border-bottom:1px solid var(--bd);background:var(--side);font-size:13.5px}
+.md-demo-sub{color:var(--muted)}.md-demo-sp{flex:1}
+.md-demo-seg{display:flex;background:var(--track);border-radius:9px;padding:2px}
+.md-demo-seg button{height:26px;padding:0 10px;border-radius:7px;color:var(--fg2);font-size:13px}
+.md-demo-seg button.on{background:var(--comp);color:var(--fg);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.08)}
+[data-theme=dark] .md-demo-seg button.on{background:#4a4a4a}

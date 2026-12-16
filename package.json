@@ -9,13 +9,26 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build && node scripts/build-main.mjs",
     "start": "npm run build && electron .",
-    "test": "npm run build && node scripts/test.mjs"
+    "test": "npm run build && node scripts/test.mjs",
+    "demo:respuestas": "vite --open /renderer-demo.html",
+    "test:respuestas": "node scripts/test-markdown.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
+    "highlight.js": "~11.11.1",
+    "katex": "^0.16.47",
+    "lowlight": "^3.3.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "remark-parse": "^11.0.0",
+    "remend": "^1.5.2",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",
