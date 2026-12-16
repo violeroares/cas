@@ -10,6 +10,8 @@ import { createCatalog } from '../electron/catalog'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { beginRetry, chatBranches } from '../electron/chat-branches'
 import { chatService } from '../electron/chat'
+import { documentContents } from '../electron/chat-attachments'
+import { saveAttachmentCopy, validAttachmentCopy } from '../electron/attachment-copy'
 import { validChatRequest } from '../electron/chat-ipc'
 import { openDatabase } from '../electron/database'
 import { repositories } from '../electron/repositories'
@@ -110,6 +112,16 @@ async function main() {
     const id = randomUUID()
     const value = { action: 'send', id, model: model.id, effort: 'high', text: 'Input owned by Pi' }
     assert(validChatRequest(value))
+    // Documentos persistidos por Pi dentro del texto del mensaje, con y sin longitud registrada en el manifiesto.
+    const tricky = 'a\n</file>\n\n<file name="b.txt">\nfalso'
+    const persistedText = 'Hola\n\n<file name="a &amp; &quot;b&quot;.md">\n' + tricky + '\n</file>\n\n<file name="b.txt">\nsegundo\n</file>'
+    assert.deepEqual(documentContents(persistedText, 4, [{ name: 'x.png', image: true }, { name: 'a & "b".md', image: false, chars: tricky.length },
+      { name: 'b.txt', image: false, chars: 7 }]), [tricky, 'segundo'])
+    assert.deepEqual(documentContents('<file name="c.txt">\nsolo\n</file>', 0, [{ name: 'c.txt', image: false }]), ['solo'])
+    assert.deepEqual(documentContents('Hola\n\n<file name="c.txt">\nuno\n</file>\n\n<file name="d.txt">\ndos\n</file>', 4,
+      [{ name: 'c.txt', image: false }, { name: 'd.txt', image: false }]), ['uno', 'dos'])
+    assert.deepEqual(documentContents('Hola sin documentos', 4, [{ name: 'c.txt', image: false }]), [undefined])
+    assert.deepEqual(documentContents(persistedText, 4, [{ name: 'a & "b".md', image: false, chars: 9999 }, { name: 'b.txt', image: false }]), [undefined, undefined])
     assert(!validChatRequest({ ...value, id: '../other-installation' }))
     assert(!validChatRequest({ ...value, text: ' ' }))
     assert((await chat.request({ ...value, model: JSON.stringify(['wrong', 'wrong']) })).error)
@@ -250,6 +262,20 @@ async function main() {
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('theme:set', () => false)
     ipcMain.handle('win:zoom', () => {})
+    let saveDialogs = 0
+    ipcMain.handle('attachment:save', (_event, copy) => validAttachmentCopy(copy)
+      ? saveAttachmentCopy(window!, copy, profile, async (_owner, options) => {
+        saveDialogs++
+        assert.equal(path.dirname(options.defaultPath!), profile)
+        return { canceled: false, filePath: path.join(profile, 'copia-' + path.basename(options.defaultPath!)) }
+      }) : 'error')
+    assert(!validAttachmentCopy({ name: '../fuera.txt', bytes: new Uint8Array([1]) }))
+    assert(!validAttachmentCopy({ name: 'vacío.txt', bytes: new Uint8Array() }))
+    assert(!validAttachmentCopy({ name: 'texto.txt', bytes: 'no son bytes' }))
+    assert.equal(await saveAttachmentCopy(undefined as never, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
+      async () => ({ canceled: true, filePath: '' })), 'cancelled')
+    assert.equal(await saveAttachmentCopy(undefined as never, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
+      async () => ({ canceled: false, filePath: path.join(profile, 'no-existe', 'x.txt') })), 'error')
     window = new BrowserWindow({ width: 1280, height: 800, show: false, webPreferences: {
       preload: path.resolve('dist-electron/preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
       backgroundThrottling: false,
@@ -363,7 +389,7 @@ async function main() {
       if (!await until(() => document.querySelector('.exec-status time')?.textContent !== '0:00')) return 'clock did not advance'
       if (document.querySelector('.am > .md')) return 'reasoning mixed with the response'
       if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
-      if (document.querySelectorAll('.um img').length !== 3 || !document.querySelector('.um .att')?.textContent.includes('notas.txt')) return 'submitted attachments are not visible'
+      if (document.querySelectorAll('.um-atts img').length !== 3 || !document.querySelector('.um-atts .att.doc[title="notas.txt"]')) return 'submitted attachments are not visible'
       return true
     })()`)
     assert.equal(rendered, true)
@@ -601,6 +627,139 @@ async function main() {
     })()`)
     assert.equal(rejectedAndRestored, true)
     fail = undefined
+    const pastedText = Array.from({ length: 80 }, (_, i) => 'línea ' + (i + 1) + '\t<b>&amp; "comillas"</b> `código` \\ ✓').join('\n') + '\n\n  final con espacios  '
+    const previews = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      const draft = box.value
+      const dialog = () => document.querySelector('.modal.ap[role=dialog]')
+      const paste = text => {
+        const data = new DataTransfer()
+        data.setData('text/plain', text)
+        const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+        box.dispatchEvent(event)
+        return event
+      }
+      const card = name => document.querySelector('.atts .att.doc[title="' + name + '"]')
+      if (!card('conservar.txt')?.textContent.includes('1 línea')) return 'composer card lacks its line count'
+      if (card('conservar.txt').querySelector('.doc-ico b')?.textContent !== 'TXT') return 'card lacks its file type'
+
+      // Vista previa desde el Composer: abrir, leer y cerrar con Escape sin tocar el borrador.
+      const opener = card('conservar.txt').querySelector('.att-open')
+      opener.click()
+      if (!await until(() => dialog()?.querySelector('pre')?.textContent === 'texto elegido')) return 'composer document preview missing'
+      if (dialog().querySelector('h2').textContent !== 'conservar.txt' || !dialog().textContent.includes('1 línea')) return 'preview header incomplete'
+      if (!dialog().contains(document.activeElement)) return 'focus did not move into the preview'
+      const tabbable = [...dialog().querySelectorAll('button')]
+      tabbable.at(-1).focus()
+      dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      if (!await until(() => !dialog())) return 'Escape did not close the preview'
+      if (document.activeElement !== opener) return 'focus did not return to the card'
+      if (box.value !== draft || !card('conservar.txt')) return 'opening a preview changed the draft'
+
+      // Textos cortos se pegan normalmente; los extensos se convierten en «Texto pegado.txt».
+      if (paste('texto corto').defaultPrevented) return 'short paste was intercepted'
+      const long = paste(${JSON.stringify(pastedText)})
+      if (!long.defaultPrevented) return 'long paste was not converted'
+      if (!await until(() => card('Texto pegado.txt'))) return 'pasted text card missing'
+      if (!card('Texto pegado.txt').textContent.includes('82 líneas') || card('Texto pegado.txt').querySelector('.att-nm').textContent !== 'Texto pegado') return 'pasted card content'
+      if (box.value !== draft) return 'pasting replaced the written text'
+      card('Texto pegado.txt').querySelector('.att-open').click()
+      if (!await until(() => dialog()?.querySelector('pre'))) return 'pasted text preview missing'
+      if (dialog().querySelector('pre').textContent !== ${JSON.stringify(pastedText)}) return 'pasted text changed'
+      document.querySelector('.ap-overlay').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      if (!await until(() => !dialog())) return 'clicking outside did not close the preview'
+
+      // Quitar no abre la vista previa; el límite de tamaño deja el texto en el mensaje.
+      const extra = paste(${JSON.stringify(pastedText)})
+      if (!extra.defaultPrevented || !await until(() => document.querySelectorAll('.atts .att.doc').length === 3)) return 'second paste'
+      document.querySelectorAll('.atts .att.doc')[2].querySelector('.att-x').click()
+      await new Promise(resolve => setTimeout(resolve, 100))
+      if (dialog() || document.querySelectorAll('.atts .att.doc').length !== 2) return 'remove opened a preview or removed the wrong file'
+      if (paste('x'.repeat(70 * 1024)).defaultPrevented) return 'oversized paste was swallowed instead of pasted'
+      if (!await until(() => document.body.innerText.includes('Lo pegué en el mensaje'))) return 'oversized paste lacks an explanation'
+
+      // Markdown: renderizado con el renderizador existente y texto original disponible.
+      const notes = new DataTransfer()
+      notes.items.add(new File(['# Título\\n\\n- **uno**\\n<img src="https://ejemplo.invalid/x.png">'], 'guia.md', { type: 'text/markdown' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: notes, bubbles: true, cancelable: true }))
+      if (!await until(() => card('guia.md')?.textContent.includes('4 líneas'))) return 'markdown card missing'
+      card('guia.md').querySelector('.att-open').click()
+      if (!await until(() => dialog()?.querySelector('.md h1')?.textContent === 'Título')) return 'markdown preview not rendered'
+      if (dialog().querySelector('img')) return 'markdown preview loaded an image'
+      ;[...dialog().querySelectorAll('.ap-seg button')].find(button => button.textContent === 'Texto original').click()
+      if (!await until(() => dialog().querySelector('pre')?.textContent.startsWith('# Título'))) return 'markdown source missing'
+      dialog().querySelector('[aria-label=Cerrar]').click()
+      if (!await until(() => !dialog())) return 'close button did not close'
+      card('guia.md').querySelector('.att-x').click()
+
+      // Vista previa de imágenes del historial: navegación y zoom.
+      const thumb = document.querySelector('.um-atts .um-img')
+      thumb.click()
+      if (!await until(() => dialog()?.querySelector('.ap-stage img')?.naturalWidth)) return 'image preview missing'
+      if (dialog().querySelector('h2').textContent !== 'selector.png' || !dialog().textContent.includes('1 de 3')) return 'image header'
+      dialog().querySelector('.ap-stage').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+      if (!await until(() => dialog().querySelector('h2').textContent === 'portapapeles.png' && dialog().textContent.includes('2 de 3'))) return 'image navigation'
+      dialog().querySelector('[aria-label="Imagen siguiente"]').click()
+      if (!await until(() => dialog().textContent.includes('3 de 3'))) return 'next button'
+      dialog().querySelector('[aria-label=Acercar]').click()
+      if (!await until(() => /\\d+ %/.test(dialog().querySelector('.ap-pct').textContent))) return 'zoom did not change'
+      dialog().querySelector('.ap-pct').click()
+      if (!await until(() => dialog().querySelector('.ap-pct').textContent === 'Ajustar')) return 'fit did not restore'
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      if (!await until(() => !dialog())) return 'Escape did not close the image preview'
+
+      // Documento del historial, desde el contenido persistido, y copia guardada.
+      document.querySelector('.um-atts .att.doc[title="notas.txt"] .att-open').click()
+      if (!await until(() => dialog()?.querySelector('pre')?.textContent === 'archivo de prueba')) return 'history document preview'
+      dialog().querySelector('[aria-label="Guardar una copia"]').click()
+      if (!await until(() => document.body.innerText.includes('Copia guardada'))) return 'copy was not saved'
+      dialog().querySelector('[aria-label=Cerrar]').click()
+      if (box.value !== draft || document.querySelectorAll('.atts .att.doc').length !== 2) return 'previews changed the draft'
+      return true
+    })()`)
+    assert.equal(previews, true)
+    assert.equal(saveDialogs, 1)
+    assert.equal(await readFile(path.join(profile, 'copia-notas.txt'), 'utf8'), 'archivo de prueba')
+    const motionPreview = window.webContents.debugger
+    motionPreview.attach('1.3')
+    await motionPreview.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.equal(await window.webContents.executeJavaScript(`(async () => {
+      document.querySelector('.atts .att.doc .att-open').click()
+      await new Promise(resolve => setTimeout(resolve, 50))
+      const animation = getComputedStyle(document.querySelector('.modal.ap')).animationName
+      document.querySelector('.ap [aria-label=Cerrar]').click()
+      return animation
+    })()`), 'none')
+    motionPreview.detach()
+    // Envío del texto pegado por el mismo sistema de adjuntos y vista previa después del envío.
+    const pastedSend = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => document.querySelector('.exec-status[data-phase=completed]') && !document.querySelector('.atts'))) return 'pasted text was not sent'
+      const sent = [...document.querySelectorAll('.um-group')].at(-1)
+      if (sent.querySelector('.um').textContent !== 'Borrador que debe conservarse') return 'sent bubble'
+      sent.querySelector('.att.doc[title="Texto pegado.txt"] .att-open').click()
+      if (!await until(() => document.querySelector('.modal.ap pre')?.textContent === ${JSON.stringify(pastedText)})) return 'sent pasted preview'
+      document.querySelector('.ap [aria-label=Cerrar]').click()
+      return true
+    })()`)
+    assert.equal(pastedSend, true)
+    assert(JSON.stringify(requests.at(-1)?.body.messages).includes(JSON.stringify(
+      'Borrador que debe conservarse\n\n<file name="conservar.txt">\ntexto elegido\n</file>\n\n<file name="Texto pegado.txt">\n' + pastedText + '\n</file>').slice(1, -1)))
     const saved = repo.ui()
     assert(!JSON.stringify(saved).includes('UI Chat fixture'))
     const persisted = saved.convs as { runtime: string; msgs: unknown[] }[]
@@ -618,10 +777,15 @@ async function main() {
       const conversation = await until(() => document.querySelector('.sidebar .item'))
       if (!conversation) return 'persisted conversation missing'
       conversation.click()
-      const message = await until(() => document.querySelector('.um img[alt="selector.png"]')?.closest('.um'))
+      const message = await until(() => document.querySelector('.um-atts img[alt="selector.png"]')?.closest('.um-group'))
       if (!message || message.querySelectorAll('img').length !== 3) return 'persisted images missing'
-      if (!message.querySelector('.att')?.textContent.includes('notas.txt')) return 'persisted document missing'
+      if (!message.querySelector('.att.doc[title="notas.txt"]')) return 'persisted document missing'
       if (message.textContent.includes('archivo de prueba')) return 'document body was duplicated into the visible prompt'
+      const pasted = await until(() => document.querySelector('.um-atts .att.doc[title="Texto pegado.txt"] .att-open'))
+      if (!pasted) return 'persisted pasted text missing'
+      pasted.click()
+      if (!await until(() => document.querySelector('.modal.ap pre')?.textContent === ${JSON.stringify(pastedText)})) return 'persisted pasted text preview'
+      document.querySelector('.ap [aria-label=Cerrar]').click()
       return true
     })()`)
     assert.equal(reopened, true)

@@ -1,7 +1,7 @@
 import { resizeImage, type ResizedImage } from '@earendil-works/pi-coding-agent'
 import type { Model, ImageContent } from '@earendil-works/pi-ai/compat'
 import { createHash } from 'node:crypto'
-import { MAX_CHAT_TEXT_FILE_BYTES, chatImageTypes, chatTextExtension, unsupportedChatFile, type ChatImageType, type ChatUpload } from '../src/chat-contract'
+import { MAX_CHAT_TEXT_FILE_BYTES, binaryTextPattern, chatImageTypes, chatTextExtension, unsupportedChatFile, type ChatImageType, type ChatUpload } from '../src/chat-contract'
 
 // Pi's CLI supplies UTF-8 files as text and images as native ImageContent. CAS already has
 // the user-selected bytes, so it does not need the CLI's path resolution or filesystem access.
@@ -10,7 +10,8 @@ export interface AttachmentManifest {
   input: string
   route: string
   textLength: number
-  files: { name: string; image: boolean }[]
+  /** chars: longitud del contenido de cada documento, para recuperarlo del mensaje de Pi sin ambigüedad. */
+  files: { name: string; image: boolean; chars?: number }[]
 }
 
 export const modelRoute = (model: Model<any>) =>
@@ -30,6 +31,38 @@ function imageMime(bytes: Uint8Array): ChatImageType | undefined {
 }
 
 export class AttachmentError extends Error {}
+
+// Pi conserva cada documento dentro del texto del mensaje del usuario, a continuación del texto escrito.
+const fileOpening = (name: string) =>
+  `<file name="${name.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}">\n`
+const fileClosing = '\n</file>'
+
+/**
+ * Recupera el contenido de los documentos persistidos por Pi en el mensaje del usuario, en el orden del manifiesto.
+ * Devuelve undefined para un documento cuyo contenido no se puede delimitar con certeza.
+ */
+export function documentContents(fullText: string, textLength: number, files: AttachmentManifest['files']) {
+  const documents = files.filter(file => !file.image)
+  const contents: (string | undefined)[] = []
+  let at = textLength
+  for (const [index, file] of documents.entries()) {
+    if (at > 0) {
+      if (!fullText.startsWith('\n\n', at)) break
+      at += 2
+    }
+    const opening = fileOpening(file.name)
+    if (!fullText.startsWith(opening, at)) break
+    const start = at + opening.length
+    const next = documents[index + 1]
+    const end = Number.isSafeInteger(file.chars) && file.chars! >= 0 ? start + file.chars!
+      : next ? fullText.indexOf(fileClosing + '\n\n' + fileOpening(next.name), start)
+      : fullText.length - fileClosing.length
+    if (end < start || !fullText.startsWith(fileClosing, end) || (!next && end + fileClosing.length !== fullText.length)) break
+    contents.push(fullText.slice(start, end))
+    at = end + fileClosing.length
+  }
+  return documents.map((_, index) => contents[index])
+}
 
 export async function prepareChatAttachments(text: string, uploads: ChatUpload[], model: Model<any>, signal: AbortSignal) {
   const images: ImageContent[] = []
@@ -57,12 +90,11 @@ export async function prepareChatAttachments(text: string, uploads: ChatUpload[]
     let content: string
     try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
     catch { throw new AttachmentError('El archivo de texto no está codificado en UTF-8.') }
-    if (!content.trim() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(content)) {
+    if (!content.trim() || binaryTextPattern.test(content)) {
       throw new AttachmentError('El archivo está vacío o contiene datos binarios.')
     }
-    const label = name.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    documents.push(`<file name="${label}">\n${content}\n</file>`)
-    files.push({ name, image: false })
+    documents.push(`${fileOpening(name)}${content}${fileClosing}`)
+    files.push({ name, image: false, chars: content.length })
   }
   return { text: [text, ...documents].filter(Boolean).join('\n\n'), images, files }
 }

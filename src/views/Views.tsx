@@ -9,6 +9,7 @@ import { convMenu } from '../components/Shell'
 import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
+import { MessageAttachments } from '../components/Attachments'
 import { looksLikeChatImage } from '../chat-contract'
 import { createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
@@ -123,11 +124,10 @@ export function ConvView({ id }: { id: string }) {
         const streaming = live && busy && !responseId && mi === messages.length - 1
         const assistantBlocks = response?.blocks?.filter(block => block.text) ?? []
         if (live && m.role === 'assistant' && !assistantBlocks.length) return null
-        return m.role === 'user' ? <div key={m.id} className="um">
-          {response?.attachments?.length ? <div className="um-imgs">{response.attachments.map(({ name, image }, i) => image
-            ? <img key={i} src={`data:${image.mimeType};base64,${image.data}`} alt={name} />
-            : <span key={i} className="att"><Icon n="file" s={13} />{name}</span>)}</div>
-            : m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
+        return m.role === 'user' ? response?.attachments?.length ? <div key={m.id} className="um-group">
+          <MessageAttachments attachments={response.attachments} />
+          {response.text && <div className="um">{response.text}</div>}</div> : <div key={m.id} className="um">
+          {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
           {response ? response.text : (m.blocks[0] as any).text}</div> :
         <div key={m.id} className="am">
           {live ? assistantBlocks.map(block => block.kind === 'reasoning'

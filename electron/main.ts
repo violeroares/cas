@@ -10,6 +10,7 @@ import { cancelCatalogLogin, createCatalog } from './catalog'
 import { chatService } from './chat'
 import { validChatRequest } from './chat-ipc'
 import { validCatalogRequest } from './catalog-ipc'
+import { saveAttachmentCopy, validAttachmentCopy } from './attachment-copy'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -78,6 +79,10 @@ ipcMain.handle('dialog:folder', async event => {
   if (!trusted(event) || !win) return null
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
   return result.canceled ? null : result.filePaths[0]
+})
+ipcMain.handle('attachment:save', async (event, value: unknown) => {
+  if (!trusted(event) || !win || !validAttachmentCopy(value)) return 'error'
+  return saveAttachmentCopy(win, value, app.getPath('downloads'))
 })
 ipcMain.handle('notify', (event, title: unknown, body: unknown) => {
   if (trusted(event) && typeof title === 'string' && title.length <= 200 && typeof body === 'string' && body.length <= 2000) {

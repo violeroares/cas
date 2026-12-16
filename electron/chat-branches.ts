@@ -1,6 +1,6 @@
 import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-agent'
 import type { AssistantBlock, ChatAttachment, ChatMessage } from '../src/chat-contract'
-import { attachmentInput, chatAttachmentsEntry, isChatImage, type AttachmentManifest } from './chat-attachments'
+import { attachmentInput, chatAttachmentsEntry, documentContents, isChatImage, type AttachmentManifest } from './chat-attachments'
 
 const attempt = 'cas.chat.retry'
 const outcome = 'cas.chat.retry.result'
@@ -95,9 +95,12 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
         const images = typeof content === 'string' ? [] : content.flatMap(block =>
           block.type === 'image' && isChatImage(block.mimeType) ? [{ mimeType: block.mimeType, data: block.data }] : [])
         let index = 0
+        const documents = manifest ? documentContents(fullText, manifest.textLength, manifest.files) : []
+        let document = 0
         for (const file of manifest?.files ?? []) {
           const image = file.image ? images[index++] : undefined
-          attachments.push({ name: file.name, ...(image ? { image } : {}) })
+          const content = file.image ? undefined : documents[document++]
+          attachments.push({ name: file.name, ...(image ? { image } : {}), ...(content !== undefined ? { text: content } : {}) })
         }
         for (const image of images.slice(index)) attachments.push({ name: 'Imagen adjunta', image })
       }

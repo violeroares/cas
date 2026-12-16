@@ -6,7 +6,7 @@ import { useRef, useSyncExternalStore } from 'react'
 import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, Project, Theme, View } from './types'
 import { PLUGINS, mkProject } from './data'
 
-export interface ChatDraftFile { id: string; name: string; file: File; url?: string }
+export interface ChatDraftFile { id: string; name: string; file: File; url?: string; text?: string }
 
 export interface State {
   theme: Theme; mode: Mode; view: View; history: View[]; fwd: View[]

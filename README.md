@@ -55,4 +55,6 @@ Con un proveedor y un modelo habilitados, abrí un Chat nuevo, elegí el modelo 
 
 Pi guarda los adjuntos con el mensaje para el historial y los reintentos. Si cambiás de proveedor o endpoint, abrí un Chat nuevo para evitar reenviar los adjuntos de la conversación anterior. Cuando se rechaza el envío, el Composer conserva el borrador y los archivos para que puedas corregirlo.
 
+Cada adjunto se abre en una vista previa de solo lectura, tanto en el Composer como en el historial. Los documentos muestran su texto en tipografía monoespaciada (Markdown con el renderizador del chat y la opción **Texto original**) y las imágenes admiten zoom, ajuste a la ventana y navegación entre las imágenes del mismo mensaje o borrador. **Guardar una copia** abre el diálogo del sistema para que elijas dónde guardarla. El historial usa el contenido que guardó Pi, no el archivo original. Al pegar un texto de 4000 caracteres o 60 líneas en adelante, Chat lo agrega como «Texto pegado.txt» en lugar de insertarlo en el mensaje (el umbral está en `src/chat-contract.ts`). Si no se puede adjuntar, el texto se pega en el mensaje y se explica el motivo.
+
 Pi guarda el historial en `pi-cas-v1/chat/sessions` dentro del perfil de CAS. SQLite conserva la referencia y los metadatos de la conversación. Chat inicia sin herramientas privilegiadas, extensiones, MCP ni skills.

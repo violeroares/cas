@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ChatBridge, ChatDelta } from '../src/chat-contract'
+import type { AttachmentCopy, ChatBridge, ChatDelta } from '../src/chat-contract'
 import type { PersistenceBridge } from '../src/persistence-contract'
 import type { CatalogBridge, CatalogReply } from '../src/catalog-contract'
 
@@ -8,6 +8,7 @@ const catalog: CatalogBridge = request => ipcRenderer.invoke('catalog:request', 
 contextBridge.exposeInMainWorld('desktop', {
   setTheme: (t: string) => ipcRenderer.invoke('theme:set', t) as Promise<boolean>,
   pickFolder: () => ipcRenderer.invoke('dialog:folder') as Promise<string | null>,
+  saveAttachment: (copy: AttachmentCopy) => ipcRenderer.invoke('attachment:save', copy) as Promise<'saved' | 'cancelled' | 'error'>,
   notify: (t: string, b: string) => ipcRenderer.invoke('notify', t, b),
   setZoom: (f: number) => ipcRenderer.invoke('win:zoom', f),
   catalog,

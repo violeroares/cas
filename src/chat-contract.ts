@@ -45,4 +45,19 @@ export const looksLikeChatImage = (name: string, mimeType: string) =>
 export const unsupportedChatFile = 'Formato no compatible. Usá imágenes PNG, JPEG, GIF o WebP, o archivos de texto UTF-8.'
 export type ChatImageType = typeof chatImageTypes[number]
 export interface ChatUpload { name: string; mimeType: string; bytes: Uint8Array }
-export interface ChatAttachment { name: string; image?: { mimeType: ChatImageType; data: string } }
+export interface ChatAttachment { name: string; image?: { mimeType: ChatImageType; data: string }; text?: string }
+
+// Pegar un texto extenso en el Composer de Chat lo convierte en el adjunto «Texto pegado.txt», como Claude Desktop.
+// Umbral: 4000 caracteres o 60 líneas, lo que ocurra primero. Por debajo, el texto se pega normalmente en el mensaje.
+// El adjunto usa el mismo sistema que los archivos elegidos, con sus límites (por ejemplo, 64 KiB por archivo de texto).
+export const LONG_PASTE_MIN_CHARS = 4000
+export const LONG_PASTE_MIN_LINES = 60
+export const PASTED_TEXT_NAME = 'Texto pegado.txt'
+export const isLongPaste = (text: string) =>
+  text.length >= LONG_PASTE_MIN_CHARS || (text.length > 0 && text.split(/\r\n|\r|\n/).length >= LONG_PASTE_MIN_LINES)
+/** Caracteres de control que el proceso principal rechaza en un archivo de texto adjunto. */
+export const binaryTextPattern = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+
+/** Guardado de una copia de un adjunto: el usuario elige el destino en el diálogo nativo de Electron. */
+export interface AttachmentCopy { name: string; bytes: Uint8Array }
+export const MAX_ATTACHMENT_COPY_BYTES = MAX_CHAT_UPLOAD_BYTES
