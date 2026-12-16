@@ -29,7 +29,7 @@ export const DuetHome = () => <Home kind="duet" ph="Describe una tarea o elige u
 function BlockView({ b, cid, mid, last, idx }: { b: Block; cid: string; mid: string; last: boolean; idx: number }) {
   const [open, setOpen] = useState(false); const running = useS(s => !!s.running[cid])
   switch (b.t) {
-    case 'text': return <Markdown text={b.text} streaming={last && running} />
+    case 'text': return <Markdown text={b.text} streaming={last && running} surface="panel" />
     case 'thinking': return <div><button className="line" onClick={() => setOpen(!open)}>{b.done ? 'Razonamiento' : 'Pensando…'}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>{open && <div className="lineb">{b.text}</div>}</div>
     case 'tool': return <div><button className="line" onClick={() => setOpen(!open)}>{b.status === 'run' ? <span className="spinner" /> : null}{b.status === 'run' ? 'Ejecutando ' : 'Usó '}{b.name}{b.arg && ` (${b.arg})`}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>{open && b.out && <div className="lineb" style={{ fontFamily: 'var(--mono)', fontSize: 12.5 }}>{b.out}</div>}</div>
     case 'todos': return <div className="todo">{b.items.map((i, k) => <div key={k} className={'td' + (i.done ? ' done' : '')}><span className={'bx' + (i.done ? ' on' : '')}>{i.done && <Icon n="check" s={11} />}</span><span>{i.text}</span></div>)}</div>
