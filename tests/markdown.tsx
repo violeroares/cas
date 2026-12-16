@@ -18,8 +18,14 @@ assert.match(html('[sitio](https://pi.dev)'), /href="https:\/\/pi\.dev" target="
 const full = html('# T\n\n~~x~~ **b** *i*\n\n- [x] hecho\n- [ ] pendiente\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n> cita\n\n---\n\n```ts\nconst a = 1\n```')
 for (const re of [/<h1>T<\/h1>/, /<del>x<\/del>/, /<strong>b<\/strong>/, /<em>i<\/em>/, /md-check on/, /class="md-table"/, /<blockquote>/, /<hr\/>/, /class="md-lang">typescript</, /hljs-keyword/]) assert.match(full, re)
 
-// Árboles de directorios.
-assert.match(html('```\nsrc/\n├── a.ts\n└── b.ts\n```'), /md-tree/)
+// Tareas hechas, fila de título de las tablas, código sin lenguaje y panel opcional.
+assert.match(full, /<li class="task-list-item done">/)
+assert.match(full, /class="md-table-hd"><span>Tabla<\/span>/)
+assert.match(html('```\nhola\n```'), /class="md-lang">Texto sin formato</)
+assert.match(renderToStaticMarkup(<Markdown text="hola" surface="panel" />), /class="md md-panel"/)
+
+// Árboles de directorios: se muestran como texto sin formato.
+assert.match(html('```\nsrc/\n├── a.ts\n└── b.ts\n```'), /md-tree[^>]*>.*class="md-lang">Texto sin formato</)
 assert.doesNotMatch(html('```\nnpm ci\nnpm test\n```'), /md-tree/)
 
 // Fórmulas: $$…$$, \(…\) y \[…\]; un precio con $ no es fórmula.

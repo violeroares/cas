@@ -1,4 +1,4 @@
-import { isValidElement, memo, useMemo, type ReactElement, type ReactNode } from 'react'
+import { isValidElement, memo, useMemo, useRef, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -10,7 +10,7 @@ import { common } from 'lowlight'
 import dockerfile from 'highlight.js/lib/languages/dockerfile'
 import powershell from 'highlight.js/lib/languages/powershell'
 import { Icon } from '../../icons'
-import { CodeFrame, TreeLines, isDirectoryTree } from './CodeBlock'
+import { CodeFrame, CopyButton, isDirectoryTree } from './CodeBlock'
 import { prepareMarkdown } from './prepare'
 import 'katex/dist/katex.min.css'
 import './markdown.css'
@@ -54,11 +54,17 @@ const components: Components = {
     const classes = Array.isArray(code?.properties?.className) ? code!.properties!.className as string[] : []
     const lang = classes.find(c => c.startsWith('language-'))?.slice(9) ?? ''
     const raw = code ? hastText(code).replace(/\n$/, '') : ''
-    if (isDirectoryTree(lang, raw)) return <CodeFrame lang={lang} raw={raw} tree><TreeLines raw={raw} /></CodeFrame>
+    if (isDirectoryTree(lang, raw)) return <CodeFrame lang={lang} raw={raw} tree>{raw}</CodeFrame>
     const inner = isValidElement(children) ? (children as ReactElement<{ children?: ReactNode }>).props.children : children
     return <CodeFrame lang={lang} raw={raw}>{inner}</CodeFrame>
   },
-  table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
+  table: ({ children }) => <Table>{children}</Table>,
+  li({ node, className, children }) {
+    // Una tarea marcada se muestra tachada y en gris.
+    const done = (node?.children as HastNode[] | undefined)?.some(c => c.tagName === 'input' && (c.properties as { checked?: boolean } | undefined)?.checked
+      || (c.tagName === 'p' && c.children?.some(g => g.tagName === 'input' && (g.properties as { checked?: boolean } | undefined)?.checked)))
+    return <li className={[className, done && 'done'].filter(Boolean).join(' ') || undefined}>{children}</li>
+  },
   a({ href, children }) {
     if (!href) return <span className="md-link-pending">{children}</span>
     return <a href={href} target="_blank" rel="noopener noreferrer" title={href}>{children}</a>
@@ -73,6 +79,17 @@ const components: Components = {
     if (type !== 'checkbox') return null
     return <span className={'md-check' + (checked ? ' on' : '')} role="checkbox" aria-checked={!!checked} aria-disabled>{checked && <Icon n="check" s={11} />}</span>
   },
+}
+
+// Tabla con una fila de título ("Tabla") y un botón que la copia como texto separado por tabulaciones,
+// listo para pegar en una planilla.
+function Table({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLTableElement>(null)
+  const asText = () => Array.from(ref.current?.rows ?? []).map(r => Array.from(r.cells).map(c => c.innerText.trim()).join('\t')).join('\n')
+  return <div className="md-table">
+    <div className="md-table-hd"><span>Tabla</span><CopyButton text={asText} label="Copiar tabla" /></div>
+    <div className="md-table-scroll"><table ref={ref}>{children}</table></div>
+  </div>
 }
 
 const Block = memo(function Block({ text }: { text: string }) {
@@ -101,10 +118,12 @@ export interface MarkdownProps {
   text: string
   /** true mientras la respuesta llega por streaming: completa la sintaxis abierta al final del texto. */
   streaming?: boolean
+  /** "panel" dibuja la respuesta sobre un panel gris redondeado, como en Claude Duet. Por defecto va sin panel. */
+  surface?: 'plain' | 'panel'
   className?: string
 }
 
-export const Markdown = memo(function Markdown({ text, streaming = false, className }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, streaming = false, surface = 'plain', className }: MarkdownProps) {
   const blocks = useMemo(() => splitBlocks(prepareMarkdown(text, streaming)), [text, streaming])
-  return <div className={'md' + (className ? ' ' + className : '')}>{blocks.map((b, i) => <Block key={i} text={b} />)}</div>
+  return <div className={'md' + (surface === 'panel' ? ' md-panel' : '') + (className ? ' ' + className : '')}>{blocks.map((b, i) => <Block key={i} text={b} />)}</div>
 })

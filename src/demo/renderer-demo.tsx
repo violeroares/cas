@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Markdown } from '../components/markdown/Markdown'
 import '../styles.css'
 import './renderer-demo.css'
+import elementos from './respuestas/00-elementos.md?raw'
 import texto from './respuestas/01-texto.md?raw'
 import codigo from './respuestas/02-codigo.md?raw'
 import arbol from './respuestas/03-arbol.md?raw'
@@ -14,6 +15,7 @@ import streamingText from './respuestas/08-streaming.md?raw'
 
 // Conversación de demostración del renderizador. Es una página aparte: no se carga en la app ni se guarda como dato.
 const CONVERSATION: [string, string][] = [
+  ['Pasame elementos de Markdown por separado así te mando capturas.', elementos],
   ['Armame un plan para validar cómo se muestran las respuestas.', texto],
   ['Mostrame ejemplos de código en varios lenguajes.', codigo],
   ['¿Cómo quedaría la estructura de carpetas?', arbol],
@@ -27,6 +29,8 @@ type Theme = 'light' | 'dark'
 function Demo() {
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('md-demo-theme') as Theme) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
   const [wide, setWide] = useState(false)
+  const [panel, setPanel] = useState(() => localStorage.getItem('md-demo-panel') !== '0')
+  useEffect(() => { localStorage.setItem('md-demo-panel', panel ? '1' : '0') }, [panel])
   const [streamed, setStreamed] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const timer = useRef<number>()
@@ -59,18 +63,22 @@ function Demo() {
         <button className={!wide ? 'on' : ''} onClick={() => setWide(false)}>Estrecho</button>
         <button className={wide ? 'on' : ''} onClick={() => setWide(true)}>Ancho</button>
       </div>
+      <div className="md-demo-seg" role="group" aria-label="Fondo de la respuesta">
+        <button className={panel ? 'on' : ''} onClick={() => setPanel(true)}>Con panel</button>
+        <button className={!panel ? 'on' : ''} onClick={() => setPanel(false)}>Sin panel</button>
+      </div>
       <button className="btn dark" onClick={play} disabled={running}>{running ? 'Recibiendo…' : 'Simular streaming'}</button>
     </header>
     <div className={'scroll' + (wide ? ' conv-wide' : '')} ref={scroll}><div className="convo">
-      {CONVERSATION.map(([q, a], i) => <Turn key={i} q={q} a={a} />)}
-      {streamed !== null && <Turn q="Respondé en streaming para probar el renderizado progresivo." a={streamed} streaming={running} />}
+      {CONVERSATION.map(([q, a], i) => <Turn key={i} q={q} a={a} panel={panel} />)}
+      {streamed !== null && <Turn q="Respondé en streaming para probar el renderizado progresivo." a={streamed} streaming={running} panel={panel} />}
     </div></div>
   </div>
 }
 
-const Turn = ({ q, a, streaming }: { q: string; a: string; streaming?: boolean }) => <>
+const Turn = ({ q, a, streaming, panel }: { q: string; a: string; streaming?: boolean; panel: boolean }) => <>
   <div className="um">{q}</div>
-  <div className="am">{a ? <Markdown text={a} streaming={streaming} /> : <span className="spinner" />}</div>
+  <div className="am">{a ? <Markdown text={a} streaming={streaming} surface={panel ? 'panel' : 'plain'} /> : <span className="spinner" />}</div>
 </>
 
 createRoot(document.getElementById('root')!).render(<Demo />)
