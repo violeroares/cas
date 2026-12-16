@@ -122,6 +122,7 @@ async function main() {
       [{ name: 'c.txt', image: false }, { name: 'd.txt', image: false }]), ['uno', 'dos'])
     assert.deepEqual(documentContents('Hola sin documentos', 4, [{ name: 'c.txt', image: false }]), [undefined])
     assert.deepEqual(documentContents(persistedText, 4, [{ name: 'a & "b".md', image: false, chars: 9999 }, { name: 'b.txt', image: false }]), [undefined, undefined])
+    assert.deepEqual(documentContents(persistedText, 4, [{ name: 'a & "b".md', image: false }, { name: 'b.txt', image: false }]), [undefined, undefined])
     assert(!validChatRequest({ ...value, id: '../other-installation' }))
     assert(!validChatRequest({ ...value, text: ' ' }))
     assert((await chat.request({ ...value, model: JSON.stringify(['wrong', 'wrong']) })).error)
@@ -272,10 +273,16 @@ async function main() {
     assert(!validAttachmentCopy({ name: '../fuera.txt', bytes: new Uint8Array([1]) }))
     assert(!validAttachmentCopy({ name: 'vacío.txt', bytes: new Uint8Array() }))
     assert(!validAttachmentCopy({ name: 'texto.txt', bytes: 'no son bytes' }))
-    assert.equal(await saveAttachmentCopy(undefined as never, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
+    assert(!validAttachmentCopy({ name: 'texto.txt', bytes: new Uint8Array([1]), path: path.join(profile, 'no-autorizado.txt') }))
+    const owner = { isDestroyed: () => false } as BrowserWindow
+    assert.equal(await saveAttachmentCopy(owner, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
       async () => ({ canceled: true, filePath: '' })), 'cancelled')
-    assert.equal(await saveAttachmentCopy(undefined as never, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
+    assert.equal(await saveAttachmentCopy(owner, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
       async () => ({ canceled: false, filePath: path.join(profile, 'no-existe', 'x.txt') })), 'error')
+    let suggested: string | undefined
+    assert.equal(await saveAttachmentCopy(owner, { name: 'NUL.txt', bytes: new Uint8Array([1]) }, profile,
+      async (_owner, options) => { suggested = options.defaultPath; throw new Error('dialog failed') }), 'error')
+    assert.equal(suggested, path.join(profile, '_NUL.txt'))
     window = new BrowserWindow({ width: 1280, height: 800, show: false, webPreferences: {
       preload: path.resolve('dist-electron/preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
       backgroundThrottling: false,
@@ -375,7 +382,7 @@ async function main() {
       if (document.querySelector('.reply')) return 'an unsupported attachment was submitted'
       remove('sin-soporte.pdf').click()
       const notes = new DataTransfer()
-      notes.items.add(new File(['archivo de prueba'], 'notas.txt', { type: 'text/plain' }))
+      notes.items.add(new File(['\ufeffarchivo de prueba'], 'notas.txt', { type: 'text/plain' }))
       box.dispatchEvent(new DragEvent('drop', { dataTransfer: notes, bubbles: true, cancelable: true }))
       if (!await until(() => remove('notas.txt'))) return 'supported notes were not attached'
       if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
@@ -656,11 +663,15 @@ async function main() {
       if (!await until(() => dialog()?.querySelector('pre')?.textContent === 'texto elegido')) return 'composer document preview missing'
       if (dialog().querySelector('h2').textContent !== 'conservar.txt' || !dialog().textContent.includes('1 línea')) return 'preview header incomplete'
       if (!dialog().contains(document.activeElement)) return 'focus did not move into the preview'
+      if (!box.closest('.maincol').inert) return 'background remained available to keyboard and assistive technology'
+      box.focus()
+      if (document.activeElement === box) return 'focus escaped the modal'
       const tabbable = [...dialog().querySelectorAll('button')]
       tabbable.at(-1).focus()
       dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
       document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
       if (!await until(() => !dialog())) return 'Escape did not close the preview'
+      if (box.closest('.maincol').inert) return 'background remained inert after closing'
       if (document.activeElement !== opener) return 'focus did not return to the card'
       if (box.value !== draft || !card('conservar.txt')) return 'opening a preview changed the draft'
 
@@ -705,6 +716,9 @@ async function main() {
       thumb.click()
       if (!await until(() => dialog()?.querySelector('.ap-stage img')?.naturalWidth)) return 'image preview missing'
       if (dialog().querySelector('h2').textContent !== 'selector.png' || !dialog().textContent.includes('1 de 3')) return 'image header'
+      if (!dialog().textContent.includes('Copia del historial') || !dialog().textContent.includes('puede estar redimensionada')) return 'history image implied an exact original'
+      dialog().querySelector('.ap-stage').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true }))
+      if (!dialog().textContent.includes('1 de 3')) return 'modified navigation changed the image'
       dialog().querySelector('.ap-stage').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
       if (!await until(() => dialog().querySelector('h2').textContent === 'portapapeles.png' && dialog().textContent.includes('2 de 3'))) return 'image navigation'
       dialog().querySelector('[aria-label="Imagen siguiente"]').click()
@@ -719,8 +733,9 @@ async function main() {
       // Documento del historial, desde el contenido persistido, y copia guardada.
       document.querySelector('.um-atts .att.doc[title="notas.txt"] .att-open').click()
       if (!await until(() => dialog()?.querySelector('pre')?.textContent === 'archivo de prueba')) return 'history document preview'
+      if (!dialog().textContent.includes('Copia del historial en UTF-8')) return 'history text did not identify the saved representation'
       dialog().querySelector('[aria-label="Guardar una copia"]').click()
-      if (!await until(() => document.body.innerText.includes('Copia guardada'))) return 'copy was not saved'
+      if (!await until(() => dialog()?.querySelector('[role=status]')?.textContent === 'Copia guardada')) return 'copy was not announced'
       dialog().querySelector('[aria-label=Cerrar]').click()
       if (box.value !== draft || document.querySelectorAll('.atts .att.doc').length !== 2) return 'previews changed the draft'
       return true
@@ -766,6 +781,7 @@ async function main() {
     assert.deepEqual(persisted.find(conv => conv.runtime === 'pi')?.msgs, [])
     assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fixtureKey)))
     await window.loadFile(path.resolve('dist/index.html'))
+    const beforeOversized = requests.length
     const reopened = await window.webContents.executeJavaScript(`(async () => {
       const until = async predicate => {
         for (let i = 0; i < 100; i++) {
@@ -786,9 +802,23 @@ async function main() {
       pasted.click()
       if (!await until(() => document.querySelector('.modal.ap pre')?.textContent === ${JSON.stringify(pastedText)})) return 'persisted pasted text preview'
       document.querySelector('.ap [aria-label=Cerrar]').click()
+      if (!await until(() => !document.querySelector('.modal.ap'))) return 'preview did not close'
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      const text = 'x'.repeat(100_001)
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', text)
+      if (!box.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) return 'oversized paste was swallowed'
+      // Synthetic clipboard events have no native insertion, so apply the browser's default.
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text)
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      const submit = await until(() => document.querySelector('[aria-label=Enviar]'))
+      submit?.click()
+      if (!await until(() => document.body.innerText.includes('El mensaje supera el límite de 100.000 caracteres'))) return 'missing message size explanation'
+      if (box.value !== text || document.querySelector('.exec-mark[data-active=true]')) return 'oversized draft was cleared or submitted'
       return true
     })()`)
     assert.equal(reopened, true)
+    assert.equal(requests.length, beforeOversized)
     console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')
     process.exitCode = 0
   } finally {

@@ -26,6 +26,7 @@
 
 /* Vista previa */
 .ap-overlay{z-index:300}
+.ap-announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .modal.ap{display:flex;flex-direction:column;width:min(640px,100%);max-height:calc(100vh - 40px);padding:22px 24px 24px;outline:none}
 .modal.ap.ap-image{width:min(1040px,100%)}
 .ap-hd{display:flex;align-items:flex-start;gap:4px;margin-bottom:18px;flex:none}

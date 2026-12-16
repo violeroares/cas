@@ -54,9 +54,17 @@ export function documentContents(fullText: string, textLength: number, files: At
     if (!fullText.startsWith(opening, at)) break
     const start = at + opening.length
     const next = documents[index + 1]
-    const end = Number.isSafeInteger(file.chars) && file.chars! >= 0 ? start + file.chars!
-      : next ? fullText.indexOf(fileClosing + '\n\n' + fileOpening(next.name), start)
-      : fullText.length - fileClosing.length
+    let end: number
+    if (typeof file.chars === 'number' && Number.isSafeInteger(file.chars) && file.chars >= 0) {
+      end = start + file.chars
+    } else if (next) {
+      const delimiter = fileClosing + '\n\n' + fileOpening(next.name)
+      end = fullText.indexOf(delimiter, start)
+      // Legacy manifests have no lengths. The separator can also occur inside a document.
+      if (end >= 0 && fullText.indexOf(delimiter, end + delimiter.length) !== -1) break
+    } else {
+      end = fullText.length - fileClosing.length
+    }
     if (end < start || !fullText.startsWith(fileClosing, end) || (!next && end + fileClosing.length !== fullText.length)) break
     contents.push(fullText.slice(start, end))
     at = end + fileClosing.length

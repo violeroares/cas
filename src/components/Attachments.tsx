@@ -55,6 +55,7 @@ export interface PreviewItem {
   size?: number
   /** Motivo por el que no hay vista previa. */
   unavailable?: string
+  historical?: boolean
   bytes: () => Promise<Uint8Array>
 }
 
@@ -63,11 +64,11 @@ export function historyItem(attachment: ChatAttachment): PreviewItem {
   const { name, image, text } = attachment
   if (image) {
     const data = image.data
-    return { name, kind: 'image', src: `data:${image.mimeType};base64,${data}`, mimeType: image.mimeType,
+    return { name, kind: 'image', historical: true, src: `data:${image.mimeType};base64,${data}`, mimeType: image.mimeType,
       size: Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0),
       bytes: async () => fromBase64(data) }
   }
-  return { name, kind: 'document', text, size: text === undefined ? undefined : utf8(text).byteLength,
+  return { name, kind: 'document', historical: true, text, size: text === undefined ? undefined : utf8(text).byteLength,
     unavailable: text === undefined ? 'El contenido de este documento no está disponible en el historial.' : undefined,
     bytes: async () => utf8(text ?? '') }
 }
@@ -128,11 +129,21 @@ function PreviewDialog({ items, index, opener }: Preview) {
   const [at, setAt] = useState(index)
   const item = items[at] ?? items[0]
   const dialog = useRef<HTMLDivElement>(null)
+  const overlay = useRef<HTMLDivElement>(null)
+  const saving = useRef(false)
+  const [announcement, announce] = useState('')
   const close = closeAttachmentPreview
   const move = (step: number) => setAt(value => Math.min(items.length - 1, Math.max(0, value + step)))
-  useEffect(() => () => {
-    // Devuelve el foco a la tarjeta o miniatura que abrió la vista previa.
-    if (opener?.isConnected) opener.focus()
+  useLayoutEffect(() => {
+    const element = overlay.current
+    const background = Array.from(element?.parentElement?.children ?? []).filter(
+      (sibling): sibling is HTMLElement => sibling instanceof HTMLElement && sibling !== element && !sibling.inert)
+    background.forEach(sibling => { sibling.inert = true })
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
+    return () => {
+      background.forEach(sibling => { sibling.inert = false })
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
   }, [opener])
   useEffect(() => {
     // Escape cierra la vista previa antes que cualquier otro atajo de la aplicación.
@@ -153,24 +164,31 @@ function PreviewDialog({ items, index, opener }: Preview) {
       if (!list.length) { event.preventDefault(); return }
       const first = list[0], last = list[list.length - 1]
       if (event.shiftKey && (document.activeElement === first || !dialog.current.contains(document.activeElement))) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+      else if (!event.shiftKey && (document.activeElement === last || !dialog.current.contains(document.activeElement))) { event.preventDefault(); first.focus() }
+    } else if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
     } else if (item.kind === 'image' && items.length > 1 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+        !event.ctrlKey && !event.metaKey &&
         !(event.target instanceof HTMLButtonElement && event.target.closest('.ap-seg'))) {
       event.preventDefault()
       move(event.key === 'ArrowLeft' ? -1 : 1)
     }
   }
   const save = async () => {
+    if (saving.current) return
     const desktop = (window as Window & { desktop?: { saveAttachment?: (copy: AttachmentCopy) => Promise<string> } }).desktop
     if (!desktop?.saveAttachment) { toast('Abrí CAS en Electron para guardar una copia.'); return }
+    saving.current = true
+    announce('')
     try {
       const result = await desktop.saveAttachment({ name: copyName(item.name, item.mimeType), bytes: await item.bytes() })
-      if (result === 'saved') toast('Copia guardada')
-      else if (result === 'error') toast('No se pudo guardar la copia.')
-    } catch { toast('No se pudo guardar la copia.') }
+      const message = result === 'saved' ? 'Copia guardada' : result === 'error' ? 'No se pudo guardar la copia.' : ''
+      if (message) { toast(message); announce(message) }
+    } catch { toast('No se pudo guardar la copia.'); announce('No se pudo guardar la copia.') }
+    finally { saving.current = false }
   }
   const titleId = 'ap-title'
-  return <div className="overlay ap-overlay" onMouseDown={event => event.target === event.currentTarget && close()}
+  return <div ref={overlay} className="overlay ap-overlay" onMouseDown={event => event.target === event.currentTarget && close()}
     onPaste={event => event.stopPropagation()} onDrop={event => { event.preventDefault(); event.stopPropagation() }}
     onDragOver={event => event.stopPropagation()}>
     <div ref={dialog} className={'modal ap ' + (item.kind === 'image' ? 'ap-image' : 'ap-doc')} role="dialog" aria-modal="true"
@@ -178,6 +196,7 @@ function PreviewDialog({ items, index, opener }: Preview) {
       {item.kind === 'image'
         ? <ImageView key={at} item={item} position={at} total={items.length} move={move} save={save} titleId={titleId} />
         : <DocumentView item={item} save={save} titleId={titleId} />}
+      <span className="ap-announcement" role="status">{announcement}</span>
     </div>
   </div>
 }
@@ -199,7 +218,8 @@ function DocumentView({ item, save, titleId }: { item: PreviewItem; save: () => 
   }, [item, text])
   useLayoutEffect(() => { body.current?.focus({ preventScroll: true }) }, [source, text === undefined])
   const reason = item.unavailable ?? (failed ? 'No se pudo leer el archivo.' : undefined)
-  const meta = [item.size !== undefined && formatSize(item.size), text !== undefined && formatLines(lineCount(text))].filter(Boolean)
+  const meta = [item.size !== undefined && formatSize(item.size), text !== undefined && formatLines(lineCount(text)),
+    item.historical && 'Copia del historial en UTF-8'].filter(Boolean)
   const copy = () => {
     if (text === undefined) return
     void navigator.clipboard?.writeText(text).then(() => toast('Copiado'), () => toast('No se pudo copiar'))
@@ -210,7 +230,7 @@ function DocumentView({ item, save, titleId }: { item: PreviewItem; save: () => 
         {meta.length > 0 && <div className="ap-meta">{meta.map((part, i) => <span key={i}>{part}</span>)}</div>}</div>
       {markdown && text !== undefined && <div className="ap-seg" role="group" aria-label="Modo de lectura">
         <button type="button" aria-pressed={!source} onClick={() => setSource(false)}>Vista previa</button>
-        <button type="button" aria-pressed={source} onClick={() => setSource(true)}>Texto original</button></div>}
+        <button type="button" aria-pressed={source} onClick={() => setSource(true)}>{item.historical ? 'Texto guardado' : 'Texto original'}</button></div>}
       {text !== undefined && <button type="button" className="ib" aria-label="Copiar contenido" data-tip="Copiar" data-tipr="" onClick={copy}><Icon n="copy" s={16} /></button>}
       {!reason && <SaveButton save={save} />}
       <CloseButton />
@@ -265,7 +285,7 @@ function ImageView({ item, position, total, move, save, titleId }: {
   })
   const percent = Math.round(current * 100) + ' %'
   const meta = [total > 1 && `${position + 1} de ${total}`, natural && `${natural.w} × ${natural.h}`,
-    item.size !== undefined && formatSize(item.size)].filter(Boolean)
+    item.size !== undefined && formatSize(item.size), item.historical && 'Copia del historial · puede estar redimensionada'].filter(Boolean)
   return <>
     <div className="ap-hd">
       <div className="ap-ttl"><h2 id={titleId}>{item.name}</h2>

@@ -1,5 +1,5 @@
 import { modelIdentity, record } from '../src/persistence-contract'
-import { MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_UPLOAD_BYTES, type ChatRequest } from '../src/chat-contract'
+import { MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_UPLOAD_BYTES, type ChatRequest } from '../src/chat-contract'
 
 export function validChatRequest(value: unknown): value is ChatRequest {
   const request = record(value)
@@ -9,7 +9,7 @@ export function validChatRequest(value: unknown): value is ChatRequest {
   if (request.action === 'select') return entry(request.response) && entry(request.target)
   if (!modelIdentity(request.model) || typeof request.effort !== 'string' || request.effort.length > 100) return false
   if (request.action === 'retry') return entry(request.response)
-  if (request.action !== 'send' || typeof request.text !== 'string' || request.text.length > 100_000) return false
+  if (request.action !== 'send' || typeof request.text !== 'string' || request.text.length > MAX_CHAT_MESSAGE_CHARS) return false
   if (request.uploads === undefined) return !!request.text.trim()
   if (!Array.isArray(request.uploads) || request.uploads.length > MAX_CHAT_FILES) return false
   let size = 0

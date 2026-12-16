@@ -8,8 +8,10 @@ export type AttachmentCopyResult = 'saved' | 'cancelled' | 'error'
 type SaveDialog = (window: BrowserWindow, options: SaveDialogOptions) => Promise<SaveDialogReturnValue>
 
 export function validAttachmentCopy(value: unknown): value is AttachmentCopy {
-  const { name, bytes } = record(value)
-  return typeof name === 'string' && !!name.trim() && name.length <= 200 && !/[\\/\u0000-\u001f\u007f]/.test(name) &&
+  const copy = record(value)
+  const { name, bytes } = copy
+  return Object.keys(copy).every(key => key === 'name' || key === 'bytes') &&
+    typeof name === 'string' && !!name.trim() && name.length <= 200 && !/[\\/\u0000-\u001f\u007f]/.test(name) &&
     bytes instanceof Uint8Array && bytes.byteLength > 0 && bytes.byteLength <= MAX_ATTACHMENT_COPY_BYTES
 }
 
@@ -19,16 +21,18 @@ export function validAttachmentCopy(value: unknown): value is AttachmentCopy {
  */
 export async function saveAttachmentCopy(window: BrowserWindow, copy: AttachmentCopy, folder: string,
   show: SaveDialog = (owner, options) => dialog.showSaveDialog(owner, options)): Promise<AttachmentCopyResult> {
-  const name = copy.name.replace(/[<>:"|?*]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '') || 'adjunto'
-  const extension = path.extname(name).slice(1)
-  const result = await show(window, {
-    title: 'Guardar una copia',
-    defaultPath: path.join(folder, name),
-    filters: extension ? [{ name: extension.toUpperCase(), extensions: [extension] }, { name: 'Todos los archivos', extensions: ['*'] }] : undefined,
-    properties: ['showOverwriteConfirmation', 'createDirectory'],
-  })
-  if (result.canceled || !result.filePath) return 'cancelled'
+  if (!validAttachmentCopy(copy) || window.isDestroyed()) return 'error'
+  const clean = copy.name.replace(/[<>:"|?*\u202a-\u202e\u2066-\u2069]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '') || 'adjunto'
+  const name = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\s*(?:\.|$)/i.test(clean) ? '_' + clean : clean
+  const extension = /\.([a-z0-9]{1,10})$/i.exec(name)?.[1]
   try {
+    const result = await show(window, {
+      title: 'Guardar una copia',
+      defaultPath: path.join(folder, name),
+      filters: extension ? [{ name: extension.toUpperCase(), extensions: [extension] }, { name: 'Todos los archivos', extensions: ['*'] }] : undefined,
+      properties: ['showOverwriteConfirmation', 'createDirectory'],
+    })
+    if (result.canceled || !result.filePath || window.isDestroyed()) return 'cancelled'
     await writeFile(result.filePath, copy.bytes)
     return 'saved'
   } catch {

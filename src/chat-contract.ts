@@ -34,6 +34,7 @@ export type ChatDelta = { id: string } & (
 )
 export type ChatBridge = (request: ChatRequest) => Promise<ChatReply>
 export const MAX_CHAT_FILES = 4
+export const MAX_CHAT_MESSAGE_CHARS = 100_000
 export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024
 export const MAX_CHAT_TEXT_FILE_BYTES = 64 * 1024
 export const MAX_CHAT_UPLOAD_BYTES = 12 * 1024 * 1024

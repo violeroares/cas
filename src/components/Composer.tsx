@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { BRANCHES, ENVIRONMENTS, FOLDERS, PERMS, PLUGINS, SLASH } from '../data'
 import { getState, openMenu, openModal, set, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
-import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
+import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
   unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
 import type { Conv, Kind, MenuItem } from '../types'
@@ -35,6 +35,7 @@ const PREVIEW_TEXT_BYTES = 1024 * 1024
 const readableText = (file: File, name: string) => !looksLikeChatImage(name, file.type) && file.size <= PREVIEW_TEXT_BYTES &&
   (chatTextExtension.test(name) || file.type.startsWith('text/'))
 const fileBytes = async (file: File) => new Uint8Array(await file.arrayBuffer())
+const readUtf8 = async (file: File) => new TextDecoder('utf-8', { fatal: true }).decode(await fileBytes(file))
 
 const Wave = () => <Icon n="wave" s={16} />
 
@@ -77,7 +78,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     }
     if (onAttachmentSubmit) for (const { file, id, name, text } of incoming) {
       if (text !== undefined || !readableText(file, name)) continue
-      void file.text().then(content => {
+      void readUtf8(file).then(content => {
         setFiles(current => current.map(attachment => attachment.id === id ? { ...attachment, text: content } : attachment))
       }).catch(() => {})
     }
@@ -100,7 +101,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     const item = (draft: ChatDraftFile): PreviewItem => draft.url
       ? { name: draft.name, kind: 'image', src: draft.url, blob: draft.file, mimeType: draft.file.type, size: draft.file.size, bytes: () => fileBytes(draft.file) }
       : { name: draft.name, kind: 'document', text: draft.text, size: draft.file.size, bytes: () => fileBytes(draft.file),
-        readText: readableText(draft.file, draft.name) ? () => draft.file.text() : undefined,
+        readText: readableText(draft.file, draft.name) ? () => readUtf8(draft.file) : undefined,
         unavailable: draft.text === undefined && !readableText(draft.file, draft.name)
           ? looksLikeChatImage(draft.name, draft.file.type) ? 'La imagen todavía no está lista o no se puede mostrar.' : 'No hay vista previa para este formato.' : undefined }
     if (target.url) {
@@ -116,6 +117,10 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const has = !!(draft.trim() || files.length)
   const submit = async () => {
     if (!has || busy || readingFiles.current) return
+    if (piChat && draft.length > MAX_CHAT_MESSAGE_CHARS) {
+      toast('El mensaje supera el límite de 100.000 caracteres. Acortalo para enviarlo.')
+      return
+    }
     if (onAttachmentSubmit && files.length) {
       let size = 0
       for (const { file, name } of files) {
@@ -136,9 +141,9 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
         const current = getState()
         if ((current.drafts[draftKey] ?? '') !== draft ||
             current.chatDraftFiles[draftKey]?.map(file => file.id).join() !== files.map(file => file.id).join()) return
-        const attachments = files.map(({ name, url }, index): ChatAttachment => ({
+        const attachments = files.map(({ name, url, file }, index): ChatAttachment => ({
           name, ...(url ? { image: { mimeType: 'image/jpeg', data: url.slice('data:image/jpeg;base64,'.length) } }
-            : { text: new TextDecoder().decode(uploads[index].bytes) }),
+            : looksLikeChatImage(name, file.type) ? {} : { text: new TextDecoder().decode(uploads[index].bytes) }),
         }))
         const restore = (target: string) => set(s => {
           if (!s.convs.some(c => c.id === target)) return {}
