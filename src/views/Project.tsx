@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { ModelSelector } from '../components/ModelSelector'
+import { Markdown } from '../components/markdown/Markdown'
 import { IB, Overlay, Toggle } from '../components/ui'
 import { closeModal, createConv, getState, go, openMenu, openModal, panelVisible, set, toast, togglePanel, uid, updateProject, useS } from '../store'
 import type { PChat, PThread, Project } from '../types'
@@ -26,14 +27,13 @@ const fmtDate = (ts: number) => new Date(ts).toLocaleString('es', { weekday: 'lo
 
 function Msg({ pid, m }: { pid: string; m: PChat }) {
   const [open, setOpen] = useState(false); const long = m.role === 'user' && m.text.length > 260
-  const body = m.text.split('\n\n')
   return <>
     {m.date && <div className="pdate"><span>{fmtDate(m.date)}</span></div>}
     {m.role === 'user' ? <div className="pum"><div className={long && !open ? 'clip' : ''}>{m.text.split('\n').map((l, i) => <div key={i}>{l || '\u00a0'}</div>)}</div>{long && <button className="more" onClick={() => setOpen(!open)}>{open ? 'Mostrar menos' : 'Mostrar más'}</button>}</div>
-      : <div className="pam">{body.map((b, i) => <p key={i}>{b}</p>)}
+      : <div className="pam"><Markdown text={m.text} />
         {m.suggest && <div className="sugg"><div className="cap">Hilos sugeridos</div>{m.suggest.items.map(it => <button key={it} disabled={m.suggest!.started} onClick={() => { addThread(pid, it); toast('Hilo iniciado') }}><span>{it}</span><Icon n="enter" s={14} /></button>)}
           <button className="go" disabled={m.suggest.started} onClick={() => { m.suggest!.items.forEach(it => addThread(pid, it)); updateProject(pid, { chat: proj(pid).chat.map(c => c.id === m.id ? { ...c, suggest: { ...c.suggest!, started: true } } : c) }); toast(`${m.suggest!.items.length} hilos iniciados`) }}>{m.suggest.started ? 'Hilos iniciados' : `Iniciar ${m.suggest.items.length} hilos`}</button></div>}
-        {m.after && <p>{m.after}</p>}</div>}
+        {m.after && <Markdown text={m.after} />}</div>}
     {m.ref && <div className="pref"><span className="dots4">····</span>{m.ref}</div>}
   </>
 }

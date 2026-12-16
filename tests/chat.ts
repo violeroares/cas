@@ -28,6 +28,8 @@ async function main() {
   let fail: number | undefined
   let hold = false
   let answerSuffix = 'desde Pi'
+  let streamMarkdown = false
+  let finishMarkdown: (() => void) | undefined
   let disconnected = false
   const privateServerError = 'provider-private-fixture'
   const server = createServer(async (request, response) => {
@@ -50,6 +52,16 @@ async function main() {
         id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat',
         choices: [{ index: 0, delta: text ? { content: text } : {}, finish_reason: finish ? 'stop' : null }],
       }) + '\n\n')
+      if (streamMarkdown) {
+        streamMarkdown = false
+        write('## Hola desde Pi\n\n**Texto\n\n```ts\nconst n = 1')
+        finishMarkdown = () => {
+          write('\n```\n\n| Campo | Valor |\n| --- | --- |\n| Total | 1 |\n| Texto | =1+1 |\n\n- [x] Listo\n\n$$x^2$$')
+          write(undefined, true)
+          response.end('data: [DONE]\n\n')
+        }
+        return
+      }
       write('Hola ')
       if (hold) {
         response.on('close', () => { disconnected = true })
@@ -254,6 +266,7 @@ async function main() {
     await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false })
     debuggerApi.detach()
     const requestsBeforeUi = requests.length
+    streamMarkdown = true
     const rendered = await window.webContents.executeJavaScript(`(async () => {
       const until = async predicate => {
         for (let i = 0; i < 100; i++) {
@@ -302,8 +315,76 @@ async function main() {
       if (!await until(() => !document.querySelector('.atts'))) return 'attachments were not removed'
       if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
       document.querySelector('button[aria-label=Enviar]').click()
-      if (!await until(() => document.body.innerText.includes('Hola desde Pi'))) return document.body.innerText
+      if (!await until(() => document.querySelector('.md .hljs-keyword')?.textContent === 'const')) return 'missing progressive code highlighting'
+      if (document.querySelector('[aria-label=Reintentar]')) return 'reply finalized before provider finished'
+      if (document.querySelector('.md h2')?.textContent !== 'Hola desde Pi') return 'missing streaming heading'
       if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
+      return true
+    })()`)
+    assert.equal(rendered, true)
+    const assertThemes = async (complete: boolean) => {
+      const colors: string[] = []
+      for (const theme of ['light', 'dark']) {
+        colors.push(await window!.webContents.executeJavaScript(`(async () => {
+          document.documentElement.dataset.theme = '${theme}'
+          const root = document.querySelector('.am .md')
+          const frame = root?.querySelector('.md-code')
+          if (!frame || !root.querySelector('.hljs-keyword')) throw new Error('Code frame is missing')
+          if (${complete} && !['table', '.md-check.on', '.katex'].every(selector => root.querySelector(selector))) {
+            throw new Error('Final Markdown is missing formatted content')
+          }
+          if (frame.getBoundingClientRect().width <= 0) throw new Error('Code frame is not visible')
+          return getComputedStyle(frame).backgroundColor
+        })()`))
+      }
+      assert.notEqual(colors[0], colors[1], 'Code must use the active theme')
+    }
+    await assertThemes(false)
+    assert(finishMarkdown)
+    finishMarkdown()
+    const finished = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      return await until(() => document.querySelector('[aria-label=Reintentar]') && document.querySelector('.am .md-table'))
+    })()`)
+    assert.equal(finished, true)
+    await assertThemes(true)
+    const copiedAndRetried = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      const codeCopy = document.querySelector('.md-copy')
+      let copied
+      let resolveCopy
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: () => Promise.reject(new Error('Denied'))
+      } })
+      codeCopy.click()
+      if (!await until(() => codeCopy.getAttribute('aria-label') === 'No se pudo copiar')) return 'copy falsely reported success'
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: text => new Promise(resolve => { copied = text; resolveCopy = resolve })
+      } })
+      codeCopy.click()
+      if (!await until(() => resolveCopy && codeCopy.disabled)) return 'copy did not wait for the clipboard'
+      if (codeCopy.getAttribute('aria-label') === 'Copiado') return 'copy confirmed too early'
+      resolveCopy()
+      if (!await until(() => codeCopy.getAttribute('aria-label') === 'Copiado')) return 'copy did not confirm success'
+      if (copied !== 'const n = 1') return 'copy changed the code'
+      const tableCopy = document.querySelector('[aria-label="Copiar tabla"]')
+      tableCopy.click()
+      if (!await until(() => copied?.startsWith('Campo'))) return 'table was not copied'
+      resolveCopy()
+      if (copied !== "Campo\\tValor\\nTotal\\t1\\nTexto\\t'=1+1") return 'invalid table clipboard text'
+      delete navigator.clipboard
       const retry = document.querySelector('[aria-label=Reintentar]')
       if (!retry) return 'missing retry button'
       retry.click()
@@ -313,7 +394,7 @@ async function main() {
       if ([...document.querySelectorAll('.um')].length !== 1) return 'duplicated user message'
       return typeof require === 'undefined'
     })()`)
-    assert.equal(rendered, true)
+    assert.equal(copiedAndRetried, true)
     assert.equal(requests.length - requestsBeforeUi, 2, 'Only text send and retry should reach Pi')
     const saved = repo.ui()
     assert(!JSON.stringify(saved).includes('UI Chat fixture'))

@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
 import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
-import { Toggle, ago, md } from '../components/ui'
+import { Toggle, ago } from '../components/ui'
+import { Markdown } from '../components/markdown/Markdown'
 import { createConv, getState, go, openMenu, openModal, send, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
 import { PIcon } from './Project'
@@ -36,10 +37,10 @@ export const ChatHome = () => <Home kind="chat" ph="¿Cómo puedo ayudarte hoy?"
 export const CodeHome = () => <Home kind="code" ph="Describe una tarea o haz una pregunta" greet={<><CasLogo s={40} />¿Qué sigue, Chris?</>} />
 export const DuetHome = () => <Home kind="duet" ph="Describe una tarea o elige una carpeta" greet={<><CasLogo s={40} />¿Sobre qué reflexionamos?</>} />
 
-function BlockView({ b, cid, mid, last, idx }: { b: Block; cid: string; mid: string; last: boolean; idx: number }) {
+function BlockView({ b, cid, mid, streaming, idx }: { b: Block; cid: string; mid: string; streaming: boolean; idx: number }) {
   const [open, setOpen] = useState(false)
   switch (b.t) {
-    case 'text': return <div>{md(b.text)}</div>
+    case 'text': return <Markdown text={b.text} streaming={streaming} />
     case 'thinking': return <div><button className="line" onClick={() => setOpen(!open)}>{b.done ? 'Razonamiento' : 'Pensando…'}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>{open && <div className="lineb">{b.text}</div>}</div>
     case 'tool': return <div><button className="line" onClick={() => setOpen(!open)}>{b.status === 'run' ? <span className="spinner" /> : null}{b.status === 'run' ? 'Ejecutando ' : 'Usó '}{b.name}{b.arg && ` (${b.arg})`}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>{open && b.out && <div className="lineb" style={{ fontFamily: 'var(--mono)', fontSize: 12.5 }}>{b.out}</div>}</div>
     case 'todos': return <div className="todo">{b.items.map((i, k) => <div key={k} className={'td' + (i.done ? ' done' : '')}><span className={'bx' + (i.done ? ' on' : '')}>{i.done && <Icon n="check" s={11} />}</span><span>{i.text}</span></div>)}</div>
@@ -82,7 +83,7 @@ export function ConvView({ id }: { id: string }) {
         const alternatives = response?.alternatives ?? []
         const selected = responseId ? alternatives.indexOf(responseId) : -1
         return m.role === 'user' ? <div key={m.id} className="um">{m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}{(m.blocks[0] as any).text}</div> :
-        <div key={m.id} className="am">{m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} last={mi === messages.length - 1} idx={i} />)}
+        <div key={m.id} className="am">{m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={live && busy && !responseId && mi === messages.length - 1} idx={i} />)}
           {m.blocks.length === 0 && <span className="spinner" />}
           {!(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || undefined : undefined} onClick={piChat
             ? live && responseId && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
