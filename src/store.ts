@@ -1,9 +1,12 @@
 import { sendChat, stopChat } from './chat-state'
 import { modelEffort, selectableModels } from './catalog'
+import { looksLikeChatImage, type ChatAttachment, type ChatUpload } from './chat-contract'
 import type { PersistenceBridge, UiState } from './persistence-contract'
 import { useRef, useSyncExternalStore } from 'react'
 import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, Project, Theme, View } from './types'
 import { PLUGINS, mkProject } from './data'
+
+export interface ChatDraftFile { id: string; name: string; file: File; url?: string; text?: string }
 
 export interface State {
   theme: Theme; mode: Mode; view: View; history: View[]; fwd: View[]
@@ -12,6 +15,7 @@ export interface State {
   panel: { open: boolean; w: number; tabs: PanelTab[]; active: PanelTab | null }
   modal: Modal | null; menu: MenuState | null; toasts: { id: string; text: string }[]
   running: Record<string, boolean>; drafts: Record<string, string>
+  chatDraftFiles: Record<string, ChatDraftFile[]>
   collapsed: Record<string, boolean>
   defaults: { model: string; effort: string; perm: string; where: string; env: string }
   prefs: Record<string, any>
@@ -22,7 +26,7 @@ const defaults: State = {
   theme: 'system', mode: 'chat', view: { n: 'home' }, history: [], fwd: [], sidebarPref: true, drawerOpen: false,
   sidebarW: Math.min(420, Math.max(260, Math.round(innerWidth * 0.19))), w: innerWidth, maximized: false,
   convs: [], projects: [], plugins: [],
-  panel: { open: false, w: 480, tabs: [], active: null }, modal: null, menu: null, toasts: [], running: {}, drafts: {},
+  panel: { open: false, w: 480, tabs: [], active: null }, modal: null, menu: null, toasts: [], running: {}, drafts: {}, chatDraftFiles: {},
   collapsed: { pinned: false, recents: false }, defaults: { model: '', effort: '', perm: 'Automático', where: 'Local', env: 'web-app' },
   prefs: { uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
     virtual: true, scrollSend: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
@@ -137,6 +141,11 @@ export function createConv(kind: Kind, init: Partial<Conv> = {}) {
 }
 export function deleteConv(id: string) {
   if (getState().convs.find(c => c.id === id)?.runtime === 'pi') stopChat(id)
+  if (getState().chatDraftFiles[id]) set(s => {
+    const chatDraftFiles = { ...s.chatDraftFiles }
+    delete chatDraftFiles[id]
+    return { chatDraftFiles }
+  })
   set(s => ({ convs: s.convs.filter(c => c.id !== id) })); const s = getState(); if (s.view.n === 'conv' && s.view.id === id) go({ n: 'home' }); toast('Eliminado') }
 export function createProject(name: string, desc: string) { const id = uid(); set(s => ({ projects: [mkProject({ id, name, desc, chat: [] }), ...s.projects] })); go({ n: 'project', id }); toast('Proyecto creado') }
 export function updateProject(id: string, p: Partial<Project>) { set(s => ({ projects: s.projects.map(x => x.id === id ? { ...x, ...p, updated: Date.now() } : x) })) }
@@ -154,24 +163,33 @@ function patch(cid: string, mid: string, fn: (b: Block[]) => Block[]) {
 export function stop(cid: string) {
   if (getState().convs.find(c => c.id === cid)?.runtime === 'pi') { stopChat(cid); return }
   (timers[cid] || []).forEach(clearTimeout); timers[cid] = []; set(s => ({ running: { ...s.running, [cid]: false } })) }
+
+export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: (id: string) => void) {
+  const model = selectableModels().find(entry => entry.id === c.model)
+  if (!model) { toast('Seleccioná un modelo habilitado y disponible.'); return false }
+  if (uploads?.some(file => looksLikeChatImage(file.name, file.mimeType)) && !model.input?.includes('image')) {
+    toast('El modelo seleccionado no admite imágenes o no declara esa capacidad.')
+    return false
+  }
+  // Keep earlier prototype history separate from the newly created Pi session.
+  const id = c.runtime === 'pi' ? c.id : createConv('chat', {
+    runtime: 'pi', title: c.title, model: c.model, effort: c.effort, perm: c.perm, folder: c.folder,
+  })
+  const effort = modelEffort(model, c.effort, getState().prefs.modelEfforts?.[model.id])
+  if (!sendChat(id, model.id, effort, text, uploads, attachments, rejected && (() => rejected(id)))) return false
+  const now = new Date()
+  const title = c.title === 'Nueva conversación'
+    ? 'Chat · ' + now.toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : c.title
+  updateConv(id, { title, updated: now.getTime() })
+  return true
+}
+
 export function send(cid: string, text: string, images: string[] = []) {
   const s0 = getState(); const c = s0.convs.find(x => x.id === cid); if (!c || (!text.trim() && !images.length) || s0.running[cid]) return
   if (c.kind === 'chat' && c.runtime !== 'prototype' && (c.runtime === 'pi' || !c.projectId)) {
-    const model = selectableModels().find(entry => entry.id === c.model)
-    if (!model) { toast('Seleccioná un modelo habilitado y disponible.'); return false }
-    if (!text.trim() || images.length) { toast('Chat admite mensajes de texto en esta etapa.'); return false }
-    // Keep earlier prototype history separate from the newly created Pi session.
-    const id = c.runtime === 'pi' ? cid : createConv('chat', {
-      runtime: 'pi', title: c.title, model: c.model, effort: c.effort, perm: c.perm, folder: c.folder,
-    })
-    const effort = modelEffort(model, c.effort, s0.prefs.modelEfforts?.[model.id])
-    if (!sendChat(id, model.id, effort, text)) return false
-    const now = new Date()
-    const title = c.title === 'Nueva conversación'
-      ? 'Chat · ' + now.toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-      : c.title
-    updateConv(id, { title, updated: now.getTime() })
-    return true
+    if (!text.trim() || images.length) return false
+    return sendPiMessage(c, text)
   }
   const mid = uid()
   const um: Msg = { id: uid(), role: 'user', blocks: [{ t: 'text', text }], images: images.length ? images : undefined }, am: Msg = { id: mid, role: 'assistant', blocks: [] }

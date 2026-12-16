@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ActiveExecutionPhase, AssistantBlock, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ExecutionOutcome } from './chat-contract'
+import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ExecutionOutcome } from './chat-contract'
 
 const desktop = (window as Window & { desktop?: {
   chat: ChatBridge
@@ -75,7 +75,7 @@ export function useChat(id?: string) {
   return state
 }
 
-function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | 'select' }>, preview: (messages: ChatMessage[]) => ChatMessage[]) {
+function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | 'select' }>, preview: (messages: ChatMessage[]) => ChatMessage[], rejected?: () => void) {
   const { id } = request
   const current = view(id)
   if (current.busy || current.navigating) return false
@@ -95,15 +95,18 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
         error,
         execution: finished(error ? 'error' : reply?.cancelled ? 'cancelled' : 'completed'),
       })
+      if (error) rejected?.()
     } catch {
       update(id, { messages: previous, execution: finished('error'), error: 'Se interrumpió la comunicación con el servicio de Chat.' })
+      rejected?.()
     }
   })()
   return true
 }
 
-export function sendChat(id: string, model: string, effort: string, text: string) {
-  return changeChat({ action: 'send', id, model, effort, text }, previous => [...previous, { role: 'user', text: text.trim() }])
+export function sendChat(id: string, model: string, effort: string, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: () => void) {
+  return changeChat({ action: 'send', id, model, effort, text, uploads },
+    previous => [...previous, { role: 'user', text: text.trim(), attachments }], rejected)
 }
 
 export function retryChat(id: string, response: string, model: string, effort: string) {

@@ -10,6 +10,7 @@ import { cancelCatalogLogin, createCatalog } from './catalog'
 import { chatService } from './chat'
 import { validChatRequest } from './chat-ipc'
 import { validCatalogRequest } from './catalog-ipc'
+import { saveAttachmentCopy, validAttachmentCopy } from './attachment-copy'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -24,6 +25,7 @@ let repo: ReturnType<typeof repositories> | undefined
 let starting = true
 let rendererReady = false
 let closing = false
+let savingAttachment = false
 let tokenSequence = 0
 let win: BrowserWindow | null = null
 const symbol = () => (nativeTheme.shouldUseDarkColors ? '#e8e8e8' : '#1f1f1f')
@@ -78,6 +80,12 @@ ipcMain.handle('dialog:folder', async event => {
   if (!trusted(event) || !win) return null
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
   return result.canceled ? null : result.filePaths[0]
+})
+ipcMain.handle('attachment:save', async (event, value: unknown) => {
+  if (closing || savingAttachment || !trusted(event) || !win || !validAttachmentCopy(value)) return 'error'
+  savingAttachment = true
+  try { return await saveAttachmentCopy(win, value, app.getPath('downloads')) }
+  finally { savingAttachment = false }
 })
 ipcMain.handle('notify', (event, title: unknown, body: unknown) => {
   if (trusted(event) && typeof title === 'string' && title.length <= 200 && typeof body === 'string' && body.length <= 2000) {

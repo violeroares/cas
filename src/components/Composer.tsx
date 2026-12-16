@@ -3,7 +3,10 @@ import { ContextMeter } from './Context'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { BRANCHES, ENVIRONMENTS, FOLDERS, PERMS, PLUGINS, SLASH } from '../data'
-import { getState, openMenu, openModal, set, stop, toast, updateConv, useS } from '../store'
+import { getState, openMenu, openModal, set, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
+import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
+  unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
+import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
 import type { Conv, Kind, MenuItem } from '../types'
 
 const thumb = (file: File) => new Promise<string>((resolve, reject) => {
@@ -26,13 +29,20 @@ const thumb = (file: File) => new Promise<string>((resolve, reject) => {
   image.src = source
 })
 
-type Attachment = { id: string; name: string; url?: string }
+const noFiles: ChatDraftFile[] = []
+// Los documentos del borrador se leen para mostrar sus líneas y su vista previa, sin alterar el archivo que se envía.
+const PREVIEW_TEXT_BYTES = 1024 * 1024
+const readableText = (file: File, name: string) => !looksLikeChatImage(name, file.type) && file.size <= PREVIEW_TEXT_BYTES &&
+  (chatTextExtension.test(name) || file.type.startsWith('text/'))
+const fileBytes = async (file: File) => new Uint8Array(await file.arrayBuffer())
+const readUtf8 = async (file: File) => new TextDecoder('utf-8', { fatal: true }).decode(await fileBytes(file))
 
 const Wave = () => <Icon n="wave" s={16} />
 
 interface Props { kind: Kind; conv?: Conv; draftKey: string; home?: boolean; placeholder?: string; busy?: boolean; onSubmit: (t: string, images?: string[]) => void | boolean
+  onAttachmentSubmit?: (text: string, uploads: ChatUpload[], attachments: ChatAttachment[], rejected: (id: string) => void) => boolean
   local?: any; setLocal?: (p: any) => void }
-export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubmit, local, setLocal }: Props) {
+export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubmit, onAttachmentSubmit, local, setLocal }: Props) {
   const piChat = kind === 'chat' && (home || conv?.runtime === 'pi' || (conv?.runtime !== 'prototype' && !conv?.projectId))
   const pending = (items: MenuItem[]) => piChat
     ? items.map(item => item.sep || item.header || item.search ? item : { ...item, disabled: true })
@@ -40,19 +50,64 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const draft = useS(s => s.drafts[draftKey] ?? ''); const defs = useS(s => s.defaults); const plugins = useS(s => s.plugins)
   const ta = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const [files, setFiles] = useState<Attachment[]>([])
-  useEffect(() => setFiles([]), [draftKey])
+  const [prototypeFiles, setPrototypeFiles] = useState<ChatDraftFile[]>([])
+  const chatFiles = useS(s => s.chatDraftFiles[draftKey] ?? noFiles)
+  const files = onAttachmentSubmit ? chatFiles : prototypeFiles
+  const readingFiles = useRef(false)
+  const setFiles = (update: (current: ChatDraftFile[]) => ChatDraftFile[]) => {
+    if (onAttachmentSubmit) set(s => ({ chatDraftFiles: { ...s.chatDraftFiles, [draftKey]: update(s.chatDraftFiles[draftKey] ?? noFiles) } }))
+    else setPrototypeFiles(update)
+  }
+  useEffect(() => setPrototypeFiles([]), [draftKey])
 
-  const addFiles = (list: File[]) => {
+  const addFiles = (list: File[], pasted?: string) => {
     if (!list.length) return
-    const incoming = list.map(file => ({ file, id: crypto.randomUUID(), name: file.name || 'imagen.png' }))
-    setFiles(current => [...current, ...incoming.map(({ id, name }) => ({ id, name }))])
+    const incoming: ChatDraftFile[] = list.map(file => ({ file, id: crypto.randomUUID(), name: file.name || 'imagen.png',
+      ...(pasted !== undefined ? { text: pasted } : {}) }))
+    if (onAttachmentSubmit && (getState().chatDraftFiles[draftKey]?.length ?? 0) + incoming.length > MAX_CHAT_FILES) {
+      toast('Podés adjuntar hasta cuatro archivos por mensaje.')
+      return
+    }
+    setFiles(current => [...current, ...incoming])
     for (const { file, id } of incoming) {
-      if (!file.type.startsWith('image/')) continue
+      if (onAttachmentSubmit ? !looksLikeChatImage(file.name, file.type) || file.size > MAX_CHAT_IMAGE_BYTES
+        : !file.type.startsWith('image/')) continue
       void thumb(file).then(url => {
         setFiles(current => current.map(attachment => attachment.id === id ? { ...attachment, url } : attachment))
       }).catch(() => {})
     }
+    if (onAttachmentSubmit) for (const { file, id, name, text } of incoming) {
+      if (text !== undefined || !readableText(file, name)) continue
+      void readUtf8(file).then(content => {
+        setFiles(current => current.map(attachment => attachment.id === id ? { ...attachment, text: content } : attachment))
+      }).catch(() => {})
+    }
+  }
+  // Un texto extenso pegado se convierte en el adjunto «Texto pegado.txt» del sistema de adjuntos existente.
+  // Si no se puede adjuntar, el pegado sigue su curso normal y el texto queda en el mensaje.
+  const pasteLongText = (event: React.ClipboardEvent, text: string) => {
+    if (!onAttachmentSubmit || !isLongPaste(text)) return
+    const current = getState().chatDraftFiles[draftKey] ?? noFiles
+    const bytes = new Blob([text]).size
+    const reason = current.length >= MAX_CHAT_FILES ? 'Ya hay cuatro adjuntos'
+      : bytes > MAX_CHAT_TEXT_FILE_BYTES ? 'El texto supera los 64 KiB que admite un adjunto de texto'
+      : current.reduce((total, file) => total + file.file.size, 0) + bytes > MAX_CHAT_UPLOAD_BYTES ? 'Los adjuntos superarían los 12 MiB en total'
+      : !text.trim() || binaryTextPattern.test(text) ? 'El texto contiene caracteres que no se pueden adjuntar' : undefined
+    if (reason) { toast(reason + '. Lo pegué en el mensaje.'); return }
+    event.preventDefault()
+    addFiles([new File([text], PASTED_TEXT_NAME, { type: 'text/plain' })], text)
+  }
+  const openFile = (target: ChatDraftFile, opener: HTMLElement) => {
+    const item = (draft: ChatDraftFile): PreviewItem => draft.url
+      ? { name: draft.name, kind: 'image', src: draft.url, blob: draft.file, mimeType: draft.file.type, size: draft.file.size, bytes: () => fileBytes(draft.file) }
+      : { name: draft.name, kind: 'document', text: draft.text, size: draft.file.size, bytes: () => fileBytes(draft.file),
+        readText: readableText(draft.file, draft.name) ? () => readUtf8(draft.file) : undefined,
+        unavailable: draft.text === undefined && !readableText(draft.file, draft.name)
+          ? looksLikeChatImage(draft.name, draft.file.type) ? 'La imagen todavía no está lista o no se puede mostrar.' : 'No hay vista previa para este formato.' : undefined }
+    if (target.url) {
+      const images = files.filter(file => file.url)
+      openAttachmentPreview(images.map(item), images.indexOf(target), opener)
+    } else openAttachmentPreview([item(target)], 0, opener)
   }
   const pickFiles = () => picker.current?.click()
   const src: any = conv ?? local ?? defs
@@ -60,8 +115,53 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   useEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px' } }, [draft])
   const setDraft = (v: string) => set(s => ({ drafts: { ...s.drafts, [draftKey]: v } }))
   const has = !!(draft.trim() || files.length)
-  const submit = () => {
-    if (!has || busy) return
+  const submit = async () => {
+    if (!has || busy || readingFiles.current) return
+    if (piChat && draft.length > MAX_CHAT_MESSAGE_CHARS) {
+      toast('El mensaje supera el límite de 100.000 caracteres. Acortalo para enviarlo.')
+      return
+    }
+    if (onAttachmentSubmit && files.length) {
+      let size = 0
+      for (const { file, name } of files) {
+        const image = looksLikeChatImage(name, file.type)
+        if (!image && !chatTextExtension.test(name)) { toast(unsupportedChatFile); return }
+        if (!file.size || file.size > (image ? MAX_CHAT_IMAGE_BYTES : MAX_CHAT_TEXT_FILE_BYTES)) {
+          toast('Cada imagen puede pesar hasta 5 MiB y cada archivo de texto hasta 64 KiB. No se admiten archivos vacíos.')
+          return
+        }
+        size += file.size
+      }
+      if (size > MAX_CHAT_UPLOAD_BYTES) { toast('Los adjuntos pueden pesar hasta 12 MiB en total.'); return }
+      readingFiles.current = true
+      try {
+        const uploads = await Promise.all(files.map(async ({ name, file }) => ({
+          name, mimeType: file.type, bytes: new Uint8Array(await file.arrayBuffer()),
+        })))
+        const current = getState()
+        if ((current.drafts[draftKey] ?? '') !== draft ||
+            current.chatDraftFiles[draftKey]?.map(file => file.id).join() !== files.map(file => file.id).join()) return
+        const attachments = files.map(({ name, url, file }, index): ChatAttachment => ({
+          name, ...(url ? { image: { mimeType: 'image/jpeg', data: url.slice('data:image/jpeg;base64,'.length) } }
+            : looksLikeChatImage(name, file.type) ? {} : { text: new TextDecoder().decode(uploads[index].bytes) }),
+        }))
+        const restore = (target: string) => set(s => {
+          if (!s.convs.some(c => c.id === target)) return {}
+          const newer = s.drafts[target]
+          const remaining = s.chatDraftFiles[target] ?? noFiles
+          return {
+            drafts: { ...s.drafts, [target]: newer && newer !== draft ? [draft, newer].filter(Boolean).join('\n\n') : draft },
+            chatDraftFiles: { ...s.chatDraftFiles, [target]: [...files.filter(file => !remaining.some(item => item.id === file.id)), ...remaining] },
+          }
+        })
+        if (onAttachmentSubmit(draft, uploads, attachments, restore)) {
+          setDraft('')
+          setFiles(() => [])
+        }
+      } catch { toast('No se pudieron leer los archivos adjuntos. Volvé a intentar.') }
+      finally { readingFiles.current = false }
+      return
+    }
     const images = files.flatMap(file => file.url ? [file.url] : [])
     if (files.length && piChat) {
       toast('El envío de adjuntos todavía no está disponible en Chat. Quitalos para enviar solo el texto.')
@@ -73,7 +173,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     }
     if (onSubmit(draft, images) === false) return
     setDraft('')
-    setFiles([])
+    setFiles(() => [])
   }
   const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = src.perm ?? defs.perm
   const col = !home && files.length > 0
@@ -132,7 +232,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
           const file = item.kind === 'file' && item.type.startsWith('image/') ? item.getAsFile() : null
           return file ? [file] : []
         })
-        if (!images.length) return
+        if (!images.length) { pasteLongText(event, clipboard.getData('text/plain')); return }
         if (!clipboard.getData('text/plain')) event.preventDefault()
         addFiles(images)
       }}>
@@ -141,7 +241,15 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
         event.currentTarget.value = ''
       }} />
       {slash && <div className="menu" style={{ position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, width: 300 }}>{SLASH.filter(s => s[0].startsWith(draft)).map(s => <button key={s[0]} className="mi" onClick={() => setDraft(s[0] + ' ')}><b>{s[0]}</b><span className="gray" style={{ color: 'var(--muted)' }}>{s[1]}</span></button>)}</div>}
-      {files.length > 0 && <div className="atts">{files.map(f => <span key={f.id} className={f.url ? 'att img' : 'att'}>{f.url ? <img src={f.url} alt={f.name} /> : <><Icon n="file" s={13} />{f.name}</>}<button aria-label={'Quitar ' + f.name} onClick={() => setFiles(current => current.filter(attachment => attachment.id !== f.id))}><Icon n="x" s={12} /></button></span>)}</div>}
+      {files.length > 0 && <div className="atts">{files.map(f => {
+        const remove = () => setFiles(current => current.filter(attachment => attachment.id !== f.id))
+        if (onAttachmentSubmit && !f.url) return <DocumentCard key={f.id} name={f.name} variant="composer"
+          lines={f.text === undefined ? undefined : lineCount(f.text)} onOpen={opener => openFile(f, opener)} onRemove={remove} />
+        return <span key={f.id} className={f.url ? 'att img' : 'att'}>{f.url
+          ? onAttachmentSubmit ? <button type="button" className="att-open" aria-label={'Abrir vista previa de ' + f.name} title={f.name}
+            onClick={event => openFile(f, event.currentTarget)}><img src={f.url} alt={f.name} /></button> : <img src={f.url} alt={f.name} />
+          : <><Icon n="file" s={13} />{f.name}</>}<button className="att-x" aria-label={'Quitar ' + f.name} onClick={remove}><Icon n="x" s={12} /></button></span>
+      })}</div>}
       {!home && !col && <span className="lplus"><button className="ib" data-tip="Adjuntar" data-kbd="Ctrl+U" onClick={attach}><Icon n="plus" s={16} /></button></span>}
       <textarea ref={ta} rows={1} value={draft} autoFocus placeholder={placeholder} aria-label="Mensaje" onChange={e => setDraft(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />

@@ -9,7 +9,9 @@ import { convMenu } from '../components/Shell'
 import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
-import { createConv, getState, go, openMenu, openModal, send, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
+import { MessageAttachments } from '../components/Attachments'
+import { looksLikeChatImage } from '../chat-contract'
+import { createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
 import { PIcon } from './Project'
 export { Library } from './Library'
@@ -29,7 +31,21 @@ function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: str
     const id = createConv(kind, kind === 'duet' ? { folder: loc.folder ?? 'C:\\Users\\chris\\Documents', ...loc } : { ...loc }); setTimeout(() => send(id, t, imgs), 30) }
   return <div className="home"><div className="spacer" /><div className="col">
     <div className="greet">{greet}</div>
-    <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => setLoc({ ...loc, ...p })} />
+    <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => setLoc({ ...loc, ...p })}
+      onAttachmentSubmit={kind === 'chat' ? (text, uploads, attachments, restore) => {
+        const model = loc.model ?? getState().defaults.model
+        const entry = selectableModels().find(candidate => candidate.id === model)
+        if (!entry) {
+          toast('Seleccioná un modelo habilitado y disponible.')
+          return false
+        }
+        if (uploads.some(file => looksLikeChatImage(file.name, file.mimeType)) && !entry.input?.includes('image')) {
+          toast('El modelo seleccionado no admite imágenes o no declara esa capacidad.')
+          return false
+        }
+        const id = createConv('chat', { ...loc, runtime: 'pi', model })
+        return sendPiMessage(getState().convs.find(c => c.id === id)!, text, uploads, attachments, restore)
+      } : undefined} />
     {kind === 'code' && <div className="links"><button onClick={() => toast('GitHub conectado (simulado)')}><Icon n="github" s={16} />Conectar GitHub</button><button onClick={() => toast('Trabajo continuado')}><Icon n="play" s={14} />Continuar trabajo sin confirmar</button></div>}
     {kind === 'chat' && <div className="arts"><div className="hd"><span>Artefactos recientes</span><button onClick={() => go({ n: 'library' })}>Ver todo</button></div></div>}
   </div><div className="spacer b" /></div>
@@ -108,7 +124,11 @@ export function ConvView({ id }: { id: string }) {
         const streaming = live && busy && !responseId && mi === messages.length - 1
         const assistantBlocks = response?.blocks?.filter(block => block.text) ?? []
         if (live && m.role === 'assistant' && !assistantBlocks.length) return null
-        return m.role === 'user' ? <div key={m.id} className="um">{m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}{(m.blocks[0] as any).text}</div> :
+        return m.role === 'user' ? response?.attachments?.length ? <div key={m.id} className="um-group">
+          <MessageAttachments attachments={response.attachments} />
+          {response.text && <div className="um">{response.text}</div>}</div> : <div key={m.id} className="um">
+          {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
+          {response ? response.text : (m.blocks[0] as any).text}</div> :
         <div key={m.id} className="am">
           {live ? assistantBlocks.map(block => block.kind === 'reasoning'
             ? <ReasoningBlock key={block.index} text={block.text} durationMs={block.durationMs}
@@ -130,7 +150,8 @@ export function ConvView({ id }: { id: string }) {
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {live && chat.execution && <ExecutionStatus {...chat.execution} />}
     </div></div>
-    <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)} />
+    <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
+      onAttachmentSubmit={piChat ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />
       <div className="foot">{c.kind === 'code' ? <span className="fl"><span>Simulado</span><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>{live ? 'Respuestas de Pi' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
 

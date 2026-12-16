@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 const P: Record<string, string> = {
-  plus: 'M8 2.5v11M2.5 8h11', search: 'M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM14 14l-3.4-3.4', x: 'M3.5 3.5l9 9M12.5 3.5l-9 9', check: 'M3 8.5l3.5 3.5L13 4.5',
+  plus: 'M8 2.5v11M2.5 8h11', minus: 'M2.5 8h11', download: 'M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10', search: 'M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM14 14l-3.4-3.4', x: 'M3.5 3.5l9 9M12.5 3.5l-9 9', check: 'M3 8.5l3.5 3.5L13 4.5',
   chevD: 'M4 6l4 4 4-4', chevR: 'M6 3.5L10.5 8 6 12.5', chevL: 'M10 3L5 8l5 5', chevU: 'M4 10l4-4 4 4', back: 'M10 2.5L4.5 8 10 13.5', fwd: 'M6 2.5L11.5 8 6 13.5',
   menu: 'M2 4h12M2 8h12M2 12h7', panelL: 'M2.5 3h11v10h-11zM6 3v10', panelR: 'M2.5 3h11v10h-11zM10 3v10', chat: 'M2.5 8a5.5 5.5 0 1 1 2.6 4.7L2.5 13.5l.8-2.7A5.5 5.5 0 0 1 2.5 8z',
   code: 'M5.5 4L1.5 8l4 4M10.5 4l4 4-4 4M9 2.5l-2 11', projects: 'M2.5 5h11M4 2.5h8M3 5v8.5h10V5M6 8.5h4', library: 'M2.5 2.5v11M6 2.5v11M9.5 3.5l3 10M9.5 3.5',

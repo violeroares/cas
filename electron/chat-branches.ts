@@ -1,5 +1,6 @@
 import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-agent'
-import type { AssistantBlock, ChatMessage } from '../src/chat-contract'
+import type { AssistantBlock, ChatAttachment, ChatMessage } from '../src/chat-contract'
+import { attachmentInput, chatAttachmentsEntry, documentContents, isChatImage, type AttachmentManifest } from './chat-attachments'
 
 const attempt = 'cas.chat.retry'
 const outcome = 'cas.chat.retry.result'
@@ -31,6 +32,29 @@ export function finishRetry(manager: SessionManager, leaf: string, committedAtte
 type EntryMessage = Extract<SessionEntry, { type: 'message' }>
 const isUser = (entry?: SessionEntry): entry is EntryMessage => entry?.type === 'message' && entry.message.role === 'user'
 
+export function attachmentManifests(manager: SessionManager) {
+  const manifests = new Map<string, AttachmentManifest>()
+  const pending = new Map<string, AttachmentManifest>()
+  for (const entry of manager.getEntries()) {
+    let manifest = entry.parentId ? pending.get(entry.parentId) : undefined
+    if (entry.type === 'custom' && entry.customType === chatAttachmentsEntry) {
+      const data = entry.data as AttachmentManifest | undefined
+      manifest = data && typeof data.input === 'string' && typeof data.route === 'string' &&
+        Number.isSafeInteger(data.textLength) && data.textLength >= 0 && Array.isArray(data.files) &&
+        data.files.every(file => file && typeof file.name === 'string' && typeof file.image === 'boolean') ? data : undefined
+    }
+    if (!manifest) continue
+    if (entry.type === 'message' && entry.message.role === 'user') {
+      const content = entry.message.content
+      const images = typeof content === 'string' ? 0 : content.filter(block => block.type === 'image').length
+      if (manifest.input === attachmentInput(messageText(content), images)) manifests.set(entry.id, manifest)
+    } else {
+      pending.set(entry.id, manifest)
+    }
+  }
+  return manifests
+}
+
 export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<string, ReadonlyMap<number, number>>) {
   const entries = manager.getEntries()
   const committed = new Set(entries.flatMap(entry => entry.type === 'custom' && entry.customType === outcome && typeof entry.data === 'string' ? [entry.data] : []))
@@ -57,11 +81,29 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
   }
 
   const active = manager.getBranch()
+  const manifests = attachmentManifests(manager)
   const userFor = (response: string) => active.some(entry => entry.id === response) ? answers.get(response) : undefined
   return {
     messages: active.flatMap((entry): ChatMessage[] => {
       if (entry.type !== 'message' || (entry.message.role !== 'user' && entry.message.role !== 'assistant')) return []
-      const text = messageText(entry.message.content)
+      const manifest = manifests.get(entry.id)
+      const fullText = messageText(entry.message.content)
+      const text = manifest ? fullText.slice(0, manifest.textLength) : fullText
+      const attachments: ChatAttachment[] = []
+      if (entry.message.role === 'user') {
+        const content = entry.message.content
+        const images = typeof content === 'string' ? [] : content.flatMap(block =>
+          block.type === 'image' && isChatImage(block.mimeType) ? [{ mimeType: block.mimeType, data: block.data }] : [])
+        let index = 0
+        const documents = manifest ? documentContents(fullText, manifest.textLength, manifest.files) : []
+        let document = 0
+        for (const file of manifest?.files ?? []) {
+          const image = file.image ? images[index++] : undefined
+          const content = file.image ? undefined : documents[document++]
+          attachments.push({ name: file.name, ...(image ? { image } : {}), ...(content !== undefined ? { text: content } : {}) })
+        }
+        for (const image of images.slice(index)) attachments.push({ name: 'Imagen adjunta', image })
+      }
       const blocks = entry.message.role === 'assistant'
         ? entry.message.content.flatMap((block, index): AssistantBlock[] => {
           if (block.type === 'text' && block.text) return [{ kind: 'text', index, text: block.text }]
@@ -70,10 +112,11 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
           }
           return []
         }) : undefined
-      if (!text && !blocks?.length) return []
+      if (!text && !blocks?.length && !attachments.length) return []
       const user = answers.get(entry.id)
       const alternatives = user && choices.get(user)
-      return [{ id: entry.id, role: entry.message.role, text, ...(blocks ? { blocks } : {}), ...(alternatives ? { alternatives } : {}) }]
+      return [{ id: entry.id, role: entry.message.role, text, ...(blocks ? { blocks } : {}),
+        ...(attachments.length ? { attachments } : {}), ...(alternatives ? { alternatives } : {}) }]
     }),
     userFor,
     select(response: string, target: string) {

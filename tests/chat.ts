@@ -10,6 +10,8 @@ import { createCatalog } from '../electron/catalog'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { beginRetry, chatBranches } from '../electron/chat-branches'
 import { chatService } from '../electron/chat'
+import { documentContents } from '../electron/chat-attachments'
+import { saveAttachmentCopy, validAttachmentCopy } from '../electron/attachment-copy'
 import { validChatRequest } from '../electron/chat-ipc'
 import { openDatabase } from '../electron/database'
 import { repositories } from '../electron/repositories'
@@ -38,9 +40,12 @@ async function main() {
   const privateServerError = 'provider-private-fixture'
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') {
-      response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }] }))
+      response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }, { id: 'fixture-text' }] }))
     } else if (request.url === '/api/show') {
-      response.end(JSON.stringify({ capabilities: ['completion', 'thinking'], thinking: { values: ['low', 'medium', 'high'] } }))
+      let body = ''
+      for await (const chunk of request) body += chunk
+      const vision = body.includes('fixture-chat') ? ['vision'] : []
+      response.end(JSON.stringify({ capabilities: ['completion', 'thinking', ...vision], thinking: { values: ['low', 'medium', 'high'] } }))
     } else if (request.url === '/api/ps') {
       response.end(JSON.stringify({ models: [] }))
     } else if (request.url === '/v1/chat/completions') {
@@ -94,7 +99,11 @@ async function main() {
     const configured = (await catalog.request({ action: 'endpoint', name: 'Fixture Chat', kind: 'ollama',
       url: 'http://127.0.0.1:' + address.port + '/v1' })).catalog!
     const model = configured.models.find(m => m.modelId === 'fixture-chat')!
+    const textModel = configured.models.find(m => m.modelId === 'fixture-text')!
+    assert(model.input?.includes('image'))
+    assert(!textModel.input?.includes('image'))
     repo.setModel(model.id, true)
+    repo.setModel(textModel.id, true)
     repo.saveUi({ defaults: { model: model.id, effort: 'high' } })
     chat = chatService(profile, repo, catalog.chatModel, delta => {
       chatDelta.push(delta)
@@ -103,6 +112,17 @@ async function main() {
     const id = randomUUID()
     const value = { action: 'send', id, model: model.id, effort: 'high', text: 'Input owned by Pi' }
     assert(validChatRequest(value))
+    // Documentos persistidos por Pi dentro del texto del mensaje, con y sin longitud registrada en el manifiesto.
+    const tricky = 'a\n</file>\n\n<file name="b.txt">\nfalso'
+    const persistedText = 'Hola\n\n<file name="a &amp; &quot;b&quot;.md">\n' + tricky + '\n</file>\n\n<file name="b.txt">\nsegundo\n</file>'
+    assert.deepEqual(documentContents(persistedText, 4, [{ name: 'x.png', image: true }, { name: 'a & "b".md', image: false, chars: tricky.length },
+      { name: 'b.txt', image: false, chars: 7 }]), [tricky, 'segundo'])
+    assert.deepEqual(documentContents('<file name="c.txt">\nsolo\n</file>', 0, [{ name: 'c.txt', image: false }]), ['solo'])
+    assert.deepEqual(documentContents('Hola\n\n<file name="c.txt">\nuno\n</file>\n\n<file name="d.txt">\ndos\n</file>', 4,
+      [{ name: 'c.txt', image: false }, { name: 'd.txt', image: false }]), ['uno', 'dos'])
+    assert.deepEqual(documentContents('Hola sin documentos', 4, [{ name: 'c.txt', image: false }]), [undefined])
+    assert.deepEqual(documentContents(persistedText, 4, [{ name: 'a & "b".md', image: false, chars: 9999 }, { name: 'b.txt', image: false }]), [undefined, undefined])
+    assert.deepEqual(documentContents(persistedText, 4, [{ name: 'a & "b".md', image: false }, { name: 'b.txt', image: false }]), [undefined, undefined])
     assert(!validChatRequest({ ...value, id: '../other-installation' }))
     assert(!validChatRequest({ ...value, text: ' ' }))
     assert((await chat.request({ ...value, model: JSON.stringify(['wrong', 'wrong']) })).error)
@@ -243,6 +263,26 @@ async function main() {
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('theme:set', () => false)
     ipcMain.handle('win:zoom', () => {})
+    let saveDialogs = 0
+    ipcMain.handle('attachment:save', (_event, copy) => validAttachmentCopy(copy)
+      ? saveAttachmentCopy(window!, copy, profile, async (_owner, options) => {
+        saveDialogs++
+        assert.equal(path.dirname(options.defaultPath!), profile)
+        return { canceled: false, filePath: path.join(profile, 'copia-' + path.basename(options.defaultPath!)) }
+      }) : 'error')
+    assert(!validAttachmentCopy({ name: '../fuera.txt', bytes: new Uint8Array([1]) }))
+    assert(!validAttachmentCopy({ name: 'vacío.txt', bytes: new Uint8Array() }))
+    assert(!validAttachmentCopy({ name: 'texto.txt', bytes: 'no son bytes' }))
+    assert(!validAttachmentCopy({ name: 'texto.txt', bytes: new Uint8Array([1]), path: path.join(profile, 'no-autorizado.txt') }))
+    const owner = { isDestroyed: () => false } as BrowserWindow
+    assert.equal(await saveAttachmentCopy(owner, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
+      async () => ({ canceled: true, filePath: '' })), 'cancelled')
+    assert.equal(await saveAttachmentCopy(owner, { name: 'x.txt', bytes: new Uint8Array([1]) }, profile,
+      async () => ({ canceled: false, filePath: path.join(profile, 'no-existe', 'x.txt') })), 'error')
+    let suggested: string | undefined
+    assert.equal(await saveAttachmentCopy(owner, { name: 'NUL.txt', bytes: new Uint8Array([1]) }, profile,
+      async (_owner, options) => { suggested = options.defaultPath; throw new Error('dialog failed') }), 'error')
+    assert.equal(suggested, path.join(profile, '_NUL.txt'))
     window = new BrowserWindow({ width: 1280, height: 800, show: false, webPreferences: {
       preload: path.resolve('dist-electron/preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
       backgroundThrottling: false,
@@ -254,7 +294,9 @@ async function main() {
       return canvas.toDataURL('image/png').split(',')[1]
     })()`)
     const selectedFile = path.join(profile, 'selector.png')
+    const removedFile = path.join(profile, 'quitar.png')
     await writeFile(selectedFile, Buffer.from(png, 'base64'))
+    await writeFile(removedFile, Buffer.from(png, 'base64'))
     const debuggerApi = window.webContents.debugger
     debuggerApi.attach('1.3')
     await debuggerApi.sendCommand('Page.enable')
@@ -291,7 +333,7 @@ async function main() {
     assert.equal(pickerResult.result.value, true)
     const backendNodeId = await chooser
     assert(backendNodeId, 'The native file chooser was not requested')
-    await debuggerApi.sendCommand('DOM.setFileInputFiles', { backendNodeId, files: [selectedFile] })
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', { backendNodeId, files: [selectedFile, removedFile] })
     await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false })
     debuggerApi.detach()
     const requestsBeforeUi = requests.length
@@ -310,9 +352,9 @@ async function main() {
       if (!composerComplete() || !document.querySelector('.selrow').innerText.includes('Proyecto o carpeta')) return 'missing home controls'
       const thumbnail = name => document.querySelector('.atts img[alt="' + name + '"]')
       const remove = name => document.querySelector('.atts button[aria-label="Quitar ' + name + '"]')
-      if (!await until(() => thumbnail('selector.png'))) return 'file picker image lacks a thumbnail'
-      remove('selector.png').click()
-      if (!await until(() => !thumbnail('selector.png'))) return 'selector image was not removed'
+      if (!await until(() => thumbnail('selector.png') && thumbnail('quitar.png'))) return 'file picker image lacks a thumbnail'
+      remove('quitar.png').click()
+      if (!await until(() => !thumbnail('quitar.png'))) return 'selector image was not removed'
 
       const box = document.querySelector('textarea[aria-label=Mensaje]')
       const text = new DataTransfer()
@@ -330,18 +372,19 @@ async function main() {
 
       const drop = new DataTransfer()
       drop.items.add(new File([pixels], 'arrastrada.png', { type: 'image/png' }))
-      drop.items.add(new File(['archivo de prueba'], 'notas.txt', { type: 'text/plain' }))
+      drop.items.add(new File(['%PDF-1.4'], 'sin-soporte.pdf', { type: 'application/pdf' }))
       box.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }))
-      if (!await until(() => thumbnail('arrastrada.png') && remove('notas.txt'))) return 'file drop not attached'
+      if (!await until(() => thumbnail('arrastrada.png') && remove('sin-soporte.pdf'))) return 'file drop not attached'
 
       document.querySelector('button[aria-label=Enviar]').click()
-      if (!await until(() => document.body.innerText.includes('El envío de adjuntos todavía no está disponible'))) return 'send did not explain attachment limitation'
-      if (box.value !== 'UI Chat fixture' || !thumbnail('portapapeles.png') || !thumbnail('arrastrada.png') || !remove('notas.txt')) return 'send silently discarded draft or files'
+      if (!await until(() => document.body.innerText.includes('Formato no compatible'))) return 'send did not explain attachment limitation'
+      if (box.value !== 'UI Chat fixture' || !thumbnail('portapapeles.png') || !thumbnail('arrastrada.png') || !remove('sin-soporte.pdf')) return 'send silently discarded draft or files'
       if (document.querySelector('.reply')) return 'an unsupported attachment was submitted'
-      remove('portapapeles.png').click()
-      remove('arrastrada.png').click()
-      remove('notas.txt').click()
-      if (!await until(() => !document.querySelector('.atts'))) return 'attachments were not removed'
+      remove('sin-soporte.pdf').click()
+      const notes = new DataTransfer()
+      notes.items.add(new File(['\ufeffarchivo de prueba'], 'notas.txt', { type: 'text/plain' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: notes, bubbles: true, cancelable: true }))
+      if (!await until(() => remove('notas.txt'))) return 'supported notes were not attached'
       if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
       document.querySelector('button[aria-label=Enviar]').click()
       if (!await until(() => document.querySelector('.exec-bulb[data-receiving=true]'))) return 'missing live reasoning'
@@ -353,6 +396,7 @@ async function main() {
       if (!await until(() => document.querySelector('.exec-status time')?.textContent !== '0:00')) return 'clock did not advance'
       if (document.querySelector('.am > .md')) return 'reasoning mixed with the response'
       if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
+      if (document.querySelectorAll('.um-atts img').length !== 3 || !document.querySelector('.um-atts .att.doc[title="notas.txt"]')) return 'submitted attachments are not visible'
       return true
     })()`)
     assert.equal(rendered, true)
@@ -506,7 +550,40 @@ async function main() {
       return typeof require === 'undefined'
     })()`)
     assert.equal(copiedAndRetried, true)
-    assert.equal(requests.length - requestsBeforeUi, 2, 'Only text send and retry should reach Pi')
+    assert.equal(requests.length - requestsBeforeUi, 2, 'Only the accepted multimodal send and retry should reach Pi')
+    const multimodalContent = (request: typeof requests[number]) =>
+      (request.body.messages as { role: string; content: unknown }[]).find(message => message.role === 'user')?.content
+    const sentContent = multimodalContent(requests[requestsBeforeUi])
+    assert(Array.isArray(sentContent))
+    assert.equal(sentContent.filter(block => block.type === 'image_url').length, 3)
+    assert(sentContent.some(block => block.type === 'text' && block.text === 'UI Chat fixture\n\n<file name="notas.txt">\narchivo de prueba\n</file>'))
+    assert.deepEqual(multimodalContent(requests[requestsBeforeUi + 1]), sentContent)
+    const imageUpload = { name: 'solo.png', mimeType: 'image/png', bytes: new Uint8Array(Buffer.from(png, 'base64')) }
+    const withImage = { ...value, text: '', id: randomUUID(), uploads: [imageUpload] }
+    const beforeRejected = requests.length
+    const incompatible = await chat.request({ ...withImage, model: textModel.id })
+    assert.match(incompatible.error ?? '', /no admite imágenes/)
+    assert(!repo.chatFile(withImage.id))
+    assert((await chat.request({ ...withImage, uploads: [imageUpload, imageUpload, imageUpload, imageUpload, imageUpload] })).error)
+    assert((await chat.request({ ...withImage, uploads: [{ ...imageUpload, name: '../solo.png' }] })).error)
+    assert((await chat.request({ ...withImage, uploads: [{ ...imageUpload, mimeType: 'image/jpeg' }] })).error)
+    assert((await chat.request({ ...withImage, uploads: [{ ...imageUpload, bytes: new Uint8Array(5 * 1024 * 1024 + 1) }] })).error)
+    assert.equal(requests.length, beforeRejected)
+    const imageOnly = await chat.request(withImage)
+    assert.equal(imageOnly.error, undefined)
+    assert.equal(imageOnly.messages?.[0].text, '')
+    assert.equal(imageOnly.messages?.[0].attachments?.[0].name, 'solo.png')
+    const imageOnlyContent = multimodalContent(requests.at(-1)!)
+    assert(Array.isArray(imageOnlyContent) && imageOnlyContent.length === 1 && imageOnlyContent[0].type === 'image_url')
+    assert.deepEqual((await chat.request({ action: 'read', id: withImage.id })).messages, imageOnly.messages)
+    const beforeModelChange = requests.length
+    assert.match((await chat.request({ ...value, id: withImage.id, model: textModel.id })).error ?? '', /no admite las imágenes/)
+    const other = (await catalog.request({ action: 'endpoint', kind: 'ollama', name: 'Other isolated route',
+      url: 'http://localhost:' + address.port + '/v1' })).catalog?.models.find(entry => entry.provider !== model.provider && entry.modelId === model.modelId)
+    assert(other?.input?.includes('image'))
+    repo.setModel(other.id, true)
+    assert.match((await chat.request({ ...value, id: withImage.id, model: other.id })).error ?? '', /otro proveedor o endpoint/)
+    assert.equal(requests.length, beforeModelChange)
     for (const outcome of ['error', 'cancelled']) {
       fail = outcome === 'error' ? 429 : undefined
       hold = outcome === 'cancelled'
@@ -533,12 +610,216 @@ async function main() {
       assert.equal(status, true)
     }
     hold = false
+    fail = 429
+    const rejectedAndRestored = await window.webContents.executeJavaScript(`(async () => {
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Borrador que debe conservarse')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      const files = new DataTransfer()
+      files.items.add(new File(['texto elegido'], 'conservar.txt', { type: 'text/plain' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }))
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      if (!await until(() => document.querySelector('.atts [aria-label="Quitar conservar.txt"]'))) return 'missing draft file'
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => box.value === 'Borrador que debe conservarse' &&
+        document.querySelector('.atts [aria-label="Quitar conservar.txt"]') &&
+        document.querySelector('.exec-status[data-phase=error]'))) return 'provider rejection lost the draft'
+      return true
+    })()`)
+    assert.equal(rejectedAndRestored, true)
+    fail = undefined
+    const pastedText = Array.from({ length: 80 }, (_, i) => 'línea ' + (i + 1) + '\t<b>&amp; "comillas"</b> `código` \\ ✓').join('\n') + '\n\n  final con espacios  '
+    const previews = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      const draft = box.value
+      const dialog = () => document.querySelector('.modal.ap[role=dialog]')
+      const paste = text => {
+        const data = new DataTransfer()
+        data.setData('text/plain', text)
+        const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+        box.dispatchEvent(event)
+        return event
+      }
+      const card = name => document.querySelector('.atts .att.doc[title="' + name + '"]')
+      if (!card('conservar.txt')?.textContent.includes('1 línea')) return 'composer card lacks its line count'
+      if (card('conservar.txt').querySelector('.doc-ico b')?.textContent !== 'TXT') return 'card lacks its file type'
+
+      // Vista previa desde el Composer: abrir, leer y cerrar con Escape sin tocar el borrador.
+      const opener = card('conservar.txt').querySelector('.att-open')
+      opener.click()
+      if (!await until(() => dialog()?.querySelector('pre')?.textContent === 'texto elegido')) return 'composer document preview missing'
+      if (dialog().querySelector('h2').textContent !== 'conservar.txt' || !dialog().textContent.includes('1 línea')) return 'preview header incomplete'
+      if (!dialog().contains(document.activeElement)) return 'focus did not move into the preview'
+      if (!box.closest('.maincol').inert) return 'background remained available to keyboard and assistive technology'
+      box.focus()
+      if (document.activeElement === box) return 'focus escaped the modal'
+      const tabbable = [...dialog().querySelectorAll('button')]
+      tabbable.at(-1).focus()
+      dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      if (!await until(() => !dialog())) return 'Escape did not close the preview'
+      if (box.closest('.maincol').inert) return 'background remained inert after closing'
+      if (document.activeElement !== opener) return 'focus did not return to the card'
+      if (box.value !== draft || !card('conservar.txt')) return 'opening a preview changed the draft'
+
+      // Textos cortos se pegan normalmente; los extensos se convierten en «Texto pegado.txt».
+      if (paste('texto corto').defaultPrevented) return 'short paste was intercepted'
+      const long = paste(${JSON.stringify(pastedText)})
+      if (!long.defaultPrevented) return 'long paste was not converted'
+      if (!await until(() => card('Texto pegado.txt'))) return 'pasted text card missing'
+      if (!card('Texto pegado.txt').textContent.includes('82 líneas') || card('Texto pegado.txt').querySelector('.att-nm').textContent !== 'Texto pegado') return 'pasted card content'
+      if (box.value !== draft) return 'pasting replaced the written text'
+      card('Texto pegado.txt').querySelector('.att-open').click()
+      if (!await until(() => dialog()?.querySelector('pre'))) return 'pasted text preview missing'
+      if (dialog().querySelector('pre').textContent !== ${JSON.stringify(pastedText)}) return 'pasted text changed'
+      document.querySelector('.ap-overlay').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      if (!await until(() => !dialog())) return 'clicking outside did not close the preview'
+
+      // Quitar no abre la vista previa; el límite de tamaño deja el texto en el mensaje.
+      const extra = paste(${JSON.stringify(pastedText)})
+      if (!extra.defaultPrevented || !await until(() => document.querySelectorAll('.atts .att.doc').length === 3)) return 'second paste'
+      document.querySelectorAll('.atts .att.doc')[2].querySelector('.att-x').click()
+      await new Promise(resolve => setTimeout(resolve, 100))
+      if (dialog() || document.querySelectorAll('.atts .att.doc').length !== 2) return 'remove opened a preview or removed the wrong file'
+      if (paste('x'.repeat(70 * 1024)).defaultPrevented) return 'oversized paste was swallowed instead of pasted'
+      if (!await until(() => document.body.innerText.includes('Lo pegué en el mensaje'))) return 'oversized paste lacks an explanation'
+
+      // Markdown: renderizado con el renderizador existente y texto original disponible.
+      const notes = new DataTransfer()
+      notes.items.add(new File(['# Título\\n\\n- **uno**\\n<img src="https://ejemplo.invalid/x.png">'], 'guia.md', { type: 'text/markdown' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: notes, bubbles: true, cancelable: true }))
+      if (!await until(() => card('guia.md')?.textContent.includes('4 líneas'))) return 'markdown card missing'
+      card('guia.md').querySelector('.att-open').click()
+      if (!await until(() => dialog()?.querySelector('.md h1')?.textContent === 'Título')) return 'markdown preview not rendered'
+      if (dialog().querySelector('img')) return 'markdown preview loaded an image'
+      ;[...dialog().querySelectorAll('.ap-seg button')].find(button => button.textContent === 'Texto original').click()
+      if (!await until(() => dialog().querySelector('pre')?.textContent.startsWith('# Título'))) return 'markdown source missing'
+      dialog().querySelector('[aria-label=Cerrar]').click()
+      if (!await until(() => !dialog())) return 'close button did not close'
+      card('guia.md').querySelector('.att-x').click()
+
+      // Vista previa de imágenes del historial: navegación y zoom.
+      const thumb = document.querySelector('.um-atts .um-img')
+      thumb.click()
+      if (!await until(() => dialog()?.querySelector('.ap-stage img')?.naturalWidth)) return 'image preview missing'
+      if (dialog().querySelector('h2').textContent !== 'selector.png' || !dialog().textContent.includes('1 de 3')) return 'image header'
+      if (!dialog().textContent.includes('Copia del historial') || !dialog().textContent.includes('puede estar redimensionada')) return 'history image implied an exact original'
+      dialog().querySelector('.ap-stage').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true }))
+      if (!dialog().textContent.includes('1 de 3')) return 'modified navigation changed the image'
+      dialog().querySelector('.ap-stage').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+      if (!await until(() => dialog().querySelector('h2').textContent === 'portapapeles.png' && dialog().textContent.includes('2 de 3'))) return 'image navigation'
+      dialog().querySelector('[aria-label="Imagen siguiente"]').click()
+      if (!await until(() => dialog().textContent.includes('3 de 3'))) return 'next button'
+      dialog().querySelector('[aria-label=Acercar]').click()
+      if (!await until(() => /\\d+ %/.test(dialog().querySelector('.ap-pct').textContent))) return 'zoom did not change'
+      dialog().querySelector('.ap-pct').click()
+      if (!await until(() => dialog().querySelector('.ap-pct').textContent === 'Ajustar')) return 'fit did not restore'
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      if (!await until(() => !dialog())) return 'Escape did not close the image preview'
+
+      // Documento del historial, desde el contenido persistido, y copia guardada.
+      document.querySelector('.um-atts .att.doc[title="notas.txt"] .att-open').click()
+      if (!await until(() => dialog()?.querySelector('pre')?.textContent === 'archivo de prueba')) return 'history document preview'
+      if (!dialog().textContent.includes('Copia del historial en UTF-8')) return 'history text did not identify the saved representation'
+      dialog().querySelector('[aria-label="Guardar una copia"]').click()
+      if (!await until(() => dialog()?.querySelector('[role=status]')?.textContent === 'Copia guardada')) return 'copy was not announced'
+      dialog().querySelector('[aria-label=Cerrar]').click()
+      if (box.value !== draft || document.querySelectorAll('.atts .att.doc').length !== 2) return 'previews changed the draft'
+      return true
+    })()`)
+    assert.equal(previews, true)
+    assert.equal(saveDialogs, 1)
+    assert.equal(await readFile(path.join(profile, 'copia-notas.txt'), 'utf8'), 'archivo de prueba')
+    const motionPreview = window.webContents.debugger
+    motionPreview.attach('1.3')
+    await motionPreview.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.equal(await window.webContents.executeJavaScript(`(async () => {
+      document.querySelector('.atts .att.doc .att-open').click()
+      await new Promise(resolve => setTimeout(resolve, 50))
+      const animation = getComputedStyle(document.querySelector('.modal.ap')).animationName
+      document.querySelector('.ap [aria-label=Cerrar]').click()
+      return animation
+    })()`), 'none')
+    motionPreview.detach()
+    // Envío del texto pegado por el mismo sistema de adjuntos y vista previa después del envío.
+    const pastedSend = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => document.querySelector('.exec-status[data-phase=completed]') && !document.querySelector('.atts'))) return 'pasted text was not sent'
+      const sent = [...document.querySelectorAll('.um-group')].at(-1)
+      if (sent.querySelector('.um').textContent !== 'Borrador que debe conservarse') return 'sent bubble'
+      sent.querySelector('.att.doc[title="Texto pegado.txt"] .att-open').click()
+      if (!await until(() => document.querySelector('.modal.ap pre')?.textContent === ${JSON.stringify(pastedText)})) return 'sent pasted preview'
+      document.querySelector('.ap [aria-label=Cerrar]').click()
+      return true
+    })()`)
+    assert.equal(pastedSend, true)
+    assert(JSON.stringify(requests.at(-1)?.body.messages).includes(JSON.stringify(
+      'Borrador que debe conservarse\n\n<file name="conservar.txt">\ntexto elegido\n</file>\n\n<file name="Texto pegado.txt">\n' + pastedText + '\n</file>').slice(1, -1)))
     const saved = repo.ui()
     assert(!JSON.stringify(saved).includes('UI Chat fixture'))
     const persisted = saved.convs as { runtime: string; msgs: unknown[] }[]
     assert.deepEqual(persisted.find(conv => conv.runtime === 'pi')?.msgs, [])
     assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fixtureKey)))
-    console.log('Chat con Pi: estados, cronómetro, razonamiento, movimiento reducido, streaming, reintentos, cancelación, persistencia, aislamiento y Composer OK')
+    await window.loadFile(path.resolve('dist/index.html'))
+    const beforeOversized = requests.length
+    const reopened = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      const conversation = await until(() => document.querySelector('.sidebar .item'))
+      if (!conversation) return 'persisted conversation missing'
+      conversation.click()
+      const message = await until(() => document.querySelector('.um-atts img[alt="selector.png"]')?.closest('.um-group'))
+      if (!message || message.querySelectorAll('img').length !== 3) return 'persisted images missing'
+      if (!message.querySelector('.att.doc[title="notas.txt"]')) return 'persisted document missing'
+      if (message.textContent.includes('archivo de prueba')) return 'document body was duplicated into the visible prompt'
+      const pasted = await until(() => document.querySelector('.um-atts .att.doc[title="Texto pegado.txt"] .att-open'))
+      if (!pasted) return 'persisted pasted text missing'
+      pasted.click()
+      if (!await until(() => document.querySelector('.modal.ap pre')?.textContent === ${JSON.stringify(pastedText)})) return 'persisted pasted text preview'
+      document.querySelector('.ap [aria-label=Cerrar]').click()
+      if (!await until(() => !document.querySelector('.modal.ap'))) return 'preview did not close'
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      const text = 'x'.repeat(100_001)
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', text)
+      if (!box.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))) return 'oversized paste was swallowed'
+      // Synthetic clipboard events have no native insertion, so apply the browser's default.
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text)
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      const submit = await until(() => document.querySelector('[aria-label=Enviar]'))
+      submit?.click()
+      if (!await until(() => document.body.innerText.includes('El mensaje supera el límite de 100.000 caracteres'))) return 'missing message size explanation'
+      if (box.value !== text || document.querySelector('.exec-mark[data-active=true]')) return 'oversized draft was cleared or submitted'
+      return true
+    })()`)
+    assert.equal(reopened, true)
+    assert.equal(requests.length, beforeOversized)
+    console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')
     process.exitCode = 0
   } finally {
     await chat?.stop()

@@ -8,6 +8,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   blocks?: AssistantBlock[]
+  attachments?: ChatAttachment[]
 }
 
 export type ChatRequest =
@@ -15,7 +16,7 @@ export type ChatRequest =
   | { action: 'stop'; id: string }
   | { action: 'select'; id: string; response: string; target: string }
   | { action: 'retry'; id: string; response: string; model: string; effort: string }
-  | { action: 'send'; id: string; model: string; effort: string; text: string }
+  | { action: 'send'; id: string; model: string; effort: string; text: string; uploads?: ChatUpload[] }
 
 export interface ChatReply {
   messages?: ChatMessage[]
@@ -32,3 +33,32 @@ export type ChatDelta = { id: string } & (
   | { kind: 'block-end'; block: AssistantBlock }
 )
 export type ChatBridge = (request: ChatRequest) => Promise<ChatReply>
+export const MAX_CHAT_FILES = 4
+export const MAX_CHAT_MESSAGE_CHARS = 100_000
+export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024
+export const MAX_CHAT_TEXT_FILE_BYTES = 64 * 1024
+export const MAX_CHAT_UPLOAD_BYTES = 12 * 1024 * 1024
+
+export const chatImageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
+export const chatTextExtension = /\.(txt|md|csv|tsv|json|ya?ml|xml|log)$/i
+export const looksLikeChatImage = (name: string, mimeType: string) =>
+  chatImageTypes.some(type => type === mimeType) || ((!mimeType || mimeType === 'application/octet-stream') && /\.(png|jpe?g|gif|webp)$/i.test(name))
+export const unsupportedChatFile = 'Formato no compatible. Usá imágenes PNG, JPEG, GIF o WebP, o archivos de texto UTF-8.'
+export type ChatImageType = typeof chatImageTypes[number]
+export interface ChatUpload { name: string; mimeType: string; bytes: Uint8Array }
+export interface ChatAttachment { name: string; image?: { mimeType: ChatImageType; data: string }; text?: string }
+
+// Pegar un texto extenso en el Composer de Chat lo convierte en el adjunto «Texto pegado.txt», como Claude Desktop.
+// Umbral: 4000 caracteres o 60 líneas, lo que ocurra primero. Por debajo, el texto se pega normalmente en el mensaje.
+// El adjunto usa el mismo sistema que los archivos elegidos, con sus límites (por ejemplo, 64 KiB por archivo de texto).
+export const LONG_PASTE_MIN_CHARS = 4000
+export const LONG_PASTE_MIN_LINES = 60
+export const PASTED_TEXT_NAME = 'Texto pegado.txt'
+export const isLongPaste = (text: string) =>
+  text.length >= LONG_PASTE_MIN_CHARS || (text.length > 0 && text.split(/\r\n|\r|\n/).length >= LONG_PASTE_MIN_LINES)
+/** Caracteres de control que el proceso principal rechaza en un archivo de texto adjunto. */
+export const binaryTextPattern = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+
+/** Guardado de una copia de un adjunto: el usuario elige el destino en el diálogo nativo de Electron. */
+export interface AttachmentCopy { name: string; bytes: Uint8Array }
+export const MAX_ATTACHMENT_COPY_BYTES = MAX_CHAT_UPLOAD_BYTES
