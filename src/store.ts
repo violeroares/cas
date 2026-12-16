@@ -1,0 +1,127 @@
+import { useRef, useSyncExternalStore } from 'react'
+import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, Project, Theme, View } from './types'
+import { PLUGINS, SEED_CONVS, SEED_PROJECTS, mkProject } from './data'
+
+export interface State {
+  theme: Theme; mode: Mode; view: View; history: View[]; fwd: View[]
+  sidebarPref: boolean; drawerOpen: boolean; sidebarW: number; w: number; maximized: boolean
+  convs: Conv[]; projects: Project[]; plugins: typeof PLUGINS
+  panel: { open: boolean; w: number; tabs: PanelTab[]; active: PanelTab | null }
+  modal: Modal | null; menu: MenuState | null; toasts: { id: string; text: string }[]
+  running: Record<string, boolean>; drafts: Record<string, string>
+  collapsed: Record<string, boolean>
+  defaults: { model: string; effort: string; perm: string; where: string; env: string }
+  prefs: Record<string, any>
+  scheduled: { id: string; name: string; when: string; on: boolean }[]
+  unread: boolean; panelFull: boolean
+}
+const KEY = 'cd19-state-v3'
+const defaults: State = {
+  theme: 'system', mode: 'chat', view: { n: 'home' }, history: [], fwd: [], sidebarPref: true, drawerOpen: false,
+  sidebarW: Math.min(420, Math.max(260, Math.round(innerWidth * 0.19))), w: innerWidth, maximized: false,
+  convs: SEED_CONVS, projects: SEED_PROJECTS, plugins: PLUGINS,
+  panel: { open: false, w: 480, tabs: [], active: null }, modal: null, menu: null, toasts: [], running: {}, drafts: {},
+  collapsed: { pinned: false, recents: false }, defaults: { model: 'opus-5-5', effort: 'Medio', perm: 'Automático', where: 'Local', env: 'web-app' },
+  prefs: { uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
+    virtual: true, scrollSend: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
+    startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', work: 'Seleccionar', twoStep: false, breaks: true },
+  scheduled: [{ id: 'sc1', name: 'Resumen diario de PRs', when: 'Lun–Vie · 09:00', on: true }, { id: 'sc2', name: 'Revisar dependencias', when: 'Viernes · 17:00', on: false }], unread: true, panelFull: false,
+}
+let state: State = defaults
+try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) state = { ...defaults, ...s, w: innerWidth, modal: null, menu: null, toasts: [], running: {}, history: [], fwd: [], drawerOpen: false, panelFull: false } } catch {}
+const subs = new Set<() => void>()
+export const getState = () => state
+export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
+  state = { ...state, ...(typeof p === 'function' ? p(state) : p) }
+  subs.forEach(f => f())
+  const { modal, menu, toasts, running, history, fwd, drawerOpen, w, panelFull, ...keep } = state
+  try { localStorage.setItem(KEY, JSON.stringify(keep)) } catch { try { localStorage.setItem(KEY, JSON.stringify(keep, (k, v) => k === 'images' ? undefined : v)) } catch {} }
+}
+export function useS<T>(sel: (s: State) => T): T {
+  const c = useRef<{ s: State; v: T } | null>(null)
+  const get = () => {
+    if (c.current && c.current.s === state) return c.current.v
+    const v = sel(state); const p = c.current?.v as any
+    const same = c.current && (Object.is(p, v) || (v && p && typeof v === 'object' && typeof p === 'object' && !Array.isArray(v) && Object.keys(v as any).length === Object.keys(p).length && Object.keys(v as any).every(k => Object.is((v as any)[k], p[k]))))
+    c.current = { s: state, v: same ? p : v }; return c.current.v
+  }
+  return useSyncExternalStore(cb => { subs.add(cb); return () => { subs.delete(cb) } }, get)
+}
+export const uid = () => Math.random().toString(36).slice(2, 10)
+export const NARROW = 768
+export const isNarrow = (s: State) => s.w < NARROW
+export const isDocked = (s: State) => s.sidebarPref && !isNarrow(s)
+
+export function go(v: View, mode?: Mode) {
+  set(s => ({ panel: v.n === 'project' && !isNarrow(s) ? { ...s.panel, open: true, w: Math.max(s.panel.w, 480) } : s.view.n === 'project' ? { ...s.panel, open: false } : s.panel, view: v, mode: mode ?? s.mode, history: [...s.history, s.view].slice(-60), fwd: [], menu: null, drawerOpen: false }))
+}
+export const back = () => set(s => s.history.length ? { view: s.history[s.history.length - 1], history: s.history.slice(0, -1), fwd: [s.view, ...s.fwd], menu: null } : {})
+export const forward = () => set(s => s.fwd.length ? { view: s.fwd[0], fwd: s.fwd.slice(1), history: [...s.history, s.view], menu: null } : {})
+export function setMode(m: Mode) { set(s => ({ mode: m, view: { n: 'home' }, history: [...s.history, s.view], panel: { ...s.panel, open: false }, menu: null })) }
+export function toggleSidebar() { set(s => isNarrow(s) ? { drawerOpen: !s.drawerOpen } : { sidebarPref: !s.sidebarPref }) }
+export function toast(text: string) {
+  const id = uid(); set(s => ({ toasts: [...s.toasts, { id, text }] }))
+  setTimeout(() => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })), 3000)
+}
+export const openModal = (m: Modal) => set({ modal: m, menu: null })
+export const closeModal = () => set({ modal: null })
+export const closeMenu = () => set({ menu: null })
+export function openMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[], w = 260, up = false) {
+  if (anchor instanceof HTMLElement) { const r = anchor.getBoundingClientRect(); set({ menu: { x: r.left, y: up ? r.top - 8 : r.bottom + 8, w, items, anchor, up } }) }
+  else set({ menu: { x: anchor.x, y: anchor.y, w, items } })
+}
+export const panelVisible = (s: State) => isNarrow(s) ? s.panelFull : s.panel.open
+export function togglePanel(tab?: PanelTab) {
+  set(s => {
+    const nar = isNarrow(s)
+    if (!tab) return nar ? { panelFull: !s.panelFull, drawerOpen: false } : { panel: { ...s.panel, open: !s.panel.open } }
+    const has = s.panel.tabs.includes(tab)
+    return { panelFull: nar ? true : s.panelFull, drawerOpen: false, panel: { ...s.panel, open: true, tabs: has ? s.panel.tabs : [...s.panel.tabs, tab], active: tab } }
+  })
+}
+export function updateConv(id: string, p: Partial<Conv>) { set(s => ({ convs: s.convs.map(c => c.id === id ? { ...c, ...p } : c) })) }
+export function createConv(kind: Kind, init: Partial<Conv> = {}) {
+  const s = getState(); const id = uid()
+  const c: Conv = { id, kind, title: 'Nueva conversación', msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
+    ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, branch: 'main' } : {}), ...init }
+  set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
+}
+export function deleteConv(id: string) { set(s => ({ convs: s.convs.filter(c => c.id !== id) })); const s = getState(); if (s.view.n === 'conv' && s.view.id === id) go({ n: 'home' }); toast('Eliminado') }
+export function createProject(name: string, desc: string) { const id = uid(); set(s => ({ projects: [mkProject({ id, name, desc }), ...s.projects] })); go({ n: 'project', id }); toast('Proyecto creado') }
+export function updateProject(id: string, p: Partial<Project>) { set(s => ({ projects: s.projects.map(x => x.id === id ? { ...x, ...p, updated: Date.now() } : x) })) }
+export const setPref = (k: string, v: any) => set(s => ({ prefs: { ...s.prefs, [k]: v } }))
+
+const REPLIES = [
+  'Claro. Te lo explico paso a paso:\n\n1. Define el objetivo con claridad.\n2. Divide el problema en partes pequeñas.\n3. Valida cada parte antes de integrar.\n\n¿Quieres que profundice en alguno de los puntos?',
+  'Aquí tienes un ejemplo:\n\n```ts\nexport function sum(a: number, b: number) {\n  return a + b\n}\n```\n\nPuedo añadir pruebas o adaptarlo a tu caso.',
+  'Veo tres opciones:\n\n- **A:** más rápida, menos flexible.\n- **B:** más trabajo inicial, escala mejor.\n- **C:** híbrida.\n\nMi recomendación es la **B** si esperas crecimiento.',
+]
+const timers: Record<string, number[]> = {}
+function patch(cid: string, mid: string, fn: (b: Block[]) => Block[]) {
+  set(s => ({ convs: s.convs.map(c => c.id !== cid ? c : { ...c, updated: Date.now(), msgs: c.msgs.map(m => m.id === mid ? { ...m, blocks: fn(m.blocks) } : m) }) }))
+}
+export function stop(cid: string) { (timers[cid] || []).forEach(clearTimeout); timers[cid] = []; set(s => ({ running: { ...s.running, [cid]: false } })) }
+export function send(cid: string, text: string, images: string[] = []) {
+  const s0 = getState(); const c = s0.convs.find(x => x.id === cid); if (!c || (!text.trim() && !images.length) || s0.running[cid]) return
+  const mid = uid()
+  const um: Msg = { id: uid(), role: 'user', blocks: [{ t: 'text', text }], images: images.length ? images : undefined }, am: Msg = { id: mid, role: 'assistant', blocks: [] }
+  set(s => ({ running: { ...s.running, [cid]: true }, drafts: { ...s.drafts, [cid]: '' }, convs: s.convs.map(x => x.id === cid ? { ...x, title: x.msgs.length ? x.title : text.slice(0, 50) || 'Imagen', msgs: [...x.msgs, um, am], updated: Date.now() } : x) }))
+  const steps: [number, () => void][] = []; let t = 400
+  const add = (dt: number, fn: () => void) => { t += dt; steps.push([t, fn]) }
+  add(0, () => patch(cid, mid, b => [...b, { t: 'thinking', text: 'Analizando la petición y decidiendo el mejor enfoque.', done: false }]))
+  if (c.kind !== 'chat') {
+    add(900, () => patch(cid, mid, b => [...b, { t: 'todos', items: [{ text: 'Explorar', done: false }, { text: 'Aplicar cambios', done: false }, { text: 'Verificar', done: false }] }]))
+    add(700, () => patch(cid, mid, b => [...b, { t: 'tool', name: c.kind === 'code' ? 'Grep' : 'list_directory', arg: c.kind === 'code' ? 'TODO|FIXME' : c.folder || '.', status: 'run' }]))
+    add(1000, () => patch(cid, mid, b => b.map(x => x.t === 'tool' && x.status === 'run' ? { ...x, status: 'done' as const, out: '7 resultados' } : x.t === 'todos' ? { ...x, items: x.items.map((i, k) => k === 0 ? { ...i, done: true } : i) } : x)))
+    if (c.perm === 'Manual' || c.kind === 'duet') add(500, () => patch(cid, mid, b => [...b, { t: 'perm', tool: c.kind === 'code' ? 'Edit' : 'write_file', arg: c.kind === 'code' ? 'src/index.ts' : 'resumen.md' }]))
+    add(c.perm === 'Manual' || c.kind === 'duet' ? 1800 : 400, () => patch(cid, mid, b => b.map(x => x.t === 'perm' && !x.state ? { ...x, state: 'allowed' as const } : x.t === 'todos' ? { ...x, items: x.items.map(i => ({ ...i, done: true })) } : x)))
+    if (c.kind === 'code') add(300, () => patch(cid, mid, b => [...b, { t: 'diff', file: 'src/index.ts', add: 12, del: 3 }]))
+  }
+  const art = /artefacto|contador|html/i.test(text) && c.kind === 'chat'
+  const reply = art ? 'Aquí tienes un contador interactivo.' : REPLIES[Math.floor(Math.random() * REPLIES.length)]
+  add(500, () => patch(cid, mid, b => [...b.map(x => x.t === 'thinking' ? { ...x, done: true } : x), { t: 'text', text: '' }]))
+  reply.split(/(?<=\s)/).forEach(w => add(26, () => patch(cid, mid, b => { const n = [...b]; const l = n[n.length - 1]; if (l.t === 'text') n[n.length - 1] = { ...l, text: l.text + w }; return n })))
+  if (art) add(150, () => patch(cid, mid, b => [...b, { t: 'artifact', id: 'a3', title: 'Contador interactivo' }]))
+  add(150, () => { set(s => ({ running: { ...s.running, [cid]: false } })); if (getState().prefs.notif && document.hidden) (window as any).desktop?.notify('Claude', 'Respuesta lista') })
+  timers[cid] = steps.map(([ms, fn]) => window.setTimeout(fn, ms))
+}

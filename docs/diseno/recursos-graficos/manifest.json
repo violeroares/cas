@@ -1,0 +1,2611 @@
+{
+ "sistema": "Chris Agent Studio Icon System",
+ "version": "1.0.0",
+ "fecha": "2026-12-10",
+ "estado": "Oficial (aprobado por Chris el 10 dic 2026)",
+ "fuente_de_verdad": "recursos-graficos/icons/*.svg, illustrations/*.svg y branding/ (geometría) + este manifiesto (metadata)",
+ "convenciones": {
+  "iconos": "viewBox 0 0 24 24, stroke currentColor 1.6, round caps/joins, sin relleno salvo stop",
+  "ilustraciones": "viewBox 0 0 96 96, extremos redondeados, tokens --ill-ink/--ill-fill/--acc/--on-acc con respaldo",
+  "tamanos": [
+   13,
+   15,
+   16,
+   18,
+   20,
+   24,
+   32
+  ]
+ },
+ "alias": {
+  "memory": {
+   "usar": "ram",
+   "estado": "obsoleto",
+   "desde": "1.0.0",
+   "eliminar_en": "2.0.0"
+  },
+  "puzzle": {
+   "usar": "plugins",
+   "estado": "obsoleto",
+   "desde": "1.0.0",
+   "eliminar_en": "2.0.0"
+  },
+  "work": {
+   "usar": "modeWork",
+   "estado": "obsoleto",
+   "desde": "1.0.0",
+   "eliminar_en": "2.0.0"
+  }
+ },
+ "reservados": [
+  "inbox"
+ ],
+ "conceptos": [
+  {
+   "concepto": "Modo Chat",
+   "v0_9_0": "chat",
+   "v1_0_0": "modeChat",
+   "resolucion": "Familia de modos propia. chat queda para «conversación» en listas y menús."
+  },
+  {
+   "concepto": "Modo Work",
+   "v0_9_0": "work",
+   "v1_0_0": "modeWork",
+   "resolucion": "work (maletín) pasa a alias obsoleto de modeWork."
+  },
+  {
+   "concepto": "Modo Code",
+   "v0_9_0": "code",
+   "v1_0_0": "modeCode",
+   "resolucion": "code queda solo para bloques y archivos de código."
+  },
+  {
+   "concepto": "Conversación",
+   "v0_9_0": "chat",
+   "v1_0_0": "chat",
+   "resolucion": "Redibujado en la ronda 1 (globo ovalado)."
+  },
+  {
+   "concepto": "Bloque o archivo de código",
+   "v0_9_0": "code",
+   "v1_0_0": "code",
+   "resolucion": "Sin cambios."
+  },
+  {
+   "concepto": "Artefactos (sección)",
+   "v0_9_0": "artifacts",
+   "v1_0_0": "artifacts",
+   "resolucion": "Redibujado en la ronda 1: tarjeta con imagen y destello. Se separa de copy."
+  },
+  {
+   "concepto": "Copiar",
+   "v0_9_0": "copy",
+   "v1_0_0": "copy",
+   "resolucion": "Sin cambios."
+  },
+  {
+   "concepto": "Plugins (sección)",
+   "v0_9_0": "plug",
+   "v1_0_0": "plugins",
+   "resolucion": "Nuevo: pieza de rompecabezas, igual que la ilustración de Plugins."
+  },
+  {
+   "concepto": "Conectores MCP",
+   "v0_9_0": "plug",
+   "v1_0_0": "plug",
+   "resolucion": "plug queda solo para conectores."
+  },
+  {
+   "concepto": "Plugin (icono heredado)",
+   "v0_9_0": "puzzle",
+   "v1_0_0": "plugins",
+   "resolucion": "puzzle pasa a alias obsoleto de plugins."
+  },
+  {
+   "concepto": "Tareas programadas (sección)",
+   "v0_9_0": "clock",
+   "v1_0_0": "tasks",
+   "resolucion": "Nuevo: reloj abierto con tilde."
+  },
+  {
+   "concepto": "En espera de turno / recurrente",
+   "v0_9_0": "clock",
+   "v1_0_0": "clock",
+   "resolucion": "Redibujado en la ronda 1 (arco abierto)."
+  },
+  {
+   "concepto": "Filtrar",
+   "v0_9_0": "filter",
+   "v1_0_0": "filter",
+   "resolucion": "Embudo (ronda 1). Deja de confundirse con queue."
+  },
+  {
+   "concepto": "Cola de trabajos",
+   "v0_9_0": "queue",
+   "v1_0_0": "queue",
+   "resolucion": "Sin cambios: queda sola."
+  },
+  {
+   "concepto": "Compactación de contexto",
+   "v0_9_0": "compress",
+   "v1_0_0": "compress",
+   "resolucion": "Redibujado en la ronda 2: dos renglones que se juntan."
+  },
+  {
+   "concepto": "Contraer / expandir panel",
+   "v0_9_0": "minimize / maximize",
+   "v1_0_0": "minimize / maximize",
+   "resolucion": "Sin cambios: controles de ventana."
+  },
+  {
+   "concepto": "Actualización disponible",
+   "v0_9_0": "update",
+   "v1_0_0": "update",
+   "resolucion": "Redibujado en la ronda 2: arco abierto con flecha; se separa de download."
+  },
+  {
+   "concepto": "Descargar / exportar",
+   "v0_9_0": "download",
+   "v1_0_0": "download",
+   "resolucion": "Sin cambios."
+  },
+  {
+   "concepto": "Memoria (sección)",
+   "v0_9_0": "brain",
+   "v1_0_0": "brain",
+   "resolucion": "Sin cambios."
+  },
+  {
+   "concepto": "Memoria RAM del equipo",
+   "v0_9_0": "memory",
+   "v1_0_0": "ram",
+   "resolucion": "Mismo dibujo, nombre nuevo. memory pasa a alias obsoleto de ram."
+  },
+  {
+   "concepto": "Motores de inferencia",
+   "v0_9_0": "chip",
+   "v1_0_0": "chip",
+   "resolucion": "Sin cambios."
+  },
+  {
+   "concepto": "Configuración / parámetros",
+   "v0_9_0": "sliders",
+   "v1_0_0": "sliders",
+   "resolucion": "Un solo concepto: «ajustes». Se acepta el doble uso."
+  },
+  {
+   "concepto": "Ilustración: conectores",
+   "v0_9_0": "— (usaba la de plugins)",
+   "v1_0_0": "connectors (ilustración)",
+   "resolucion": "Ilustración propia, nueva en 1.0.0."
+  },
+  {
+   "concepto": "Información",
+   "v0_9_0": "info",
+   "v1_0_0": "info",
+   "resolucion": "Redibujado en la ronda 1. Ya no es respaldo: un nombre inexistente falla en desarrollo."
+  },
+  {
+   "concepto": "Bandeja de entrada",
+   "v0_9_0": "inbox",
+   "v1_0_0": "inbox",
+   "resolucion": "Reservado: no se porta hasta que exista el concepto."
+  }
+ ],
+ "iconos": [
+  {
+   "name": "plus",
+   "cats": [
+    "nav",
+    "acc"
+   ],
+   "purpose": "Nueva conversación, agregar elemento",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/plus.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Control universal: la forma estándar es la más legible.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/plus.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "search",
+   "cats": [
+    "nav"
+   ],
+   "purpose": "Buscar (barra lateral, paleta, listas)",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "migrar-trazado",
+   "file": "recursos-graficos/icons/search.svg",
+   "note": "Lente como arco abierto arriba a la derecha, el mismo gesto del trazo en C del logo. El mango no cambia, así que se reconoce igual a 16 px.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/search.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "folder",
+   "cats": [
+    "arch",
+    "herr"
+   ],
+   "purpose": "Carpeta, archivos del proyecto, conectores de archivos",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/folder.svg",
+   "note": "Definido en R0 pero sin uso.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/folder.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "projects",
+   "cats": [
+    "nav",
+    "proy"
+   ],
+   "purpose": "Sección Proyectos",
+   "cls": "P",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/projects.svg",
+   "note": "Tarjetas apiladas: construcción propia.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/projects.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "artifacts",
+   "cats": [
+    "nav"
+   ],
+   "purpose": "Sección Artefactos",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "migrar-trazado",
+   "file": "recursos-graficos/icons/artifacts.svg",
+   "note": "Tarjeta con imagen y destello, como la ilustración de Artefactos. Se distingue de copy, que hoy es casi idéntico.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/artifacts.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "agents",
+   "cats": [
+    "nav",
+    "agentes"
+   ],
+   "purpose": "Sección Agentes, participantes, delegación",
+   "cls": "P",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/agents.svg",
+   "note": "Tres nodos enlazados: metáfora propia del producto.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/agents.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "plug",
+   "cats": [
+    "nav",
+    "herr"
+   ],
+   "purpose": "Conectores MCP",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "r0rename": "plugins (sección Plugins en NAV_MORE)",
+   "file": "recursos-graficos/icons/plug.svg",
+   "note": "Un icono para dos conceptos: Plugins y Conectores.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/plug.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "skills",
+   "cats": [
+    "nav"
+   ],
+   "purpose": "Sección Skills",
+   "cls": "P",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/skills.svg",
+   "note": "Destellos de cuatro puntas, el mismo motivo que las ilustraciones.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/skills.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "clock",
+   "cats": [
+    "nav",
+    "tareas",
+    "estados"
+   ],
+   "purpose": "En espera de turno, recurrente",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "migrar-trazado",
+   "r0rename": "tasks (sección Tareas en NAV_MAIN)",
+   "file": "recursos-graficos/icons/clock.svg",
+   "note": "Esfera con el arco abierto del logo. Queda solo para «en espera» y «recurrente».",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/clock.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "chip",
+   "cats": [
+    "nav",
+    "motores"
+   ],
+   "purpose": "Sección Motores de inferencia",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/chip.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/chip.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "brain",
+   "cats": [
+    "nav",
+    "mem"
+   ],
+   "purpose": "Memoria, contexto",
+   "cls": "P",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/brain.svg",
+   "note": "Dos hemisferios con trazo propio.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/brain.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "sliders",
+   "cats": [
+    "nav",
+    "config",
+    "motores"
+   ],
+   "purpose": "Configuración y parámetros (ajustes)",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/sliders.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Comparte uso con parámetros del motor; aceptable por contexto.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/sliders.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "more",
+   "cats": [
+    "acc",
+    "config"
+   ],
+   "purpose": "Más opciones (menús)",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/more.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Excepción documentada: trazo 2,6 para que los puntos se vean.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/more.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "chevD",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Desplegar, menú desplegable",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/chevD.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Definido en R0 pero sin uso.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/chevD.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "chevR",
+   "cats": [
+    "nav"
+   ],
+   "purpose": "Avanzar, abrir grupo",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/chevR.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/chevR.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "chevL",
+   "cats": [
+    "nav"
+   ],
+   "purpose": "Atrás",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/chevL.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/chevL.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "chevU",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Plegar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/chevU.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Definido en R0 pero sin uso.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/chevU.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "sidebar",
+   "cats": [
+    "ventana"
+   ],
+   "purpose": "Mostrar u ocultar la barra lateral",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/sidebar.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/sidebar.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "panelR",
+   "cats": [
+    "ventana"
+   ],
+   "purpose": "Panel derecho",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/panelR.svg",
+   "note": "Variante de sidebar (familia de paneles).",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/panelR.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "panelB",
+   "cats": [
+    "ventana"
+   ],
+   "purpose": "Panel inferior (terminal)",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/panelB.svg",
+   "note": "Variante de sidebar (familia de paneles).",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/panelB.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "sun",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Tema claro",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/sun.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/sun.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "moon",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Tema oscuro",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/moon.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/moon.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "monitor",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Tema según el sistema",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/monitor.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/monitor.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "clip",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Adjuntar archivo",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/clip.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/clip.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "image",
+   "cats": [
+    "arch",
+    "conv"
+   ],
+   "purpose": "Imagen adjunta, artefacto de imagen",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/image.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Convención del adjunto de imagen.",
+   "note": "Convención del adjunto de imagen.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/image.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "up",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Enviar mensaje",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/up.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Control universal del compositor.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/up.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "stop",
+   "cats": [
+    "conv",
+    "estados"
+   ],
+   "purpose": "Detener la generación",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/stop.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Excepción documentada: relleno sólido.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/stop.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "copy",
+   "cats": [
+    "acc"
+   ],
+   "purpose": "Copiar mensaje o código",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/copy.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Casi idéntico a artifacts.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/copy.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "edit",
+   "cats": [
+    "acc"
+   ],
+   "purpose": "Editar mensaje o elemento",
+   "cls": "A",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/edit.svg",
+   "note": "Lápiz con punta suave y un renglón de escritura: gesto de mano sin perder precisión.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/edit.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "refresh",
+   "cats": [
+    "acc"
+   ],
+   "purpose": "Regenerar respuesta, reintentar",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/refresh.svg",
+   "note": "Un solo arco abierto con flecha, que recuerda la C del logo, en lugar de dos flechas genéricas.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/refresh.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "branch",
+   "cats": [
+    "acc",
+    "conv"
+   ],
+   "purpose": "Bifurcar conversación, rama",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/branch.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/branch.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "check",
+   "cats": [
+    "estados"
+   ],
+   "purpose": "Completado, aceptar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/check.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Control universal.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/check.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "x",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Cerrar, quitar, rechazar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/x.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Control universal.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/x.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "alert",
+   "cats": [
+    "estados"
+   ],
+   "purpose": "Error, advertencia",
+   "cls": "A",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/alert.svg",
+   "note": "Triángulo con esquinas de radio 2, como el resto de los contenedores del set.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/alert.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "info",
+   "cats": [
+    "estados"
+   ],
+   "purpose": "Información; respaldo para nombres inexistentes",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "migrar-trazado",
+   "file": "recursos-graficos/icons/info.svg",
+   "note": "Círculo con arco abierto, coherente con search y clock.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/info.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "play",
+   "cats": [
+    "tareas",
+    "estados"
+   ],
+   "purpose": "Ejecutar, reanudar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/play.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/play.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "pause",
+   "cats": [
+    "tareas",
+    "estados"
+   ],
+   "purpose": "Pausar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/pause.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/pause.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "ext",
+   "cats": [
+    "acc"
+   ],
+   "purpose": "Abrir fuera de la app",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/ext.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/ext.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "download",
+   "cats": [
+    "acc",
+    "arch"
+   ],
+   "purpose": "Descargar, exportar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/download.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/download.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "terminal",
+   "cats": [
+    "herr"
+   ],
+   "purpose": "Terminal",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/terminal.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/terminal.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "code",
+   "cats": [
+    "modos",
+    "herr"
+   ],
+   "purpose": "Bloque o archivo de código",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "r0rename": "modeCode (MODES)",
+   "file": "recursos-graficos/icons/code.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Queda para bloques de código; el modo Code pasa a modeCode.",
+   "note": "Queda para bloques de código; el modo Code pasa a modeCode.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/code.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "file",
+   "cats": [
+    "arch"
+   ],
+   "purpose": "Archivo genérico",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/file.svg",
+   "note": "doc es file con renglones: variante, no duplicado.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/file.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "doc",
+   "cats": [
+    "arch"
+   ],
+   "purpose": "Documento",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/doc.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/doc.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "globe",
+   "cats": [
+    "herr"
+   ],
+   "purpose": "Búsqueda web, idioma",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/globe.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Ya tiene meridiano curvo; un arco abierto lo confundiría con «sin conexión».",
+   "note": "Ya tiene meridiano curvo; un arco abierto lo confundiría con «sin conexión».",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/globe.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "shield",
+   "cats": [
+    "perm"
+   ],
+   "purpose": "Seguridad, permisos",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/shield.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/shield.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "user",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Perfil de usuario",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "al-dia",
+   "file": "recursos-graficos/icons/user.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Silueta mínima; se usa en el perfil, junto al avatar.",
+   "note": "Silueta mínima; se usa en el perfil, junto al avatar.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/user.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "chat",
+   "cats": [
+    "modos",
+    "conv"
+   ],
+   "purpose": "Conversación (listas, menús, compositor)",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "migrar-trazado",
+   "r0rename": "modeChat (MODES)",
+   "file": "recursos-graficos/icons/chat.svg",
+   "note": "Globo ovalado de curvatura continua, más cálido que el círculo perfecto, con la cola en el mismo lugar.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/chat.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "bolt",
+   "cats": [
+    "tareas"
+   ],
+   "purpose": "Disparo por evento",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/bolt.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Rayo: la forma estándar es la única legible a 13 px.",
+   "note": "Rayo: la forma estándar es la única legible a 13 px.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/bolt.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "cloud",
+   "cats": [
+    "motores"
+   ],
+   "purpose": "Proveedor en la nube",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/cloud.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/cloud.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "laptop",
+   "cats": [
+    "motores"
+   ],
+   "purpose": "Ejecución local, dispositivo",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/laptop.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/laptop.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "eye",
+   "cats": [
+    "perm",
+    "acc"
+   ],
+   "purpose": "Ver, solo lectura",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/eye.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "El ojo es inequívoco; cualquier variación baja el reconocimiento.",
+   "note": "El ojo es inequívoco; cualquier variación baja el reconocimiento.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/eye.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "history",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Historial, puntos de restauración",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/history.svg",
+   "note": "Espejo de refresh con agujas: la misma familia.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/history.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "filter",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Filtrar (embudo)",
+   "cls": "A",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/filter.svg",
+   "note": "Embudo con uniones redondeadas. Deja de confundirse con queue (tres líneas).",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/filter.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "sort",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Ordenar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/sort.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/sort.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "trash",
+   "cats": [
+    "acc"
+   ],
+   "purpose": "Eliminar",
+   "cls": "A",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/trash.svg",
+   "note": "Base y asa redondeadas, sin aristas vivas.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/trash.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "lock",
+   "cats": [
+    "perm"
+   ],
+   "purpose": "Bloqueado, credenciales",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/lock.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/lock.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "server",
+   "cats": [
+    "motores",
+    "herr"
+   ],
+   "purpose": "Servidor local, MCP",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/server.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/server.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "pin",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Fijar conversación",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/pin.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Forma convencional de «fijar».",
+   "note": "Forma convencional de «fijar».",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/pin.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "archive",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Archivar",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/archive.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/archive.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "grid",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Vista en cuadrícula",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/grid.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/grid.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "table",
+   "cats": [
+    "arch"
+   ],
+   "purpose": "Artefacto de tabla",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/table.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/table.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "chart",
+   "cats": [
+    "arch"
+   ],
+   "purpose": "Artefacto de gráfico",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/chart.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Barras de extremos redondeados: ya coherente.",
+   "note": "Barras de extremos redondeados: ya coherente.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/chart.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "diagram",
+   "cats": [
+    "arch"
+   ],
+   "purpose": "Artefacto de diagrama",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/diagram.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/diagram.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "app",
+   "cats": [
+    "arch",
+    "herr"
+   ],
+   "purpose": "Artefacto HTML, navegador",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/app.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/app.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "md",
+   "cats": [
+    "arch"
+   ],
+   "purpose": "Markdown",
+   "cls": "P",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/md.svg",
+   "note": "Rótulo M↓ dibujado con el trazo de la casa.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/md.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "keyboard",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Atajos de teclado",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/keyboard.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/keyboard.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "bell",
+   "cats": [
+    "config",
+    "estados"
+   ],
+   "purpose": "Notificaciones",
+   "cls": "A",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/bell.svg",
+   "note": "Campana de silueta continua, con el borde inferior acampanado.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/bell.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "disk",
+   "cats": [
+    "motores",
+    "mem"
+   ],
+   "purpose": "Almacenamiento, base de datos",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/disk.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/disk.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "lang",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Idioma",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/lang.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/lang.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "update",
+   "cats": [
+    "config"
+   ],
+   "purpose": "Actualización disponible",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/update.svg",
+   "note": "Actualización: arco abierto (familia de info y refresh) con flecha. Se separa de download, que no tiene círculo.",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/update.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "pulse",
+   "cats": [
+    "estados",
+    "motores"
+   ],
+   "purpose": "Actividad, rendimiento",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/pulse.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Línea de actividad: clara y coherente.",
+   "note": "Línea de actividad: clara y coherente.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/pulse.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "tools",
+   "cats": [
+    "herr"
+   ],
+   "purpose": "Herramientas del agente",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/tools.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/tools.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "bulb",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Razonamiento",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/bulb.svg",
+   "note": "Razonamiento: la lamparita conserva su silueta y suma, afuera, el destello de cuatro puntas de skills y de las ilustraciones (como el acento de las ilustraciones de R0).",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/bulb.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "arrowR",
+   "cats": [
+    "nav"
+   ],
+   "purpose": "Ir, continuar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/arrowR.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/arrowR.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "reply",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Hilo, responder",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/reply.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Flecha curva: ya orgánica.",
+   "note": "Flecha curva: ya orgánica.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/reply.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "flag",
+   "cats": [
+    "tareas",
+    "conv"
+   ],
+   "purpose": "Checkpoint, tarea única",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/flag.svg",
+   "note": "Checkpoint: bandera con onda suave en lugar del corte en V genérico.",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/flag.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "flask",
+   "cats": [
+    "herr"
+   ],
+   "purpose": "Pruebas",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/flask.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/flask.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "link",
+   "cats": [
+    "herr"
+   ],
+   "purpose": "Hook, enlace",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/link.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Eslabones: convención fuerte.",
+   "note": "Eslabones: convención fuerte.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/link.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "cursor",
+   "cats": [
+    "herr"
+   ],
+   "purpose": "Uso del ordenador",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/cursor.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Puntero: convención del sistema operativo.",
+   "note": "Puntero: convención del sistema operativo.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/cursor.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "queue",
+   "cats": [
+    "estados"
+   ],
+   "purpose": "Cola de trabajos",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/queue.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Queda sola al pasar filter a embudo; la ambigüedad desaparece.",
+   "note": "Queda sola al pasar filter a embudo; la ambigüedad desaparece.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/queue.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "maximize",
+   "cats": [
+    "ventana"
+   ],
+   "purpose": "Expandir panel",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/maximize.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/maximize.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "hand",
+   "cats": [
+    "perm",
+    "estados"
+   ],
+   "purpose": "Requiere autorización",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/hand.svg",
+   "note": "Mano abierta: icono clave de aprobaciones.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/hand.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "compress",
+   "cats": [
+    "mem"
+   ],
+   "purpose": "Compactación de contexto",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/compress.svg",
+   "note": "Compactación de contexto: dos renglones que se juntan. Deja de ser la mitad de minimize y ya no parece un control de ventana.",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/compress.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "mic",
+   "cats": [
+    "conv"
+   ],
+   "purpose": "Dictado",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/mic.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Micrófono: convención del dictado.",
+   "note": "Micrófono: convención del dictado.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/mic.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "thumbUp",
+   "cats": [
+    "acc"
+   ],
+   "purpose": "Respuesta útil",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/thumbUp.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Pulgares: convención de feedback.",
+   "note": "Pulgares: convención de feedback.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/thumbUp.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "thumbDown",
+   "cats": [
+    "acc"
+   ],
+   "purpose": "Respuesta no útil",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/thumbDown.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Pulgares: convención de feedback.",
+   "note": "Pulgares: convención de feedback.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/thumbDown.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "coin",
+   "cats": [
+    "motores"
+   ],
+   "purpose": "Costo, tokens facturados",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/coin.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Moneda con signo: ya es clara.",
+   "note": "Moneda con signo: ya es clara.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/coin.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "upload",
+   "cats": [
+    "arch"
+   ],
+   "purpose": "Subir, importar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/upload.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/upload.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "listCheck",
+   "cats": [
+    "tareas"
+   ],
+   "purpose": "Plan, lista de pasos",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/listCheck.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/listCheck.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "commit",
+   "cats": [
+    "herr"
+   ],
+   "purpose": "Commit (Git)",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/commit.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Convención de Git.",
+   "note": "Convención de Git.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/commit.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "gauge",
+   "cats": [
+    "motores"
+   ],
+   "purpose": "Rendimiento, velocidad",
+   "cls": "A",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/gauge.svg",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/gauge.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "inbox",
+   "cats": [
+    "estados"
+   ],
+   "purpose": "Bandeja (reservado: sin uso)",
+   "cls": "S",
+   "status": "reservado",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/inbox.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Reservado: sin uso.",
+   "note": "Reservado: sin uso.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/inbox.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "layers",
+   "cats": [
+    "mem",
+    "herr"
+   ],
+   "purpose": "Capas, ámbitos",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/layers.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Capas: convención.",
+   "note": "Capas: convención.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/layers.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "minimize",
+   "cats": [
+    "ventana"
+   ],
+   "purpose": "Contraer panel",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/minimize.svg",
+   "rev": "U",
+   "revlab": "Mantener: control universal",
+   "note": "Medio compress.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/minimize.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "wand",
+   "cats": [
+    "config",
+    "herr"
+   ],
+   "purpose": "Asistente de configuración, sugerir con IA",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "redibujado",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/wand.svg",
+   "note": "Asistente: la varita termina en el destello de la casa en lugar de cruces sueltas.",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/wand.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "rocket",
+   "cats": [
+    "tareas"
+   ],
+   "purpose": "Despliegue, publicar",
+   "cls": "S",
+   "status": "vigente",
+   "version": "0.9.0",
+   "cambio": "sin cambios",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/rocket.svg",
+   "rev": "C",
+   "revlab": "Mantener: convención clara, sin ganancia de identidad",
+   "revwhy": "Uso marginal; no justifica un dibujo propio.",
+   "note": "Uso marginal; no justifica un dibujo propio.",
+   "ronda": 0,
+   "origin": "Set lineal V2 (0.9.0)",
+   "location": "recursos-graficos/icons/rocket.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "tasks",
+   "cats": [
+    "nav",
+    "tareas"
+   ],
+   "purpose": "Sección Tareas programadas",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "nuevo",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/tasks.svg",
+   "note": "Nuevo icono para Tareas programadas: reloj abierto con tilde, como la ilustración de R0. Separa la sección del estado «en espera».",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/tasks.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "plugins",
+   "cats": [
+    "nav",
+    "herr"
+   ],
+   "purpose": "Sección Plugins",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "nuevo",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/plugins.svg",
+   "note": "Pieza de rompecabezas redondeada para la sección Plugins, igual que la ilustración de R0. plug queda solo para Conectores MCP.",
+   "ronda": 1,
+   "origin": "Ronda 1 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/plugins.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "modeChat",
+   "cats": [
+    "modos"
+   ],
+   "purpose": "Modo Chat (selector de modo)",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "nuevo",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/modeChat.svg",
+   "note": "Modo Chat. Familia de modos: el mismo cuerpo redondeado (17 px de ancho, radio 4,5) con una marca interior distinta. Chat suma la cola y dos renglones.",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/modeChat.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "modeWork",
+   "cats": [
+    "modos"
+   ],
+   "purpose": "Modo Work (selector de modo)",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "nuevo",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/modeWork.svg",
+   "note": "Modo Work. Mismo cuerpo que Chat y Code. El asa conserva la lectura de maletín y la tilde dice «trabajo que se completa por vos».",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/modeWork.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "modeCode",
+   "cats": [
+    "modos"
+   ],
+   "purpose": "Modo Code (selector de modo)",
+   "cls": "P",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "nuevo",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/modeCode.svg",
+   "note": "Modo Code. Mismo cuerpo, con los chevrones enfrentados del logo adentro: el modo de código lleva la marca de la casa.",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/modeCode.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  },
+  {
+   "name": "ram",
+   "cats": [
+    "motores"
+   ],
+   "purpose": "Memoria RAM del equipo",
+   "cls": "A",
+   "status": "vigente",
+   "version": "1.0.0",
+   "cambio": "renombrado (antes memory)",
+   "adop": "no-portado",
+   "file": "recursos-graficos/icons/ram.svg",
+   "note": "Solo cambia el nombre: memory pasa a ram para no chocar con la sección Memoria (brain). memory queda como alias obsoleto.",
+   "ronda": 2,
+   "origin": "Ronda 2 (aprobada 10 dic 2026)",
+   "location": "recursos-graficos/icons/ram.svg",
+   "size": "13 · 15 · 16 · 18 · 20 · 24 · 32 px (mínimo 13)"
+  }
+ ],
+ "ilustraciones": [
+  {
+   "name": "projects",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "proy",
+    "vacios"
+   ],
+   "purpose": "Proyectos vacíos",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/projects.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/projects.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "artifacts",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "vacios",
+    "arch"
+   ],
+   "purpose": "Artefactos vacíos",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/artifacts.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/artifacts.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "agents",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "agentes",
+    "vacios"
+   ],
+   "purpose": "Agentes vacíos",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/agents.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/agents.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "tasks",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "tareas",
+    "vacios"
+   ],
+   "purpose": "Tareas programadas vacías",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/tasks.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/tasks.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "plugins",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "herr",
+    "vacios"
+   ],
+   "purpose": "Plugins vacíos",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/plugins.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/plugins.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "skills",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "vacios"
+   ],
+   "purpose": "Skills vacías",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/skills.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/skills.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "engines",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "motores",
+    "vacios"
+   ],
+   "purpose": "Motores vacíos",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/engines.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/engines.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "memory",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "mem",
+    "vacios"
+   ],
+   "purpose": "Memoria vacía",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "extremos redondeados",
+   "file": "recursos-graficos/illustrations/memory.svg",
+   "origin": "R0-UX (Illustrations.tsx) + extremos redondeados (1.0.0)",
+   "adop": "migrar-trazado",
+   "location": "recursos-graficos/illustrations/memory.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "security",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "perm",
+    "vacios"
+   ],
+   "purpose": "Sin solicitudes de autorización",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "redibujado (grilla 96)",
+   "file": "recursos-graficos/illustrations/security.svg",
+   "origin": "Ronda 1 (seguridad-propuesta), aprobada 10 dic 2026",
+   "adop": "no-portado",
+   "note": "Escudo de V2 llevado a la grilla 96 y a los trazos de R0 (2,4 / 2,2) con extremos redondeados.",
+   "location": "recursos-graficos/illustrations/security.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "search",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "vacios"
+   ],
+   "purpose": "Sin resultados",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "redibujado (grilla 96)",
+   "file": "recursos-graficos/illustrations/search.svg",
+   "origin": "Ronda 1 (busqueda-propuesta), aprobada 10 dic 2026",
+   "adop": "no-portado",
+   "note": "Lupa de V2 en la grilla 96, con el mango y el brillo de acento de R0.",
+   "location": "recursos-graficos/illustrations/search.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "conversations",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "conv",
+    "vacios"
+   ],
+   "purpose": "Sin conversaciones",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "nuevo",
+   "file": "recursos-graficos/illustrations/conversations.svg",
+   "origin": "Ronda 1 (conversaciones-propuesta), aprobada 10 dic 2026",
+   "adop": "no-portado",
+   "note": "Nueva: no hay ilustración para conversaciones vacías. Dos globos y un destello.",
+   "location": "recursos-graficos/illustrations/conversations.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  },
+  {
+   "name": "connectors",
+   "vb": 96,
+   "round": true,
+   "cats": [
+    "herr",
+    "vacios"
+   ],
+   "purpose": "Sin conectores MCP",
+   "status": "vigente",
+   "cls": "P",
+   "version": "1.0.0",
+   "cambio": "nuevo",
+   "file": "recursos-graficos/illustrations/connectors.svg",
+   "origin": "Ronda 1 (conectores-propuesta), aprobada 10 dic 2026",
+   "adop": "no-portado",
+   "note": "Nueva: hoy Conectores usa la ilustración de Plugins. Enchufe con cable, del dibujo V2, en la grilla 96.",
+   "location": "recursos-graficos/illustrations/connectors.svg",
+   "size": "96 px; 80 px en contenedor ≤ 480 px"
+  }
+ ],
+ "marca": [
+  {
+   "name": "logo",
+   "file": "recursos-graficos/branding/logo.svg",
+   "status": "vigente",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Logo principal (color del tema)",
+   "version": "0.9.0",
+   "adop": "al-dia",
+   "origin": "referencias/logo-chris-agent-studio.svg (trazos exactos)",
+   "location": "branding/logo.svg · R0: Logo.tsx",
+   "size": "Bienvenida 104/88/72 · Acerca de 56 · > 24 px; margen libre 25 %",
+   "vb": 120,
+   "rol": "logo"
+  },
+  {
+   "name": "logo-pequeno",
+   "file": "recursos-graficos/branding/logo-pequeno.svg",
+   "status": "vigente",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Logo para 16–24 px (trazos 10/8)",
+   "version": "1.0.0",
+   "adop": "no-portado",
+   "origin": "Ronda 1, aprobada",
+   "location": "branding/logo-pequeno.svg",
+   "size": "16–24 px",
+   "vb": 120,
+   "rol": "logo"
+  },
+  {
+   "name": "logo-tema-claro",
+   "file": "recursos-graficos/branding/logo-tema-claro.svg",
+   "status": "vigente",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Logo en tinta del tema claro (usos fuera de la app)",
+   "version": "0.9.0",
+   "adop": "no-portado",
+   "origin": "Derivado del logo",
+   "location": "branding/",
+   "size": "Igual que el logo",
+   "vb": 120,
+   "fixed": "#242522",
+   "rol": "logo"
+  },
+  {
+   "name": "logo-tema-oscuro",
+   "file": "recursos-graficos/branding/logo-tema-oscuro.svg",
+   "status": "vigente",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Logo en tinta del tema oscuro",
+   "version": "0.9.0",
+   "adop": "no-portado",
+   "origin": "Derivado del logo",
+   "location": "branding/",
+   "size": "Igual que el logo",
+   "vb": 120,
+   "fixed": "#EAE8E2",
+   "rol": "logo"
+  },
+  {
+   "name": "icono-app",
+   "file": "recursos-graficos/branding/app/icono-app.svg",
+   "status": "vigente",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Icono oficial de la aplicación para Windows (> 32 px)",
+   "version": "1.0.0",
+   "adop": "no-portado",
+   "origin": "Ronda 2, aprobada",
+   "location": "branding/app/icono-app.svg · derivados: branding/app/dist/ (PNG 16–512, icon.ico = icono-app.ico)",
+   "size": "48–512 px; ≤ 32 px usar icono-app-pequeno",
+   "vb": 256,
+   "rol": "icono oficial de Windows"
+  },
+  {
+   "name": "icono-app-pequeno",
+   "file": "recursos-graficos/branding/app/icono-app-pequeno.svg",
+   "status": "vigente",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Icono oficial de la aplicación para 16–32 px (trazos 13/11)",
+   "version": "1.0.0",
+   "adop": "no-portado",
+   "origin": "Ronda 2, aprobada",
+   "location": "branding/app/icono-app-pequeno.svg",
+   "size": "16–32 px",
+   "vb": 256,
+   "rol": "icono oficial de Windows (≤ 32 px)"
+  },
+  {
+   "name": "icono-app-claro",
+   "file": "recursos-graficos/branding/alternativas/icono-app-claro.svg",
+   "status": "alternativa",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Alternativa no oficial: baldosa clara. Se funde con barras de tareas claras (1,0:1).",
+   "version": "1.0.0",
+   "origin": "Ronda 1",
+   "location": "branding/alternativas/",
+   "size": "—",
+   "vb": 256,
+   "rol": "alternativa de marca (no oficial, no se distribuye)"
+  },
+  {
+   "name": "icono-app-oscuro",
+   "file": "recursos-graficos/branding/alternativas/icono-app-oscuro.svg",
+   "status": "alternativa",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Alternativa no oficial: baldosa oscura. Se funde con barras de tareas oscuras (1,0:1).",
+   "version": "1.0.0",
+   "origin": "Ronda 1",
+   "location": "branding/alternativas/",
+   "size": "—",
+   "vb": 256,
+   "rol": "alternativa de marca (no oficial, no se distribuye)"
+  },
+  {
+   "name": "icono-app-claro-pequeno",
+   "file": "recursos-graficos/branding/alternativas/icono-app-claro-pequeno.svg",
+   "status": "alternativa",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Alternativa no oficial: baldosa clara · variante ≤ 32 px (trazos 13/11).",
+   "version": "1.0.0",
+   "origin": "Ronda 1",
+   "location": "branding/alternativas/",
+   "size": "—",
+   "vb": 256,
+   "rol": "alternativa de marca (no oficial, no se distribuye)"
+  },
+  {
+   "name": "icono-app-oscuro-pequeno",
+   "file": "recursos-graficos/branding/alternativas/icono-app-oscuro-pequeno.svg",
+   "status": "alternativa",
+   "cls": "P",
+   "cats": [
+    "marca"
+   ],
+   "purpose": "Alternativa no oficial: baldosa oscura · variante ≤ 32 px (trazos 13/11).",
+   "version": "1.0.0",
+   "origin": "Ronda 1",
+   "location": "branding/alternativas/",
+   "size": "—",
+   "vb": 256,
+   "rol": "alternativa de marca (no oficial, no se distribuye)"
+  }
+ ],
+ "historico": {
+  "0.9.0": {
+   "iconos": [
+    "alert",
+    "artifacts",
+    "bell",
+    "bulb",
+    "chat",
+    "clock",
+    "compress",
+    "edit",
+    "filter",
+    "flag",
+    "history",
+    "info",
+    "memory",
+    "puzzle",
+    "refresh",
+    "search",
+    "trash",
+    "update",
+    "wand",
+    "work"
+   ],
+   "ilustraciones": [
+    "historico/0.9.0/illustrations/r0/projects.svg",
+    "historico/0.9.0/illustrations/r0/artifacts.svg",
+    "historico/0.9.0/illustrations/r0/agents.svg",
+    "historico/0.9.0/illustrations/r0/tasks.svg",
+    "historico/0.9.0/illustrations/r0/plugins.svg",
+    "historico/0.9.0/illustrations/r0/skills.svg",
+    "historico/0.9.0/illustrations/r0/engines.svg",
+    "historico/0.9.0/illustrations/r0/memory.svg",
+    "historico/0.9.0/illustrations/v23/seguridad.svg",
+    "historico/0.9.0/illustrations/v23/busqueda.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/reloj.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/carpeta.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/documento.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/enchufe.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/nodos.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/cerebro.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/chip.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/escudo.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/lupa.svg",
+    "historico/0.9.0/illustrations/v2-artesanales/destello.svg"
+   ]
+  },
+  "1.0.0-rc.1": "historico/1.0.0-rc.1/propuestas/ (archivos de propuesta tal como se revisaron)"
+ },
+ "exclusion_produccion": [
+  "historico/**",
+  "propuestas/**",
+  "branding/alternativas/**",
+  "catalogo.html",
+  "*.md",
+  "manifest.json (se usa en build y pruebas, no en runtime)"
+ ],
+ "prevalencia": "En recursos gráficos, el Icon System 1.0.0 prevalece sobre los prototipos V1, V2.2 y V2.3 (que se conservan intactos).",
+ "distribucion": {
+  "windows_ico": "branding/app/dist/icono-app.ico",
+  "png": "branding/app/dist/icono-app-{16,20,24,32,40,48,64,96,128,256}.png",
+  "regla": "≤ 32 px desde icono-app-pequeno.svg; ≥ 40 px desde icono-app.svg"
+ }
+}
