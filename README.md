@@ -51,6 +51,6 @@ Los archivos originales se conservan para recuperación y ya no reciben escritur
 
 ## Chat real
 
-Con un proveedor y un modelo habilitados, abrí un Chat nuevo, elegí el modelo y su esfuerzo y enviá un mensaje de texto. El botón **Detener** cancela la respuesta en curso. Los controles de adjuntos, voz y otras funciones pendientes permanecen en su lugar y no ejecutan acciones simuladas en Chat real.
+Con un proveedor y un modelo habilitados, abrí un Chat nuevo, elegí el modelo y su esfuerzo y enviá un mensaje de texto. El botón **Detener** cancela la respuesta en curso. El composer permite pegar, elegir y arrastrar archivos, ver miniaturas y quitar adjuntos. El envío de adjuntos al modelo mediante Pi sigue pendiente. Si hay adjuntos al enviar, CAS conserva el borrador y los archivos; quitá los adjuntos para enviar solo texto. Los controles de voz y otras funciones pendientes siguen visibles.
 
 Pi guarda el historial en `pi-cas-v1/chat/sessions` dentro del perfil de CAS. SQLite conserva la referencia y los metadatos de la conversación. Chat inicia sin herramientas privilegiadas, extensiones, MCP ni skills.

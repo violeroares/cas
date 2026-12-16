@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
@@ -207,6 +207,53 @@ async function main() {
       backgroundThrottling: false,
     } })
     await window.loadFile(path.resolve('dist/index.html'))
+    const png = await window.webContents.executeJavaScript(`(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 4
+      return canvas.toDataURL('image/png').split(',')[1]
+    })()`)
+    const selectedFile = path.join(profile, 'selector.png')
+    await writeFile(selectedFile, Buffer.from(png, 'base64'))
+    const debuggerApi = window.webContents.debugger
+    debuggerApi.attach('1.3')
+    await debuggerApi.sendCommand('Page.enable')
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: true })
+    const chooser = new Promise<number | undefined>(resolve => {
+      const timeout = setTimeout(() => resolve(undefined), 5000)
+      debuggerApi.on('message', function opened(_event, method, params) {
+        if (method !== 'Page.fileChooserOpened') return
+        clearTimeout(timeout)
+        debuggerApi.removeListener('message', opened)
+        resolve(params.backendNodeId)
+      })
+    })
+    const pickerResult = await debuggerApi.sendCommand('Runtime.evaluate', { userGesture: true, awaitPromise: true, returnByValue: true, expression: `(async () => {
+      const waitFor = async selector => {
+        for (let i=0;i<100;i++) {
+          const element = document.querySelector(selector)
+          if (element) return element
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+      }
+      const attach = await waitFor('.composer [data-tip=Adjuntar]')
+      if (!attach) return 'missing attachments button'
+      attach.click()
+      await waitFor('.menu button')
+      const actions = [...document.querySelectorAll('.menu button')]
+      if (actions.filter(button => !button.disabled).length !== 1) return 'wrong available actions'
+      const pick = actions.find(button => button.textContent.includes('Agregar archivos o fotos'))
+      if (!pick || pick.disabled) return 'missing actionable file picker'
+      pick.click()
+      return true
+    })()` })
+    assert(!pickerResult.exceptionDetails, JSON.stringify(pickerResult.exceptionDetails))
+    assert.equal(pickerResult.result.value, true)
+    const backendNodeId = await chooser
+    assert(backendNodeId, 'The native file chooser was not requested')
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', { backendNodeId, files: [selectedFile] })
+    await debuggerApi.sendCommand('Page.setInterceptFileChooserDialog', { enabled: false })
+    debuggerApi.detach()
+    const requestsBeforeUi = requests.length
     const rendered = await window.webContents.executeJavaScript(`(async () => {
       const until = async predicate => {
         for (let i = 0; i < 100; i++) {
@@ -219,13 +266,40 @@ async function main() {
       const controls = ['[data-tip=Adjuntar]', '[data-tip=Dictar]', '[aria-label="Opciones de dictado"]', '[data-tip="Modo de voz"]']
       const composerComplete = () => controls.every(selector => document.querySelector('.composer ' + selector)?.getBoundingClientRect().width)
       if (!composerComplete() || !document.querySelector('.selrow').innerText.includes('Proyecto o carpeta')) return 'missing home controls'
-      document.querySelector('.composer [data-tip=Adjuntar]').click()
-      if (!await until(() => document.querySelector('.menu button'))) return 'missing attachments menu'
-      if (![...document.querySelectorAll('.menu button')].every(button => button.disabled)) return 'attachment menu offers an unimplemented action'
-      document.querySelector('textarea').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      const thumbnail = name => document.querySelector('.atts img[alt="' + name + '"]')
+      const remove = name => document.querySelector('.atts button[aria-label="Quitar ' + name + '"]')
+      if (!await until(() => thumbnail('selector.png'))) return 'file picker image lacks a thumbnail'
+      remove('selector.png').click()
+      if (!await until(() => !thumbnail('selector.png'))) return 'selector image was not removed'
+
       const box = document.querySelector('textarea[aria-label=Mensaje]')
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'UI Chat fixture')
+      const text = new DataTransfer()
+      text.setData('text/plain', 'UI Chat fixture')
+      if (!box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: text, bubbles: true, cancelable: true }))) return 'normal text paste was blocked'
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text.getData('text/plain'))
       box.dispatchEvent(new Event('input', { bubbles: true }))
+
+      const transfer = new DataTransfer()
+      const pixels = Uint8Array.from(atob(${JSON.stringify(png)}), char => char.charCodeAt(0))
+      transfer.items.add(new File([pixels], 'portapapeles.png', { type: 'image/png' }))
+      const imagePaste = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
+      box.dispatchEvent(imagePaste)
+      if (!imagePaste.defaultPrevented || !await until(() => thumbnail('portapapeles.png'))) return 'image paste not attached'
+
+      const drop = new DataTransfer()
+      drop.items.add(new File([pixels], 'arrastrada.png', { type: 'image/png' }))
+      drop.items.add(new File(['archivo de prueba'], 'notas.txt', { type: 'text/plain' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }))
+      if (!await until(() => thumbnail('arrastrada.png') && remove('notas.txt'))) return 'file drop not attached'
+
+      document.querySelector('button[aria-label=Enviar]').click()
+      if (!await until(() => document.body.innerText.includes('El envío de adjuntos todavía no está disponible'))) return 'send did not explain attachment limitation'
+      if (box.value !== 'UI Chat fixture' || !thumbnail('portapapeles.png') || !thumbnail('arrastrada.png') || !remove('notas.txt')) return 'send silently discarded draft or files'
+      if (document.querySelector('.reply')) return 'an unsupported attachment was submitted'
+      remove('portapapeles.png').click()
+      remove('arrastrada.png').click()
+      remove('notas.txt').click()
+      if (!await until(() => !document.querySelector('.atts'))) return 'attachments were not removed'
       if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
       document.querySelector('button[aria-label=Enviar]').click()
       if (!await until(() => document.body.innerText.includes('Hola desde Pi'))) return document.body.innerText
@@ -240,12 +314,13 @@ async function main() {
       return typeof require === 'undefined'
     })()`)
     assert.equal(rendered, true)
+    assert.equal(requests.length - requestsBeforeUi, 2, 'Only text send and retry should reach Pi')
     const saved = repo.ui()
     assert(!JSON.stringify(saved).includes('UI Chat fixture'))
     const persisted = saved.convs as { runtime: string; msgs: unknown[] }[]
     assert.deepEqual(persisted.find(conv => conv.runtime === 'pi')?.msgs, [])
     assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fixtureKey)))
-    console.log('Chat con Pi: streaming, reintentos, persistencia de ramas, recuperación, errores, aislamiento e interfaz OK')
+    console.log('Chat con Pi: streaming, reintentos, persistencia de ramas, recuperación, errores, aislamiento, portapapeles y adjuntos OK')
     process.exitCode = 0
   } finally {
     await chat?.stop()
