@@ -1,0 +1,145 @@
+# Roadmap de Chris Agent Studio
+
+Base comprobada en `main` (`6ba01d9`). D1–D7 son decisiones funcionales aprobadas y se consolidan en la [especificación de Proyectos](docs/proyectos.md#6-decisiones-arquitectónicas-aprobadas). El orden E3–E17 está **aprobado**. Esas etapas y sus subetapas están **pendientes de implementación**. Cada implementación, cierre de etapa y cambio de alcance requiere autorización.
+
+## Etapas integradas y aprobadas
+
+Los hashes identifican el punto de integración comprobado en el historial local. Las etiquetas se conservan según lo acordado. El historial no se usa para inferir el cierre de etapas sin aprobación.
+
+| Identificador | Resultado incorporado | Evidencia en `main` |
+| --- | --- | --- |
+| E0 | Prototipo Electron, referencia de interfaz y navegación. | `5574828` |
+| E1 | Proveedores, catálogo, autenticación, capacidades, selección, esfuerzo y persistencia SQLite. | `4c8c13c` |
+| E2.1 | Chat con Pi, sesiones, streaming, cancelación, reintentos y alternativas. Incluye el renderizador Markdown integrado con el Chat real. | PR #1, `d3ba174` |
+| E2.3 | Estados reales, cronómetro y bloques nativos de razonamiento con Markdown progresivo. | PR #2, `7a9814b` |
+| E2.4 | Adjuntos reales, historial y reintentos, vistas previas y guardado de copias. | PR #3, `7eb57cb` |
+| PR #4 | Menú y selección de contexto inicial en el modal Nuevo proyecto. Mejora del prototipo; todavía registra referencias y metadatos. | PR #4, `6ba01d9` |
+
+## Orden aprobado de implementación
+
+Todas las etapas de esta sección están pendientes de implementación. Verificar PI FIRST, UI FIRST y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.
+
+### E3 — Infraestructura compartida
+
+Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos, carpetas, permisos y destinos antes de habilitar herramientas. Pi aporta catálogo, credenciales, sesiones y operaciones inyectables. CAS valida IPC, persiste la confianza y controla el alcance efectivo.
+
+| Subetapa | Entrega y verificación |
+| --- | --- |
+| E3.1 — Contratos compartidos de entornos y capacidades | Definir IDs, solicitudes IPC, capacidades y destinos de inferencia y ejecución separados. Probar validación, compatibilidad con Chat y capacidades desconocidas. |
+| E3.2 — Selección de carpetas y confianza persistente | Usar selectores nativos y una confirmación persistente por carpeta. Probar cancelación, persistencia y cambio de proveedor sin reiterar la confianza local. |
+| E3.3 — Servicio centralizado de permisos y revocación | Autorizar y revocar por alcance en Main, con política de destino separada. Probar denegación fuera de raíz, revocación activa y controles de IPC. |
+| E3.4 — Integración de operaciones restringidas con Pi | Reusar herramientas con operaciones acotadas. Probar lectura y operaciones permitidas frente a rutas, enlaces y junctions fuera del alcance. |
+| E3.5 — Investigación y validación del aislamiento de procesos en Windows | Verificar ejecución y procesos hijos, acceso a rutas, red y secretos. Mantener comandos con requisitos de aislamiento inhabilitados hasta demostrarlo. |
+| E3.6 — Integración visual y pruebas de regresión | Conectar los controles existentes y validar selección, revocación, teclado, temas y regresiones de Chat, Code, Duet y Proyectos. |
+
+### E4 — Code real, herramientas, terminal, Git local, ramas, worktrees y recuperación individual
+
+Sobre E3. Pi aporta sesiones, herramientas, eventos y cancelación. CAS aplica política al checkout y usa Git para estado, historial, diferencias, ramas y worktrees. La terminal depende del aislamiento comprobado.
+
+- **E4.1** — Sesión real y herramientas locales autorizadas. Verificar lectura, edición permitida, streaming, cancelación y carpetas sin Git.
+- **E4.2** — Terminal controlada. Verificar procesos hijos, permisos, cancelación y conservación de efectos confirmados.
+- **E4.3** — Git local, ramas y commits autorizados. Probar detección, estado, historial, diferencias, checkout con cambios previos y conflictos.
+- **E4.4** — Worktrees optativos y recuperación individual básica. Probar carpeta y rama actuales, rama nueva y worktree, con reinicio o interrupción, cambios preservados y sin repetición de efectos confirmados.
+
+### E5 — Experiencia de ejecución
+
+Sobre E4. Reutilizar eventos de Pi, `steer`, `followUp`, `abort` y compactación. CAS correlaciona tarea, sesión, turno y herramienta y conserva el streaming de Chat.
+
+- **E5.1** — Lista de tareas compacta y actividad agrupada y desplegable. Probar eventos reales, orden, errores, foco y movimiento reducido.
+- **E5.2** — Intervención del usuario y controles de ejecución. Probar enrutamiento al turno correcto, permisos, eventos tardíos y regresión visual de streaming, cancelación y alternativas.
+
+### E6 — MCP, skills y extensiones
+
+Sobre E3–E5 y **antes de E7**. Revisar los paquetes, cargadores y APIs de Pi. CAS autoriza recursos, herramientas, procesos y secretos por entorno.
+
+- **E6.1** — MCP y habilitación controlada de herramientas. Probar servidores ficticios, revocación y rechazo de recursos fuera de ámbito.
+- **E6.2** — Skills y extensiones con procedencia verificable y carga explícita. Probar recursos de repositorios sin confianza, errores de carga y regresión del conjunto de herramientas.
+
+### E7 — Subagentes multimodelo, delegación, agentes especializados, paralelismo y equipos
+
+Sobre E4–E6. Reutilizar sesiones independientes, eventos y abortos de Pi. Evaluar el ejemplo oficial de subagentes dentro del límite de permisos de CAS. CAS mantiene cola durable, responsables, ámbitos de escritura y resultados confirmados.
+
+- **E7.1** — Agentes especializados y selección independiente de proveedor, modelo y esfuerzo. Verificar aislamiento de contexto, destinos y conteos.
+- **E7.2** — Delegación autorizada y entrega de resultados. Probar idempotencia, intervención y reanudación individual.
+- **E7.3** — Paralelismo y equipos. Probar coordinación de escrituras, cancelación aislada, límites, pérdida de conexión y worktrees con cambios pendientes.
+
+### E8 — Duet real
+
+Sobre E3–E7. Pi aporta sesiones y herramientas; CAS adapta el flujo y permisos de carpeta de Duet, con Git opcional.
+
+- **E8.1** — Ejecución individual en entorno local. Probar lectura, tareas sin repositorio y regresión visual.
+- **E8.2** — Delegación, intervención y recuperación. Probar reinicio, escrituras concurrentes y cancelación independiente.
+
+### E9 — Proyectos reales, coordinador, hilos, contexto y memoria compartida
+
+Sobre E3–E8 y la [especificación aprobada](docs/proyectos.md). Pi conserva sesiones independientes, ramas, proyección, compactación y uso. CAS administra proyectos, contexto compartido autorizado, memoria, relaciones, no leídos y referencias.
+
+- **E9.1** — Creación, contexto inicial, importaciones, vínculos y persistencia. Probar reinicio, revocación y preservación de originales.
+- **E9.2** — Coordinador, hilos y delegación multimodelo. Probar recuperación por hilo, separación entre destinos y uso sin doble conteo.
+- **E9.3** — Instrucciones y memoria manual de proyecto y global opcional, luego automatización de memoria autorizada. Reusar historial y compactación para memoria de sesión. Probar aislamiento y cambios de proveedor.
+- **E9.4** — Avisos, no leídos y métricas reales de proyecto. Probar eventos confirmados, datos ausentes y reconciliación tras reinicio.
+
+### E10 — GitHub
+
+Sobre Git local de E4 y el control de permisos de E3. Reutilizar Git, GitHub CLI y Pi dentro del alcance autorizado. CAS gestiona conexión opcional e identidad de cuenta y repositorio.
+
+- **E10.1** — Autenticación, búsqueda, selección, clonación, fetch, pull y push. Probar repositorios públicos y privados, revocación y operaciones remotas autorizadas.
+- **E10.2** — Pull requests, issues, Actions y merges autorizados. Probar permisos por operación, errores remotos y que CAS siga funcionando sin GitHub.
+
+### E11 — Navegación web
+
+Sobre E3, E5 y E6. Evaluar herramientas e integraciones de Pi. CAS controla red, destinos, aislamiento y datos de navegación.
+
+- **E11.1** — Navegación autorizada y resultados consultables. Probar destinos permitidos, cancelación y denegación de accesos fuera del alcance.
+- **E11.2** — Integración con sesiones y contexto. Probar que contenido web no amplíe permisos ni exponga archivos o secretos.
+
+### E12 — Adjuntos y documentos avanzados
+
+Sobre E2.4 y las políticas de E3/E9. Verificar formatos aceptados por Pi y cada proveedor. CAS aporta solo el procesamiento, metadatos y visores faltantes, previa aprobación de nuevas dependencias.
+
+- **E12.1** — PDF y Office. Probar identificación, extracción o representación admitida, límites, rechazo seguro y procedencia. Contemplar documentos protegidos o dañados.
+- **E12.2** — Ampliación de vista previa, vista rápida y visor completo, con historial y copias. Probar fidelidad de la representación, accesibilidad, privacidad y regresiones de adjuntos existentes.
+
+### E13 — Artefactos y Biblioteca
+
+Sobre contexto e identidad de E9 y visores de E12. Pi aporta sesiones, referencias y eventos; CAS gestiona almacenamiento, versiones, procedencia y visores aislados.
+
+- **E13.1** — Artefactos compartidos y Biblioteca. Probar clasificación, búsqueda, fijados, copias, exportación, permisos y reutilización sin duplicados.
+- **E13.2** — Artefactos interactivos y vistas personalizadas. Verificar aislamiento de herramientas, archivos y secretos y preservación del panel de Proyectos.
+
+### E14 — Automatizaciones
+
+Sobre cola y recuperación de E7, permisos de E3 y contexto de E9. Pi ejecuta sesiones; CAS programa, persiste historial, zona horaria, permisos no interactivos, idempotencia y política de omisión.
+
+- **E14.1** — Creación mediante instrucciones naturales y programación con CAS abierto. Probar recurrencia, pausa, reintentos y vencimientos.
+- **E14.2** — Segundo plano o bandeja; luego servicio independiente con CAS cerrado. Validar cada modalidad ante suspensión, cambio de hora y reinicio.
+- **E14.3** — Ejecución remota autorizada, dependiente de E15. Probar pérdida de conexión, reconciliación y denegación de permisos revocados. La ejecución local requiere equipo encendido.
+
+### E15 — Entornos remotos, SSH, Docker y runners
+
+Sobre E3–E4 y contratos de recuperación de E7. Pi sigue ejecutando sesiones y herramientas. CAS controla transporte, identidad, capacidades efectivas y límites de cada entorno.
+
+- **E15.1** — SSH y Docker, validados por separado con modelos locales o cloud. Probar aislamiento efectivo, cancelación y credenciales acotadas.
+- **E15.2** — Runners remotos y entornos configurables. Probar conectividad, reconciliación, revocación y exponer solo capacidades disponibles. Habilita E14.3.
+
+### E16 — Integración y configuración final
+
+Sobre los flujos ya validados. Pi conserva el runtime y la persistencia de sesiones. CAS consolida configuración, ayuda, migraciones y experiencia global.
+
+- **E16.1** — Integración de configuración, notificaciones, métricas y migraciones. Probar perfiles limpios y existentes, costos desconocidos y ausencia de doble conteo.
+- **E16.2** — Validación integral de flujos y accesibilidad. Comprobar regresiones y diseño aprobado en todos los modos.
+
+### E17 — Empaquetado y distribución
+
+Sobre E16 aprobado. CAS integra el runtime y los datos de Pi en el empaquetado de Electron.
+
+- **E17.1** — Construcción reproducible e instalación, actualización y recuperación en Windows. Probar con perfiles limpios y existentes.
+- **E17.2** — Distribución autorizada. Validar el artefacto final, instrucciones y canal antes de publicar.
+
+### Dependencias transversales que se adelantan
+
+- E3–E5 fijan las identidades, correlación de eventos, bloqueo por sesión y política de destinos. E4 incorpora recuperación individual básica. E7 añade coordinación durable antes de equipos, Proyectos y automatizaciones.
+- E4 entrega Git local antes de GitHub y de la escritura concurrente sobre repositorios. Duet y Proyectos pueden funcionar sin Git.
+- E9 puede reutilizar los visores y el guardado de E2.4. La procedencia y las referencias se preparan desde E3 y E9. Los formatos avanzados, artefactos activos y vistas personalizadas llegan con E12 y E13.
+- Capturar eventos y uso desde la primera sesión ejecutable. Proyectar avisos, no leídos y costos conforme haya datos verificables. Preparar el contrato remoto antes de E15 para automatizaciones, con ejecución remota efectiva después de la validación del runner.
+- Verificar para cada subetapa las APIs de la versión instalada. Pi 1.10.0 aporta modelos, sesiones, herramientas configurables, eventos, cancelación, compactación y ejemplos de delegación. La [especificación técnica](docs/proyectos.md#3-responsabilidades-y-reutilización) distingue estas APIs de las garantías que CAS debe demostrar.

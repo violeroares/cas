@@ -10,6 +10,8 @@ Mantener el runtime, la red y el almacenamiento de credenciales en el proceso pr
 
 Verificar build, pruebas relevantes, arranque de Electron y regresiones visuales. Las pruebas automatizadas usan credenciales ficticias y no realizan inferencia. Mantener la arquitectura simple y npm como gestor de paquetes.
 
+Antes de diseñar, comprobar la versión instalada y distinguir lo que ofrecen sus APIs públicas, paquetes oficiales, herramientas, eventos y extensiones de ejemplo. Completar solo las capacidades que falten para CAS. Reutilizar servicios y componentes ya implementados y mantener una arquitectura común para Chat, Code, Duet y Proyectos. Cualquier dependencia nueva requiere justificación y aprobación expresa.
+
 ## UI FIRST
 
 El prototipo y la interfaz aprobada constituyen la referencia visual de CAS. No eliminar, ocultar, simplificar, sustituir, reubicar ni rediseñar componentes visuales sin autorización expresa del usuario.
@@ -20,7 +22,19 @@ Conservar dimensiones, espaciados, iconos, bordes, tipografías, menús, cabecer
 
 Antes de finalizar una implementación, comprobar que la interfaz coincide con la versión aprobada en los modos claro y oscuro y corregir las regresiones visuales.
 
-PI FIRST gobierna la implementación funcional. UI FIRST gobierna la preservación de la interfaz aprobada. Ambos principios son obligatorios.
+Documentar como candidatas a adaptación o eliminación las funciones redundantes o dependientes de infraestructura propietaria. Consultar antes de modificarlas. Usar Claude Desktop como referencia de experiencia de usuario y preservar las funcionalidades aprobadas y sus flujos.
+
+## REGRESSION FIRST
+
+Conservar toda funcionalidad existente y aprobada durante las implementaciones posteriores. Antes de modificar un componente o servicio, identificar sus responsabilidades, funcionalidades y consumidores.
+
+No eliminar, deshabilitar, reemplazar ni simplificar comportamientos funcionales existentes sin autorización expresa del usuario. Si una implementación requiere eliminar o modificar una funcionalidad aprobada, detener ese cambio y consultar al usuario.
+
+Preferir modificaciones incrementales y acotadas. Evitar reescrituras completas y refactorizaciones ajenas al objetivo de la etapa.
+
+Incorporar pruebas de regresión cuando se modifiquen funcionalidades compartidas. Antes de finalizar, revisar el diff para detectar eliminaciones o cambios funcionales involuntarios. Una implementación con regresiones sigue pendiente aunque la nueva funcionalidad opere correctamente.
+
+PI FIRST gobierna la implementación funcional, UI FIRST protege la interfaz aprobada y REGRESSION FIRST protege los comportamientos aprobados. Los tres principios son obligatorios y complementarios.
 
 ## Persistencia de CAS
 
@@ -29,3 +43,13 @@ El prototipo original de Claude Desktop es la referencia visual y de experiencia
 SQLite, mediante node:sqlite en Electron Main, es la fuente de verdad de los datos propios de CAS. Usar migraciones versionadas y transaccionales, claves foráneas y consultas preparadas. localStorage solo se lee durante la importación de perfiles heredados. Los ejemplos de demostración no se importan como datos reales.
 
 PI FIRST también se aplica a la persistencia. Usar la persistencia nativa de Pi para lo que Pi administra y evitar registros duplicados. Las operaciones privilegiadas se ejecutan en Electron Main y se exponen mediante IPC tipado y validado. Las credenciales quedan fuera de SQLite y se guardan exclusivamente en el CredentialStore cifrado existente.
+
+## Flujo de trabajo y control de cambios
+
+Trabajar exclusivamente dentro del alcance aprobado para la etapa. Preservar los cambios del usuario y las modificaciones ajenas a la tarea. Mantener fuera del repositorio los archivos de configuración privada, las credenciales y los secretos.
+
+Crear repositorios, ramas, worktrees o carpetas de trabajo adicionales solo con autorización. Los commits, push, pull requests, merges, publicaciones y despliegues requieren autorización expresa.
+
+Ejecutar las pruebas pertinentes al alcance modificado y las regresiones de las funcionalidades afectadas. Aprovechar los resultados de las suites completas ya aprobadas cuando el código validado siga intacto.
+
+Mantener actualizados el roadmap y la documentación técnica con las decisiones aprobadas. Comunicar de forma concisa los cambios, las validaciones, los resultados, los riesgos y las decisiones pendientes. El cierre de una etapa y el inicio de la siguiente requieren autorización del usuario.

@@ -1,6 +1,6 @@
 # Chris Agent Studio
 
-CAS usa Pi 1.10.0 para configurar proveedores, resolver autenticación y descubrir modelos. Chat usa sesiones y generación de Pi. Code, Duet y Proyectos conservan sus flujos simulados.
+CAS usa Pi 1.10.0 para configurar proveedores, resolver autenticación y descubrir modelos. Chat usa sesiones y generación reales de Pi, con razonamiento y adjuntos. Code y Duet conservan sus flujos simulados. Proyectos tiene gestión básica de prototipo y selección de contexto inicial; su coordinador y sus hilos todavía se simulan.
 
 En Windows con Node.js 22.19 o posterior:
 
@@ -47,7 +47,12 @@ Los archivos originales se conservan para recuperación y ya no reciben escritur
 | --- | --- | --- |
 | E0 | Cerrada | Prototipo Electron y reglas PI FIRST. |
 | E1 | Cerrada y aprobada | Proveedores, autenticación, descubrimiento de modelos, capacidades, esfuerzo, selección y persistencia SQLite. Validación manual completada. |
-| E2.1 | Pendiente de validación manual | Chat de texto mediante Pi, con la interfaz aprobada de E1. |
+| E2.1 | Cerrada y aprobada | Chat real mediante Pi, sesiones, streaming, cancelación, reintentos y alternativas. |
+| E2.3 | Aprobada e integrada | Estados de ejecución, cronómetro y bloques nativos de razonamiento en streaming. |
+| E2.4 | Aprobada e integrada | Adjuntos reales en Chat, vista previa, copias e historial de Pi. |
+| PR #4 | Mejora de prototipo integrada | Menú de contexto inicial del modal Nuevo proyecto. Selecciona referencias, sin importar contenido ni conceder permisos de ejecución. |
+
+El [roadmap general](ROADMAP.md#orden-aprobado-de-implementación) registra los commits de integración y el orden aprobado E3–E17. La [especificación de Proyectos](docs/proyectos.md) consolida las decisiones funcionales D1–D7 aprobadas y separa las comprobaciones técnicas pendientes. Las etapas futuras están pendientes de implementación y requieren autorización antes de comenzar.
 
 ## Chat real
 
