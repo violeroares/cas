@@ -1,0 +1,57 @@
+/* Modal Nuevo proyecto: contexto, selector de repositorios, confirmación de carpeta y artefactos (referencia: Claude Desktop). */
+.ctxbox{transition:border-color .12s,background .12s}
+.ctxbox.np-over{border-color:var(--blue);background:rgba(26,111,214,.05)}
+.ctxbox.np-over .e{border-color:var(--blue)}
+
+.np-items{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:184px;overflow:auto}
+.np-item{display:flex;align-items:center;gap:10px;min-height:38px;padding:4px 4px 4px 8px;border-radius:8px}
+.np-item:hover{background:var(--hover)}
+.np-item>svg{flex:none;color:var(--muted)}
+.np-tx{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.np-nm,.np-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-sub{color:var(--muted);font-size:12.5px}
+.np-item .ib{width:24px;height:24px;color:var(--muted)}
+
+/* Selector de repositorios */
+.np-rp{position:fixed;z-index:300;background:var(--menu);border-radius:12px;box-shadow:var(--shadow);padding:6px;animation:pop .1s;display:flex;flex-direction:column}
+.np-rps{display:flex;align-items:center;gap:6px;height:36px;padding:0 4px 0 10px;border:1px solid var(--blue);box-shadow:0 0 0 2px rgba(26,111,214,.18);border-radius:9px;background:var(--input);color:var(--muted)}
+.np-rps input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--fg);font:inherit}
+.np-rps .ib{width:24px;height:24px;color:var(--muted)}
+.np-rps .ib:disabled{color:var(--faint)}
+.np-rpl{max-height:248px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:1px}
+.np-rpo{display:block;width:100%;text-align:left;min-height:30px;padding:5px 10px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
+.np-rpo.on{background:var(--hover)}
+.np-rpo b{font-weight:600}
+.np-empty{padding:14px 10px;color:var(--muted);font-size:13px;line-height:1.45;text-align:center}
+
+/* Segundo nivel sobre el modal */
+.overlay.np-layer{z-index:110}
+.np-confirm{width:min(420px,100%);gap:10px}
+.np-confirm h2{font-size:16px;font-weight:600;line-height:1.35}
+.np-confirm p{color:var(--muted);line-height:1.55}
+.np-confirm .acts3{margin-top:10px}
+
+/* Agregar un artefacto */
+.np-art{width:min(484px,100%)}
+.np-as{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:10px;background:var(--input);border:1px solid transparent;color:var(--muted)}
+.np-as:focus-within{border-color:var(--blue);box-shadow:0 0 0 2px rgba(26,111,214,.18)}
+.np-as input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--fg);font:inherit}
+.np-al{border:1px solid var(--bd);border-radius:12px;padding:6px;height:252px;overflow:auto;display:flex;flex-direction:column;gap:1px}
+.np-ar{display:flex;align-items:center;gap:12px;min-height:34px;padding:4px 8px;border-radius:8px;cursor:pointer;position:relative}
+.np-ar:hover{background:var(--hover)}
+.np-ar>svg{flex:none}
+.np-ar .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-ar .w{color:var(--muted);font-size:13px;max-width:34%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-cb{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.np-cb:focus-visible+.cbx{outline:2px solid var(--blue);outline-offset:1px}
+.np-art .acts3 .btn.dark:disabled{background:var(--hover);color:var(--faint);opacity:.8}
+
+@media (prefers-reduced-motion: reduce){.np-rp,.np-layer,.np-layer .modal{animation:none}.ctxbox{transition:none}}
+
+/* Tema oscuro de los diálogos nuevos: mismos tonos que el modal de entornos (.envm). */
+.np-ar .cbx:not(.on){border-color:#cfcfcf}
+[data-theme=dark] .np-ar .cbx:not(.on){border-color:#5a5a5a}
+[data-theme=dark] .np-al{border-color:#444}
+[data-theme=dark] .np-as,[data-theme=dark] .np-rps{background:#3a3a3a}
+[data-theme=dark] .np-art .acts3 .btn:not(.dark),[data-theme=dark] .np-confirm .acts3 .btn:not(.dark){background:#3e3e3e}
+[data-theme=dark] .np-art .acts3 .btn.dark:disabled{background:#383838;color:#777;opacity:1}

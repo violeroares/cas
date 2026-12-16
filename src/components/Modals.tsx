@@ -1,9 +1,10 @@
 import { DefaultModelSetting, ProvidersSettings } from './CatalogSettings'
 import { EnvModal } from './EnvModal'
+import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { USER, PERMS } from '../data'
-import { closeModal, createConv, createProject, deleteConv, getState, go, openMenu, openModal, set, setPref, toast, updateConv, updateProject, useS } from '../store'
+import { closeModal, createConv, deleteConv, getState, go, openMenu, openModal, set, setPref, toast, updateConv, updateProject, useS } from '../store'
 import { Overlay, Toggle } from './ui'
 import { ProjectSettings } from '../views/Project'
 import type { Theme } from '../types'
@@ -108,7 +109,7 @@ export function ModalHost() {
   switch (m.k) {
     case 'settings': return <SettingsModal section={m.s} />
     case 'search': return <SearchModal tab={m.tab} />
-    case 'newProject': return <Overlay><NewProject /></Overlay>
+    case 'newProject': return <NewProject />
     case 'rename': return <Form title="Cambiar nombre" fields={[{ l: 'Título', ph: '', v: m.value }]} ok="Guardar" onOk={v => updateConv(m.id, { title: v[0] })} />
     case 'projectEdit': return <ProjectSettings id={m.id} section={m.s ?? 'General'} />
     case 'delete': return <Info title={m.what === 'conv' ? '¿Eliminar conversación?' : '¿Eliminar proyecto?'} ok="Eliminar" onOk={() => m.what === 'conv' ? deleteConv(m.id) : (set(x => ({ projects: x.projects.filter(p => p.id !== m.id) })), go({ n: 'projects' }))}><div style={{ color: 'var(--muted)' }}>Esta acción no se puede deshacer.</div></Info>
@@ -123,13 +124,4 @@ export function ModalHost() {
     case 'whatsnew': return <Info title="Novedades · 19.28495.1"><ul style={{ paddingLeft: 20, lineHeight: 1.8 }}><li>Fable 5.2 disponible en los planes Max y Ultra.</li><li>Nuevo panel lateral con Cambios, Navegador, Archivos y Terminal.</li><li>Claude Duet con créditos promocionales.</li></ul></Info>
   }
   return null
-}
-function NewProject() {
-  const [n, setN] = useState(''); const [d, setD] = useState(''); const [f, setF] = useState<string[]>([])
-  return <div className="modal mdl" style={{ width: 'min(484px,100%)' }} role="dialog" aria-label="Nuevo proyecto"><div className="hr"><h2>Nuevo proyecto</h2><button className="ib" onClick={closeModal} aria-label="Cerrar"><Icon n="x" s={16} /></button></div>
-    <label className="lab">Nombre<div style={{ position: 'relative' }}><span style={{ position: 'absolute', left: 8, top: 7, width: 24, height: 24, borderRadius: 6, background: 'var(--hover)', display: 'grid', placeItems: 'center' }}><Icon n="projects" s={14} /></span><input className="input" style={{ paddingLeft: 44, background: 'var(--main)', border: '1px solid var(--toggle)', height: 40 }} autoFocus placeholder="Rendimiento de la API" value={n} onChange={e => setN(e.target.value)} onKeyDown={e => e.key === 'Enter' && n.trim() && (createProject(n, d), closeModal())} /></div></label>
-    <label className="lab">¿En qué quieres trabajar?<small> (opcional)</small><textarea className="input" placeholder="Finalizar el plan de lanzamiento del Q3" value={d} onChange={e => setD(e.target.value)} /></label>
-    <div className="ctxbox"><div style={{ display: 'flex', alignItems: 'center' }}><span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>Contexto</b> <span style={{ color: 'var(--muted)' }}>(opcional)</span></span><button className="ib" aria-label="Agregar contexto" onClick={() => { setF([...f, 'notas.md']); toast('Archivo agregado') }}><Icon n="plus" s={16} /></button></div>
-      <div className="e">{f.length ? f.join(', ') : 'Arrastra archivos o carpetas, o agrégalos manualmente'}</div></div>
-    <div className="acts3"><button className="btn" onClick={closeModal}>Cancelar</button><button className="btn dark" disabled={!n.trim()} onClick={() => { createProject(n, d); closeModal() }}>Crear proyecto</button></div></div>
 }

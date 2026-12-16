@@ -3,7 +3,7 @@ import { modelEffort, selectableModels } from './catalog'
 import { looksLikeChatImage, type ChatAttachment, type ChatUpload } from './chat-contract'
 import type { PersistenceBridge, UiState } from './persistence-contract'
 import { useRef, useSyncExternalStore } from 'react'
-import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, Project, Theme, View } from './types'
+import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, PFile, Project, Theme, View } from './types'
 import { PLUGINS, mkProject } from './data'
 
 export interface ChatDraftFile { id: string; name: string; file: File; url?: string; text?: string }
@@ -147,7 +147,14 @@ export function deleteConv(id: string) {
     return { chatDraftFiles }
   })
   set(s => ({ convs: s.convs.filter(c => c.id !== id) })); const s = getState(); if (s.view.n === 'conv' && s.view.id === id) go({ n: 'home' }); toast('Eliminado') }
-export function createProject(name: string, desc: string) { const id = uid(); set(s => ({ projects: [mkProject({ id, name, desc, chat: [] }), ...s.projects] })); go({ n: 'project', id }); toast('Proyecto creado') }
+// Contexto elegido en el modal Nuevo proyecto: repositorios y carpetas vinculadas van al entorno; archivos, carpetas subidas y artefactos, a Contexto.
+export interface NewProjectContext { repos: string[]; folders: string[]; files: PFile[] }
+export function createProject(name: string, desc: string, ctx?: NewProjectContext) {
+  const id = uid(); const base = mkProject({ id, name, desc, chat: [] })
+  const project = ctx ? { ...base, files: [...ctx.files, ...base.files],
+    env: { ...base.env, repos: [...new Set([...base.env.repos, ...ctx.repos])], folders: ctx.folders.length ? [...new Set(ctx.folders)] : base.env.folders, defaultFolder: 0 } } : base
+  set(s => ({ projects: [project, ...s.projects] })); go({ n: 'project', id }); toast('Proyecto creado')
+}
 export function updateProject(id: string, p: Partial<Project>) { set(s => ({ projects: s.projects.map(x => x.id === id ? { ...x, ...p, updated: Date.now() } : x) })) }
 export const setPref = (k: string, v: any) => set(s => ({ prefs: { ...s.prefs, [k]: v } }))
 
