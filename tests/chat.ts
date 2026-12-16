@@ -8,7 +8,7 @@ import path from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { createCatalog } from '../electron/catalog'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
-import { beginRetry } from '../electron/chat-branches'
+import { beginRetry, chatBranches } from '../electron/chat-branches'
 import { chatService } from '../electron/chat'
 import { validChatRequest } from '../electron/chat-ipc'
 import { openDatabase } from '../electron/database'
@@ -29,6 +29,10 @@ async function main() {
   let hold = false
   let answerSuffix = 'desde Pi'
   let streamMarkdown = false
+  let startMarkdown: (() => void) | undefined
+  let continueReasoning: (() => void) | undefined
+  let continueMarkdown: (() => void) | undefined
+  let appendMarkdown: (() => void) | undefined
   let finishMarkdown: (() => void) | undefined
   let disconnected = false
   const privateServerError = 'provider-private-fixture'
@@ -48,15 +52,19 @@ async function main() {
         return
       }
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
-      const write = (text?: string, finish = false) => response.write('data: ' + JSON.stringify({
+      const write = (text?: string, finish = false, reasoning?: string) => response.write('data: ' + JSON.stringify({
         id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat',
-        choices: [{ index: 0, delta: text ? { content: text } : {}, finish_reason: finish ? 'stop' : null }],
+        choices: [{ index: 0, delta: reasoning ? { reasoning_content: reasoning } : text ? { content: text } : {}, finish_reason: finish ? 'stop' : null }],
       }) + '\n\n')
       if (streamMarkdown) {
         streamMarkdown = false
-        write('## Hola desde Pi\n\n**Texto\n\n```ts\nconst n = 1')
+        write(undefined, false, '### Razonamiento de prueba\n\n- Primer punto')
+        continueReasoning = () => { write(undefined, false, '\n- Segundo **fragmento**') }
+        startMarkdown = () => { write('## Hola desde Pi\n\n**Texto\n\n```ts\nconst n = 1') }
+        continueMarkdown = () => { write('\n```\n\n' + Array.from({ length: 75 }, (_, i) => '- Línea ' + (i + 1)).join('\n')) }
+        appendMarkdown = () => { write('\n- Última línea en streaming') }
         finishMarkdown = () => {
-          write('\n```\n\n| Campo | Valor |\n| --- | --- |\n| Total | 1 |\n| Texto | =1+1 |\n\n- [x] Listo\n\n$$x^2$$')
+          write('\n\n| Campo | Valor |\n| --- | --- |\n| Total | 1 |\n| Texto | =1+1 |\n\n- [x] Listo\n\n$$x^2$$')
           write(undefined, true)
           response.end('data: [DONE]\n\n')
         }
@@ -101,13 +109,34 @@ async function main() {
     const reply = await chat.request(value)
     assert.equal(reply.error, undefined)
     assert.deepEqual(reply.messages?.map(({ role, text }) => ({ role, text })), [{ role: 'user', text: value.text }, { role: 'assistant', text: 'Hola desde Pi' }])
-    assert.equal(chatDelta.map(delta => delta.text).join(''), 'Hola desde Pi')
+    assert.equal(chatDelta.map(delta => delta.kind === 'text' ? delta.text : '').join(''), 'Hola desde Pi')
+    assert.deepEqual(chatDelta.flatMap(delta => delta.kind === 'phase' ? [delta.phase] : []), ['connecting', 'waiting', 'responding'])
+    assert(!chatDelta.some(delta => delta.kind === 'reasoning'))
     assert.equal(requests[0].body.reasoning_effort, 'high')
     assert(!requests[0].body.tools)
     assert.equal(requests[0].authorization, undefined)
     assert.equal(requests[0].body.stream, true)
     const sessionFile = repo.chatFile(id)!
     assert((await readFile(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile), 'utf8')).includes(value.text))
+    const nativeSession = SessionManager.open(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile))
+    const assistant = nativeSession.getLeafEntry()
+    assert(assistant?.type === 'message' && assistant.message.role === 'assistant')
+    const ordered = SessionManager.inMemory(profile)
+    const orderedId = ordered.appendMessage({ ...assistant.message, content: [
+      { type: 'thinking', thinking: 'Primero' },
+      { type: 'text', text: 'Respuesta parcial' },
+      { type: 'toolCall', id: 'fixture-tool-call', name: 'fixture', arguments: {} },
+      { type: 'thinking', thinking: 'Segundo' },
+      { type: 'thinking', thinking: 'Bloque reservado', redacted: true },
+      { type: 'text', text: 'Respuesta final' },
+    ] })
+    const durations = new Map([[orderedId, new Map([[0, 1200], [3, 600]])]])
+    assert.deepEqual(chatBranches(ordered, durations).messages[0]?.blocks, [
+      { kind: 'reasoning', index: 0, text: 'Primero', durationMs: 1200 },
+      { kind: 'text', index: 1, text: 'Respuesta parcial' },
+      { kind: 'reasoning', index: 3, text: 'Segundo', durationMs: 600 },
+      { kind: 'text', index: 5, text: 'Respuesta final' },
+    ])
     assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(value.text)))
     assert.deepEqual((await chat.request({ action: 'read', id })).messages, reply.messages)
     assert.deepEqual((await chat.request({ action: 'read', id: randomUUID() })).messages, [])
@@ -156,8 +185,8 @@ async function main() {
     hold = true
     chatDelta.length = 0
     const pendingRetry = chat.request({ ...retry, response: alternate.id })
-    for (let i = 0; i < 100 && !chatDelta.length; i++) await new Promise(resolve => setTimeout(resolve, 20))
-    assert(chatDelta.some(delta => delta.id === id))
+    for (let i = 0; i < 100 && !chatDelta.some(delta => delta.kind === 'text'); i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert(chatDelta.some(delta => delta.kind === 'text' && delta.id === id))
     assert((await chat.request({ ...retry, response: alternate.id })).error)
     assert((await chat.request({ action: 'select', id, response: alternate.id, target: original })).error)
     await chat.request({ action: 'stop', id })
@@ -187,10 +216,10 @@ async function main() {
     hold = true
     const cancelling = randomUUID()
     const running = chat.request({ ...value, id: cancelling })
-    for (let i = 0; i < 100 && !chatDelta.some(delta => delta.id === cancelling); i++) {
+    for (let i = 0; i < 100 && !chatDelta.some(delta => delta.kind === 'text' && delta.id === cancelling); i++) {
       await new Promise(resolve => setTimeout(resolve, 20))
     }
-    assert(chatDelta.some(delta => delta.id === cancelling))
+    assert(chatDelta.some(delta => delta.kind === 'text' && delta.id === cancelling))
     assert((await chat.request({ ...value, id: randomUUID() })).error)
     await chat.request({ action: 'stop', id: cancelling })
     assert.equal((await running).cancelled, true)
@@ -315,19 +344,56 @@ async function main() {
       if (!await until(() => !document.querySelector('.atts'))) return 'attachments were not removed'
       if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
       document.querySelector('button[aria-label=Enviar]').click()
-      if (!await until(() => document.querySelector('.md .hljs-keyword')?.textContent === 'const')) return 'missing progressive code highlighting'
-      if (document.querySelector('[aria-label=Reintentar]')) return 'reply finalized before provider finished'
-      if (document.querySelector('.md h2')?.textContent !== 'Hola desde Pi') return 'missing streaming heading'
+      if (!await until(() => document.querySelector('.exec-bulb[data-receiving=true]'))) return 'missing live reasoning'
+      if (!document.querySelector('.exec-status[data-phase=reasoning]')) return 'missing independent status'
+      const toggle = document.querySelector('.exec-reasoning-toggle')
+      if (toggle.getAttribute('aria-expanded') !== 'false') return 'reasoning must start collapsed'
+      toggle.click()
+      if (!await until(() => document.querySelector('.exec-reasoning-text h3')?.textContent === 'Razonamiento de prueba' && !!document.querySelector('.exec-reasoning-text li'))) return 'missing reasoning text'
+      if (!await until(() => document.querySelector('.exec-status time')?.textContent !== '0:00')) return 'clock did not advance'
+      if (document.querySelector('.am > .md')) return 'reasoning mixed with the response'
       if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
       return true
     })()`)
     assert.equal(rendered, true)
+    const motionStatus = window.webContents.debugger
+    motionStatus.attach('1.3')
+    await motionStatus.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.deepEqual(await window.webContents.executeJavaScript(`['.exec-bulb', '.exec-mark'].map(selector =>
+      getComputedStyle(document.querySelector(selector)).animationName)`), ['none', 'none'])
+    motionStatus.detach()
+    assert(continueReasoning)
+    continueReasoning()
+    assert.equal(await window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100; i++) {
+        if (document.querySelector('.exec-reasoning-text li:last-child strong')?.textContent === 'fragmento') {
+          return !!document.querySelector('.exec-bulb[data-receiving=true]') && !document.querySelector('.am > .md')
+        }
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return false
+    })()`), true)
+    assert(startMarkdown)
+    startMarkdown()
+    const streaming = await window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100; i++) {
+        if (document.querySelector('.am > .md .hljs-keyword')?.textContent === 'const') {
+          return document.querySelector('.am > .md h2')?.textContent === 'Hola desde Pi' &&
+            !document.querySelector('.exec-bulb[data-receiving=true], [aria-label=Reintentar]') &&
+            !!document.querySelector('.exec-status[data-phase=responding]') &&
+            Number(document.querySelector('.exec-reasoning-duration')?.dateTime.slice(2, -1)) > 0
+        }
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return false
+    })()`)
+    assert.equal(streaming, true)
     const assertThemes = async (complete: boolean) => {
       const colors: string[] = []
       for (const theme of ['light', 'dark']) {
         colors.push(await window!.webContents.executeJavaScript(`(async () => {
           document.documentElement.dataset.theme = '${theme}'
-          const root = document.querySelector('.am .md')
+          const root = document.querySelector('.am > .md')
           const frame = root?.querySelector('.md-code')
           if (!frame || !root.querySelector('.hljs-keyword')) throw new Error('Code frame is missing')
           if (${complete} && !['table', '.md-check.on', '.katex'].every(selector => root.querySelector(selector))) {
@@ -340,6 +406,43 @@ async function main() {
       assert.notEqual(colors[0], colors[1], 'Code must use the active theme')
     }
     await assertThemes(false)
+    assert(continueMarkdown)
+    continueMarkdown()
+    const followed = await window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100; i++) {
+        const lastLine = document.querySelector('.am > .md ul li:last-child')
+        if (lastLine?.textContent === 'Línea 75') {
+          await new Promise(resolve => setTimeout(resolve, 300))
+          if (!document.querySelector('.exec-status[data-phase=responding]') || !document.querySelector('[aria-label=Detener]') ||
+              document.querySelector('.am > .md .md-table, [aria-label=Reintentar]')) return 'response finished before the last chunk'
+          const scroll = lastLine.closest('.scroll')
+          const visible = lastLine.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom
+          return visible || 'partial response rendered below the viewport'
+        }
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return 'second text delta never reached the DOM'
+    })()`)
+    assert.equal(followed, true)
+    await window.webContents.executeJavaScript(`(async () => {
+      const scroll = document.querySelector('.am > .md').closest('.scroll')
+      scroll.scrollTop = 0
+      scroll.dispatchEvent(new Event('scroll'))
+    })()`)
+    assert(appendMarkdown)
+    appendMarkdown()
+    assert.equal(await window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100; i++) {
+        const line = document.querySelector('.am > .md ul li:last-child')
+        if (line?.textContent === 'Última línea en streaming') {
+          const scrollTop = line.closest('.scroll').scrollTop
+          if (scrollTop !== 0) return 'manual scroll was overridden: ' + scrollTop
+          return !!document.querySelector('.exec-status[data-phase=responding]')
+        }
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return 'third text delta never reached the DOM'
+    })()`), true)
     assert(finishMarkdown)
     finishMarkdown()
     const finished = await window.webContents.executeJavaScript(`(async () => {
@@ -350,7 +453,13 @@ async function main() {
         }
         return false
       }
-      return await until(() => document.querySelector('[aria-label=Reintentar]') && document.querySelector('.am .md-table'))
+      if (!await until(() => document.querySelector('[aria-label=Reintentar]') && document.querySelector('.am > .md .md-table'))) return false
+      const timer = document.querySelector('.exec-status[data-phase=completed] time')
+      const duration = timer?.textContent
+      await new Promise(resolve => setTimeout(resolve, 1100))
+      const reasoningDuration = document.querySelector('.exec-reasoning-duration')?.dateTime
+      return !!duration && duration === timer.textContent && Number(reasoningDuration?.slice(2, -1)) > 0 &&
+        document.querySelector('.exec-reasoning-text li:last-child strong')?.textContent === 'fragmento'
     })()`)
     assert.equal(finished, true)
     await assertThemes(true)
@@ -389,19 +498,47 @@ async function main() {
       if (!retry) return 'missing retry button'
       retry.click()
       if (!await until(() => document.querySelector('[aria-label="Alternativa activa"]')?.textContent === '2/2')) return document.body.innerText
+      if (document.querySelector('.exec-reasoning')) return 'reasoning leaked into the alternative'
       document.querySelector('[aria-label="Respuesta anterior"]').click()
       if (!await until(() => document.querySelector('[aria-label="Alternativa activa"]')?.textContent === '1/2')) return 'selection did not change'
+      if (!document.querySelector('.exec-reasoning')) return 'native reasoning was lost switching alternatives'
       if ([...document.querySelectorAll('.um')].length !== 1) return 'duplicated user message'
       return typeof require === 'undefined'
     })()`)
     assert.equal(copiedAndRetried, true)
     assert.equal(requests.length - requestsBeforeUi, 2, 'Only text send and retry should reach Pi')
+    for (const outcome of ['error', 'cancelled']) {
+      fail = outcome === 'error' ? 429 : undefined
+      hold = outcome === 'cancelled'
+      const status = await window.webContents.executeJavaScript(`(async () => {
+        const until = async selector => {
+          for (let i = 0; i < 100; i++) {
+            const element = document.querySelector(selector)
+            if (element) return element
+            await new Promise(resolve => setTimeout(resolve, 30))
+          }
+          return null
+        }
+        document.querySelector('[aria-label=Reintentar]').click()
+        if ('${outcome}' === 'cancelled') {
+          if (!await until('.exec-status[data-phase=responding]')) return 'missing response before cancelling'
+          document.querySelector('[aria-label=Detener]').click()
+        }
+        if (!await until('.exec-status[data-phase=${outcome}]')) return 'missing terminal phase'
+        if (document.querySelector('.exec-mark')?.dataset.active !== 'false') return 'activity did not stop'
+        if (document.querySelector('[aria-label="Alternativa activa"]')?.textContent !== '1/2') return 'prior response was not restored'
+        if (!document.querySelector('.exec-reasoning')) return 'prior reasoning was not restored'
+        return true
+      })()`)
+      assert.equal(status, true)
+    }
+    hold = false
     const saved = repo.ui()
     assert(!JSON.stringify(saved).includes('UI Chat fixture'))
     const persisted = saved.convs as { runtime: string; msgs: unknown[] }[]
     assert.deepEqual(persisted.find(conv => conv.runtime === 'pi')?.msgs, [])
     assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fixtureKey)))
-    console.log('Chat con Pi: streaming, reintentos, persistencia de ramas, recuperación, errores, aislamiento, portapapeles y adjuntos OK')
+    console.log('Chat con Pi: estados, cronómetro, razonamiento, movimiento reducido, streaming, reintentos, cancelación, persistencia, aislamiento y Composer OK')
     process.exitCode = 0
   } finally {
     await chat?.stop()

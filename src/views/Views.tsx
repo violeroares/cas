@@ -2,12 +2,13 @@ import { retryChat, selectChatReply, useChat } from '../chat-state'
 import { modelEffort, selectableModels } from '../catalog'
 import { ModelSelector } from '../components/ModelSelector'
 import { ContextMeter } from '../components/Context'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
 import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
 import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
+import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
 import { createConv, getState, go, openMenu, openModal, send, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
 import { PIcon } from './Project'
@@ -60,12 +61,31 @@ export function ConvView({ id }: { id: string }) {
   const chat = useChat(live ? id : undefined)
   const busy = live ? !!chat.busy : busyPrototype
   const messages = live ? chat.messages.map((message, i) => ({
-    id: message.id ?? 'pi-' + i, role: message.role, blocks: [{ t: 'text' as const, text: message.text }], images: undefined,
-  })).concat(busy && chat.messages.at(-1)?.role !== 'assistant' ? [{ id: 'pi-stream', role: 'assistant', blocks: [], images: undefined }] : [])
+    id: id + '-pi-' + i, role: message.role, blocks: message.text ? [{ t: 'text' as const, text: message.text }] : [], images: undefined,
+  })).concat(busy && chat.messages.at(-1)?.role !== 'assistant' ? [{ id: id + '-pi-' + chat.messages.length, role: 'assistant', blocks: [], images: undefined }] : [])
     : c?.msgs ?? []
   const sc = useRef<HTMLDivElement>(null); const nmsgs = messages.length
-  useEffect(() => { if (sc.current && scrollSend) sc.current.scrollTop = sc.current.scrollHeight }, [nmsgs, id, busy])
-  useEffect(() => { const t = setInterval(() => { if (busy && sc.current) { const e = sc.current; if (e.scrollHeight - e.scrollTop - e.clientHeight < 140) e.scrollTop = e.scrollHeight } }, 200); return () => clearInterval(t) }, [busy])
+  const followStream = useRef(false)
+  const previousStream = useRef<{ id: string; busy: boolean }>()
+  useLayoutEffect(() => {
+    const viewport = sc.current
+    if (!live || !viewport) return
+    const previous = previousStream.current
+    if (previous?.id !== id) followStream.current = scrollSend
+    if (busy && !previous?.busy && scrollSend) followStream.current = true
+    // Follow the reader's last position, before new reasoning or text increased the height.
+    if (followStream.current) viewport.scrollTop = viewport.scrollHeight
+    previousStream.current = { id, busy }
+  }, [live, id, busy, scrollSend, chat.messages, chat.execution?.phase])
+  useEffect(() => { if (!live && sc.current && scrollSend) sc.current.scrollTop = sc.current.scrollHeight }, [live, nmsgs, id, busy, scrollSend])
+  useEffect(() => {
+    if (live || !busy) return
+    const timer = setInterval(() => {
+      const viewport = sc.current
+      if (viewport && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 140) viewport.scrollTop = viewport.scrollHeight
+    }, 200)
+    return () => clearInterval(timer)
+  }, [live, busy])
   if (!c) return <div className="empty">Conversación no encontrada</div>
   const model = c.model ?? ''
   const locked = busy || !!chat.navigating
@@ -75,17 +95,28 @@ export function ConvView({ id }: { id: string }) {
     retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]))
   }
   return <>
-    <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc}><div className="convo">
+    <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc} onScroll={live ? event => {
+      const viewport = event.currentTarget
+      followStream.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 48
+    } : undefined}><div className="convo">
       {messages.length === 0 && <div className="empty">Sesión vacía. Describe una tarea para empezar.</div>}
       {messages.map((m, mi) => {
         const response = live ? chat.messages[mi] : undefined
         const responseId = response?.id
         const alternatives = response?.alternatives ?? []
         const selected = responseId ? alternatives.indexOf(responseId) : -1
+        const streaming = live && busy && !responseId && mi === messages.length - 1
+        const assistantBlocks = response?.blocks?.filter(block => block.text) ?? []
+        if (live && m.role === 'assistant' && !assistantBlocks.length) return null
         return m.role === 'user' ? <div key={m.id} className="um">{m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}{(m.blocks[0] as any).text}</div> :
-        <div key={m.id} className="am">{m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={live && busy && !responseId && mi === messages.length - 1} idx={i} />)}
-          {m.blocks.length === 0 && <span className="spinner" />}
-          {!(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || undefined : undefined} onClick={piChat
+        <div key={m.id} className="am">
+          {live ? assistantBlocks.map(block => block.kind === 'reasoning'
+            ? <ReasoningBlock key={block.index} text={block.text} durationMs={block.durationMs}
+                receiving={streaming && !!block.receiving && chat.execution?.phase === 'reasoning'} />
+            : <Markdown key={block.index} text={block.text} streaming={streaming} />)
+            : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
+          {!live && m.blocks.length === 0 && <span className="spinner" />}
+          {(!live || m.blocks.length > 0) && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || undefined : undefined} onClick={piChat
             ? live && responseId && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
             {responseId && selected >= 0 && alternatives.length > 1 && <>
               <button className="ib" data-tip="Respuesta anterior" aria-label="Respuesta anterior" disabled={locked || selected === 0}
@@ -97,7 +128,7 @@ export function ConvView({ id }: { id: string }) {
           </div>}
         </div>})}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
-      {live && chat.cancelled && <div className="empty" role="status">Respuesta detenida.</div>}
+      {live && chat.execution && <ExecutionStatus {...chat.execution} />}
     </div></div>
     <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)} />
       <div className="foot">{c.kind === 'code' ? <span className="fl"><span>Simulado</span><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>{live ? 'Respuestas de Pi' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>

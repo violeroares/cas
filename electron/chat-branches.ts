@@ -1,5 +1,5 @@
 import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-agent'
-import type { ChatMessage } from '../src/chat-contract'
+import type { AssistantBlock, ChatMessage } from '../src/chat-contract'
 
 const attempt = 'cas.chat.retry'
 const outcome = 'cas.chat.retry.result'
@@ -31,7 +31,7 @@ export function finishRetry(manager: SessionManager, leaf: string, committedAtte
 type EntryMessage = Extract<SessionEntry, { type: 'message' }>
 const isUser = (entry?: SessionEntry): entry is EntryMessage => entry?.type === 'message' && entry.message.role === 'user'
 
-export function chatBranches(manager: SessionManager) {
+export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<string, ReadonlyMap<number, number>>) {
   const entries = manager.getEntries()
   const committed = new Set(entries.flatMap(entry => entry.type === 'custom' && entry.customType === outcome && typeof entry.data === 'string' ? [entry.data] : []))
   // Index the first answer after each user entry, skipping native metadata
@@ -62,10 +62,18 @@ export function chatBranches(manager: SessionManager) {
     messages: active.flatMap((entry): ChatMessage[] => {
       if (entry.type !== 'message' || (entry.message.role !== 'user' && entry.message.role !== 'assistant')) return []
       const text = messageText(entry.message.content)
-      if (!text) return []
+      const blocks = entry.message.role === 'assistant'
+        ? entry.message.content.flatMap((block, index): AssistantBlock[] => {
+          if (block.type === 'text' && block.text) return [{ kind: 'text', index, text: block.text }]
+          if (block.type === 'thinking' && !block.redacted && block.thinking) {
+            return [{ kind: 'reasoning', index, text: block.thinking, durationMs: durations?.get(entry.id)?.get(index) }]
+          }
+          return []
+        }) : undefined
+      if (!text && !blocks?.length) return []
       const user = answers.get(entry.id)
       const alternatives = user && choices.get(user)
-      return [{ id: entry.id, role: entry.message.role, text, ...(alternatives ? { alternatives } : {}) }]
+      return [{ id: entry.id, role: entry.message.role, text, ...(blocks ? { blocks } : {}), ...(alternatives ? { alternatives } : {}) }]
     }),
     userFor,
     select(response: string, target: string) {

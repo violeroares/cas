@@ -1,0 +1,41 @@
+.exec-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.exec-status time { font-variant-numeric: tabular-nums; }
+.exec-mark { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.exec-mark[data-active=true], .exec-bulb[data-receiving=true] { animation: exec-pulse 1.4s ease-in-out infinite; }
+.exec-status[data-phase=completed] .exec-mark { color: var(--green); }
+.exec-status[data-phase=error] .exec-mark { color: var(--red); }
+.exec-reasoning-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.exec-reasoning-toggle:hover { background: var(--hover); color: var(--fg); }
+.exec-reasoning-text {
+  margin: 5px 0 0 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--bd);
+  color: var(--fg2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.exec-reasoning-duration { font-variant-numeric: tabular-nums; }
+.exec-reasoning-text .md { color: var(--fg2); font-size: 13px; line-height: 1.55; }
+.exec-reasoning-text .md :is(h1,h2,h3,h4,h5,h6) { color: inherit; font-size: 1.05em; margin-block: .85em .35em; }
+.exec-reasoning-text .md > :first-child { margin-top: 0; }
+.exec-reasoning-text .md p { margin-bottom: .65em; }
+.exec-reasoning-text .md > :last-child { margin-bottom: 0; }
+@keyframes exec-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .exec-mark[data-active=true], .exec-bulb[data-receiving=true] { animation: none; }
+}

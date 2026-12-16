@@ -1,8 +1,13 @@
+export type AssistantBlock =
+  | { index: number; kind: 'text'; text: string }
+  | { index: number; kind: 'reasoning'; text: string; receiving?: boolean; durationMs?: number }
+
 export interface ChatMessage {
   id?: string
   alternatives?: string[]
   role: 'user' | 'assistant'
   text: string
+  blocks?: AssistantBlock[]
 }
 
 export type ChatRequest =
@@ -17,5 +22,13 @@ export interface ChatReply {
   error?: string
   cancelled?: boolean
 }
-export interface ChatDelta { id: string; text: string }
+export type ActiveExecutionPhase = 'initializing' | 'connecting' | 'waiting' | 'reasoning' | 'responding' | 'tools'
+export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'
+export type ChatDelta = { id: string } & (
+  | { kind: 'phase'; phase: ActiveExecutionPhase }
+  | { kind: 'assistant' }
+  | { kind: 'text' | 'reasoning'; index: number; text: string }
+  | { kind: 'reasoning-paused'; index: number; durationMs: number }
+  | { kind: 'block-end'; block: AssistantBlock }
+)
 export type ChatBridge = (request: ChatRequest) => Promise<ChatReply>
