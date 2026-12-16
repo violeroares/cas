@@ -7,12 +7,15 @@ import { importBrowser, importFiles } from './legacy-import'
 import { persistenceRequest } from './persistence-ipc'
 import { pathToFileURL } from 'node:url'
 import { cancelCatalogLogin, createCatalog } from './catalog'
+import { chatService } from './chat'
+import { validChatRequest } from './chat-ipc'
 import { validCatalogRequest } from './catalog-ipc'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
 const trustedUrl = new URL(devPage ?? pathToFileURL(appPage).href).href
 let catalog: ReturnType<typeof createCatalog> | undefined
+let chat: ReturnType<typeof chatService> | undefined
 
 // Mínimo medido en la referencia: cliente 598x393 lógicos.
 const MIN_W = 598, MIN_H = 393
@@ -58,6 +61,10 @@ function create() {
     return { action: 'deny' }
   })
   win.on('closed', cancelCatalogLogin)
+  win.webContents.on('render-process-gone', () => void chat?.stop())
+  win.webContents.on('did-start-navigation', event => {
+    if (event.isMainFrame && !event.isSameDocument) void chat?.stop()
+  })
   if (devPage) void win.loadURL(devPage)
   else void win.loadFile(appPage)
 }
@@ -89,18 +96,29 @@ ipcMain.handle('persistence:request', (event, input: unknown) => {
   if (!trusted(event) || !repo) return { error: 'Solicitud de persistencia inválida.' }
   return persistenceRequest(repo, input)
 })
+function getCatalog(repositories: NonNullable<typeof repo>) {
+  catalog ??= createCatalog(reply => {
+    if (win && !win.isDestroyed()) win.webContents.send('catalog:update', reply)
+  }, repositories).catch(error => { catalog = undefined; throw error })
+  return catalog
+}
 ipcMain.handle('catalog:request', async (event, value: unknown) => {
-  if (!trusted(event) || !repo || !validCatalogRequest(value)) {
-    return { error: 'Solicitud de catálogo inválida.' }
-  }
+  if (!trusted(event) || !repo || !validCatalogRequest(value)) return { error: 'Solicitud de catálogo inválida.' }
   try {
-    catalog ??= createCatalog(reply => {
-      if (win && !win.isDestroyed()) win.webContents.send('catalog:update', reply)
-    }, repo).catch(error => { catalog = undefined; throw error })
-    return await (await catalog).request(value)
+    return await (await getCatalog(repo)).request(value)
   } catch {
     return { error: 'No se pudo completar la operación de Pi. Revisá la configuración y volvé a intentar.' }
   }
+})
+ipcMain.handle('chat:request', async (event, value: unknown) => {
+  if (closing || !trusted(event) || !repo || !validChatRequest(value)) return { error: 'Solicitud de Chat inválida.' }
+  const repositories = repo
+  chat ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
+    (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
+      if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
+    })
+  try { return await chat.request(value) }
+  catch { return { error: 'No se pudo completar la operación de Chat.' } }
 })
 let closed = false
 app.setPath('userData', path.join(app.getPath('appData'), 'Chris Agent Studio CAS'))
@@ -144,6 +162,7 @@ app.on('before-quit', event => {
   if (closing) return
   closing = true
   void drainRenderer().then(async () => {
+    await chat?.stop()
     const service = await catalog?.catch(() => undefined)
     await service?.close().catch(() => {})
     closed = true

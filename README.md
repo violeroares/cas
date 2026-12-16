@@ -1,6 +1,6 @@
 # Chris Agent Studio
 
-CAS usa Pi 1.10.0 para configurar proveedores, resolver autenticación y descubrir modelos. Las conversaciones y la ejecución en Chat, Code, Duet y Proyectos siguen siendo simuladas.
+CAS usa Pi 1.10.0 para configurar proveedores, resolver autenticación y descubrir modelos. Chat usa sesiones y generación de Pi. Code, Duet y Proyectos conservan sus flujos simulados.
 
 En Windows con Node.js 22.19 o posterior:
 
@@ -47,4 +47,10 @@ Los archivos originales se conservan para recuperación y ya no reciben escritur
 | --- | --- | --- |
 | E0 | Cerrada | Prototipo Electron y reglas PI FIRST. |
 | E1 | Cerrada y aprobada | Proveedores, autenticación, descubrimiento de modelos, capacidades, esfuerzo, selección y persistencia SQLite. Validación manual completada. |
-| E2 | Sin iniciar | Chat y ejecución reales quedan fuera de E1. |
+| E2.1 | Pendiente de validación manual | Chat de texto mediante Pi, con la interfaz aprobada de E1. |
+
+## Chat real
+
+Con un proveedor y un modelo habilitados, abrí un Chat nuevo, elegí el modelo y su esfuerzo y enviá un mensaje de texto. El botón **Detener** cancela la respuesta en curso. Los controles de adjuntos, voz y otras funciones pendientes permanecen en su lugar y no ejecutan acciones simuladas en Chat real.
+
+Pi guarda el historial en `pi-cas-v1/chat/sessions` dentro del perfil de CAS. SQLite conserva la referencia y los metadatos de la conversación. Chat inicia sin herramientas privilegiadas, extensiones, MCP ni skills.

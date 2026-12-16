@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { ChatBridge, ChatDelta } from '../src/chat-contract'
 import type { PersistenceBridge } from '../src/persistence-contract'
 import type { CatalogBridge, CatalogReply } from '../src/catalog-contract'
 
@@ -11,6 +12,12 @@ contextBridge.exposeInMainWorld('desktop', {
   setZoom: (f: number) => ipcRenderer.invoke('win:zoom', f),
   catalog,
   persist,
+  chat: ((request) => ipcRenderer.invoke('chat:request', request)) satisfies ChatBridge,
+  onChatDelta: (listener: (delta: ChatDelta) => void) => {
+    const receive = (_event: unknown, delta: ChatDelta) => listener(delta)
+    ipcRenderer.on('chat:delta', receive)
+    return () => ipcRenderer.removeListener('chat:delta', receive)
+  },
   onPersistenceFlush: (flush: () => Promise<void>) => {
     ipcRenderer.on('persistence:flush', (_event, token: number) => {
       void flush().then(

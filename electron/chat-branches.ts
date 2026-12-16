@@ -1,0 +1,90 @@
+import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-agent'
+import type { ChatMessage } from '../src/chat-contract'
+
+const attempt = 'cas.chat.retry'
+const outcome = 'cas.chat.retry.result'
+const selection = 'cas.chat.branch'
+
+export const messageText = (content: string | { type: string; text?: string }[]) =>
+  typeof content === 'string' ? content : content.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n')
+
+/** An unfinished retry has no committed branch. Restore the previous Pi leaf on reopen. */
+export function recoverRetry(manager: SessionManager, persist = true) {
+  const entries = manager.getEntries()
+  const marker = [...entries].reverse().find(entry => entry.type === 'custom' && (entry.customType === attempt || entry.customType === outcome))
+  if (marker?.type === 'custom' && marker.customType === attempt && typeof marker.data === 'string' && manager.getEntry(marker.data)) {
+    if (persist) finishRetry(manager, marker.data)
+    else manager.branch(marker.data)
+  }
+}
+
+export function beginRetry(manager: SessionManager, user: string, previous: string) {
+  manager.branch(user)
+  return manager.appendCustomEntry(attempt, previous)
+}
+
+export function finishRetry(manager: SessionManager, leaf: string, committedAttempt?: string) {
+  manager.branch(leaf)
+  manager.appendCustomEntry(outcome, committedAttempt)
+}
+
+type EntryMessage = Extract<SessionEntry, { type: 'message' }>
+const isUser = (entry?: SessionEntry): entry is EntryMessage => entry?.type === 'message' && entry.message.role === 'user'
+
+export function chatBranches(manager: SessionManager) {
+  const entries = manager.getEntries()
+  const committed = new Set(entries.flatMap(entry => entry.type === 'custom' && entry.customType === outcome && typeof entry.data === 'string' ? [entry.data] : []))
+  // Index the first answer after each user entry, skipping native metadata
+  // nodes. The Pi tree remains the only source for ordering and ancestry.
+  const ancestry = new Map<string, { user?: string; retry?: string; answered?: boolean }>()
+  const answers = new Map<string, string>()
+  const choices = new Map<string, string[]>()
+  for (const entry of entries) {
+    const parent = entry.parentId ? ancestry.get(entry.parentId) : undefined
+    let branch = parent ?? {}
+    if (isUser(entry)) branch = { user: entry.id }
+    if (entry.type === 'custom' && entry.customType === attempt) branch = { ...branch, retry: entry.id }
+    if (entry.type === 'message' && entry.message.role === 'assistant' && branch.user && !branch.answered && messageText(entry.message.content)) {
+      if (!branch.retry || committed.has(branch.retry)) {
+        answers.set(entry.id, branch.user)
+        const alternatives = choices.get(branch.user) ?? []
+        alternatives.push(entry.id)
+        choices.set(branch.user, alternatives)
+      }
+      branch = { ...branch, answered: true }
+    }
+    ancestry.set(entry.id, branch)
+  }
+
+  const active = manager.getBranch()
+  const userFor = (response: string) => active.some(entry => entry.id === response) ? answers.get(response) : undefined
+  return {
+    messages: active.flatMap((entry): ChatMessage[] => {
+      if (entry.type !== 'message' || (entry.message.role !== 'user' && entry.message.role !== 'assistant')) return []
+      const text = messageText(entry.message.content)
+      if (!text) return []
+      const user = answers.get(entry.id)
+      const alternatives = user && choices.get(user)
+      return [{ id: entry.id, role: entry.message.role, text, ...(alternatives ? { alternatives } : {}) }]
+    }),
+    userFor,
+    select(response: string, target: string) {
+      const user = userFor(response)
+      if (!user || answers.get(target) !== user) return false
+      // Resume the most recent path attached to the selected answer. Ignore
+      // aborted candidate branches, whose attempt marker was never committed.
+      const descendants = new Set([target])
+      let leaf = target
+      for (const { id, parentId } of entries) {
+        if (!parentId || !descendants.has(parentId)) continue
+        const retry = ancestry.get(id)?.retry
+        if (retry && !committed.has(retry)) continue
+        descendants.add(id)
+        leaf = id
+      }
+      manager.branch(leaf)
+      manager.appendCustomEntry(selection)
+      return true
+    },
+  }
+}

@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { once } from 'node:events'
+import os from 'node:os'
+import path from 'node:path'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { createCatalog } from '../electron/catalog'
+import { SessionManager } from '@earendil-works/pi-coding-agent'
+import { beginRetry } from '../electron/chat-branches'
+import { chatService } from '../electron/chat'
+import { validChatRequest } from '../electron/chat-ipc'
+import { openDatabase } from '../electron/database'
+import { repositories } from '../electron/repositories'
+import { persistenceRequest } from '../electron/persistence-ipc'
+import type { ChatDelta } from '../src/chat-contract'
+
+async function main() {
+  const temp = path.resolve(os.tmpdir())
+  const profile = await mkdtemp(path.join(temp, 'cas-chat-test-'))
+  app.setPath('userData', profile)
+  app.disableHardwareAcceleration()
+  app.on('window-all-closed', () => {})
+  await app.whenReady()
+  const requests: { authorization?: string; body: Record<string, unknown> }[] = []
+  const chatDelta: ChatDelta[] = []
+  let fail: number | undefined
+  let hold = false
+  let answerSuffix = 'desde Pi'
+  let disconnected = false
+  const privateServerError = 'provider-private-fixture'
+  const server = createServer(async (request, response) => {
+    if (request.url === '/v1/models') {
+      response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }] }))
+    } else if (request.url === '/api/show') {
+      response.end(JSON.stringify({ capabilities: ['completion', 'thinking'], thinking: { values: ['low', 'medium', 'high'] } }))
+    } else if (request.url === '/api/ps') {
+      response.end(JSON.stringify({ models: [] }))
+    } else if (request.url === '/v1/chat/completions') {
+      let input = ''
+      for await (const chunk of request) input += chunk
+      requests.push({ authorization: request.headers.authorization, body: JSON.parse(input) })
+      if (fail) {
+        response.writeHead(fail, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: privateServerError } }))
+        return
+      }
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const write = (text?: string, finish = false) => response.write('data: ' + JSON.stringify({
+        id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat',
+        choices: [{ index: 0, delta: text ? { content: text } : {}, finish_reason: finish ? 'stop' : null }],
+      }) + '\n\n')
+      write('Hola ')
+      if (hold) {
+        response.on('close', () => { disconnected = true })
+      } else {
+        write(answerSuffix)
+        write(undefined, true)
+        response.end('data: [DONE]\n\n')
+      }
+    } else response.writeHead(404).end()
+  })
+  const db = openDatabase(profile)
+  const repo = repositories(db)
+  let catalog: Awaited<ReturnType<typeof createCatalog>> | undefined
+  let chat: ReturnType<typeof chatService> | undefined
+  let window: BrowserWindow | undefined
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    assert(address && typeof address !== 'string')
+    catalog = await createCatalog(() => {}, repo)
+    const configured = (await catalog.request({ action: 'endpoint', name: 'Fixture Chat', kind: 'ollama',
+      url: 'http://127.0.0.1:' + address.port + '/v1' })).catalog!
+    const model = configured.models.find(m => m.modelId === 'fixture-chat')!
+    repo.setModel(model.id, true)
+    repo.saveUi({ defaults: { model: model.id, effort: 'high' } })
+    chat = chatService(profile, repo, catalog.chatModel, delta => {
+      chatDelta.push(delta)
+      window?.webContents.send('chat:delta', delta)
+    })
+    const id = randomUUID()
+    const value = { action: 'send', id, model: model.id, effort: 'high', text: 'Input owned by Pi' }
+    assert(validChatRequest(value))
+    assert(!validChatRequest({ ...value, id: '../other-installation' }))
+    assert(!validChatRequest({ ...value, text: ' ' }))
+    assert((await chat.request({ ...value, model: JSON.stringify(['wrong', 'wrong']) })).error)
+    const reply = await chat.request(value)
+    assert.equal(reply.error, undefined)
+    assert.deepEqual(reply.messages?.map(({ role, text }) => ({ role, text })), [{ role: 'user', text: value.text }, { role: 'assistant', text: 'Hola desde Pi' }])
+    assert.equal(chatDelta.map(delta => delta.text).join(''), 'Hola desde Pi')
+    assert.equal(requests[0].body.reasoning_effort, 'high')
+    assert(!requests[0].body.tools)
+    assert.equal(requests[0].authorization, undefined)
+    assert.equal(requests[0].body.stream, true)
+    const sessionFile = repo.chatFile(id)!
+    assert((await readFile(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile), 'utf8')).includes(value.text))
+    assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(value.text)))
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, reply.messages)
+    assert.deepEqual((await chat.request({ action: 'read', id: randomUUID() })).messages, [])
+    assert.equal((await chat.request({ ...value, text: 'Follow-up' })).messages?.length, 4)
+    assert(JSON.stringify(requests.at(-1)?.body.messages).includes(value.text))
+
+    const original = reply.messages?.find(m => m.role === 'assistant')?.id
+    assert(original)
+    const retry = { action: 'retry', id, response: original, model: model.id, effort: 'low' }
+    assert(validChatRequest(retry))
+    assert(!validChatRequest({ ...retry, response: '../foreign' }))
+    assert((await chat.request({ ...retry, response: 'unknown' })).error)
+    answerSuffix = 'alternativa'
+    const alt = await chat.request(retry)
+    assert.equal(alt.error, undefined)
+    const alternate = alt.messages?.at(-1)
+    assert(alternate?.id)
+    assert.equal(alternate.text, 'Hola alternativa')
+    assert.deepEqual(alternate.alternatives, [original, alternate.id])
+    assert.equal(requests.at(-1)?.body.reasoning_effort, 'low')
+    const payload = JSON.stringify(requests.at(-1)?.body.messages)
+    assert.equal(payload.split(value.text).length - 1, 1)
+    assert(!payload.includes('Follow-up'))
+    assert(!payload.includes('Hola desde Pi'))
+
+    // Selection is persisted in Pi and restores the continuation of the old branch.
+    const selected = await chat.request({ action: 'select', id, response: alternate.id, target: original })
+    assert.equal(selected.messages?.at(1)?.id, original)
+    assert(selected.messages?.some(m => m.text === 'Follow-up'))
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, selected.messages)
+    const back = await chat.request({ action: 'select', id, response: original, target: alternate.id })
+    assert.equal(back.messages?.at(-1)?.id, alternate.id)
+    assert(!back.messages?.some(m => m.text === 'Follow-up'))
+    assert(!(await chat.request({ ...value, text: 'Context on alternative' })).error)
+    const continuation = JSON.stringify(requests.at(-1)?.body.messages)
+    assert(continuation.includes('Hola alternativa'))
+    assert(!continuation.includes('Hola desde Pi'))
+    const beforeRetry = (await chat.request({ action: 'read', id })).messages
+
+    fail = 503
+    const failed = await chat.request({ ...retry, response: alternate.id })
+    assert(failed.error)
+    assert.deepEqual(failed.messages, beforeRetry)
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, beforeRetry)
+    fail = undefined
+    hold = true
+    chatDelta.length = 0
+    const pendingRetry = chat.request({ ...retry, response: alternate.id })
+    for (let i = 0; i < 100 && !chatDelta.length; i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert(chatDelta.some(delta => delta.id === id))
+    assert((await chat.request({ ...retry, response: alternate.id })).error)
+    assert((await chat.request({ action: 'select', id, response: alternate.id, target: original })).error)
+    await chat.request({ action: 'stop', id })
+    const stoppedRetry = await pendingRetry
+    assert(stoppedRetry.cancelled)
+    assert.deepEqual(stoppedRetry.messages, beforeRetry)
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, beforeRetry)
+    hold = false
+    disconnected = false
+    answerSuffix = 'desde Pi'
+    const manager = SessionManager.open(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile))
+    beginRetry(manager, reply.messages![0].id!, manager.getLeafId()!)
+    assert.deepEqual((await chat.request({ action: 'read', id })).messages, beforeRetry)
+    const resumed = await chat.request({ ...value, text: 'After interruption' })
+    assert.equal(resumed.error, undefined)
+    assert(resumed.messages?.some(m => m.text === 'Context on alternative'))
+
+
+    for (const [status, expected] of [[401, /autenticación/], [429, /límite/], [503, /comunicar/]] as const) {
+      fail = status
+      const error = await chat.request({ ...value, id: randomUUID() })
+      assert.match(error.error ?? '', expected)
+      assert(!JSON.stringify(error).includes(privateServerError))
+      assert(!error.messages?.some(m => m.role === 'assistant'))
+    }
+    fail = undefined
+    hold = true
+    const cancelling = randomUUID()
+    const running = chat.request({ ...value, id: cancelling })
+    for (let i = 0; i < 100 && !chatDelta.some(delta => delta.id === cancelling); i++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    assert(chatDelta.some(delta => delta.id === cancelling))
+    assert((await chat.request({ ...value, id: randomUUID() })).error)
+    await chat.request({ action: 'stop', id: cancelling })
+    assert.equal((await running).cancelled, true)
+    for (let i = 0; i < 30 && !disconnected; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    assert(disconnected)
+    hold = false
+    const fixtureKey = 'local-chat-fixture-key'
+    const login = await catalog.request({ action: 'login', id: model.provider, method: 'api_key' })
+    assert(login.login?.prompt)
+    await catalog.request({ action: 'answer', prompt: login.login.prompt.id, value: fixtureKey })
+    for (let i = 0; i < 100 && (await catalog.request({ action: 'status' })).login?.active; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    const withAuth = await chat.request({ ...value, id: randomUUID() })
+    assert(!withAuth.error)
+    assert.equal(requests.at(-1)?.authorization, 'Bearer ' + fixtureKey)
+    assert(!JSON.stringify(withAuth).includes(fixtureKey))
+
+    ipcMain.handle('catalog:request', (_event, request) => catalog!.request(request))
+    ipcMain.handle('persistence:request', (_event, request) => persistenceRequest(repo, request))
+    ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
+    ipcMain.handle('theme:set', () => false)
+    ipcMain.handle('win:zoom', () => {})
+    window = new BrowserWindow({ width: 1280, height: 800, show: false, webPreferences: {
+      preload: path.resolve('dist-electron/preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
+      backgroundThrottling: false,
+    } })
+    await window.loadFile(path.resolve('dist/index.html'))
+    const rendered = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      if (!await until(() => document.querySelector('.model-select')?.textContent.includes('fixture-chat'))) return 'missing model'
+      const controls = ['[data-tip=Adjuntar]', '[data-tip=Dictar]', '[aria-label="Opciones de dictado"]', '[data-tip="Modo de voz"]']
+      const composerComplete = () => controls.every(selector => document.querySelector('.composer ' + selector)?.getBoundingClientRect().width)
+      if (!composerComplete() || !document.querySelector('.selrow').innerText.includes('Proyecto o carpeta')) return 'missing home controls'
+      document.querySelector('.composer [data-tip=Adjuntar]').click()
+      if (!await until(() => document.querySelector('.menu button'))) return 'missing attachments menu'
+      if (![...document.querySelectorAll('.menu button')].every(button => button.disabled)) return 'attachment menu offers an unimplemented action'
+      document.querySelector('textarea').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'UI Chat fixture')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
+      document.querySelector('button[aria-label=Enviar]').click()
+      if (!await until(() => document.body.innerText.includes('Hola desde Pi'))) return document.body.innerText
+      if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
+      const retry = document.querySelector('[aria-label=Reintentar]')
+      if (!retry) return 'missing retry button'
+      retry.click()
+      if (!await until(() => document.querySelector('[aria-label="Alternativa activa"]')?.textContent === '2/2')) return document.body.innerText
+      document.querySelector('[aria-label="Respuesta anterior"]').click()
+      if (!await until(() => document.querySelector('[aria-label="Alternativa activa"]')?.textContent === '1/2')) return 'selection did not change'
+      if ([...document.querySelectorAll('.um')].length !== 1) return 'duplicated user message'
+      return typeof require === 'undefined'
+    })()`)
+    assert.equal(rendered, true)
+    const saved = repo.ui()
+    assert(!JSON.stringify(saved).includes('UI Chat fixture'))
+    const persisted = saved.convs as { runtime: string; msgs: unknown[] }[]
+    assert.deepEqual(persisted.find(conv => conv.runtime === 'pi')?.msgs, [])
+    assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fixtureKey)))
+    console.log('Chat con Pi: streaming, reintentos, persistencia de ramas, recuperación, errores, aislamiento e interfaz OK')
+    process.exitCode = 0
+  } finally {
+    await chat?.stop()
+    await catalog?.close()
+    window?.destroy()
+    db.close()
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    if (path.dirname(profile) === temp && path.basename(profile).startsWith('cas-chat-test-')) {
+      await rm(profile, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+}
+void main().then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1) })

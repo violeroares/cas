@@ -12,6 +12,7 @@ export interface Msg { id: string; role: 'user' | 'assistant'; blocks: Block[]; 
 export interface Conv {
   id: string; kind: Kind; title: string; msgs: Msg[]; updated: number; pinned?: boolean; archived?: boolean
   projectId?: string; env?: string; where?: string; branch?: string; worktree?: boolean; folder?: string
+  runtime?: 'pi' | 'prototype'
   model?: string; effort?: string; perm?: string; warn?: boolean; status?: 'merged' | 'failed'
 }
 export type Theme = 'light' | 'dark' | 'system'

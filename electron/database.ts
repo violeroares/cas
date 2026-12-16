@@ -57,11 +57,13 @@ const migrations = [
     maximized INTEGER NOT NULL CHECK (maximized IN (0, 1))
   ) STRICT;
   `,
+  `
+  CREATE TABLE chat_sessions (
+    conversation_id TEXT PRIMARY KEY,
+    filename TEXT NOT NULL UNIQUE
+  ) STRICT;
+  `,
 ]
-
-// The backed-up E2.1 build only added chat_sessions at schema version 2.
-// E1 can use its own tables while leaving that table and version intact.
-const compatibleNewerVersion = 2
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE')
@@ -78,11 +80,9 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
 export function openDatabase(profile: string) {
   const db = new DatabaseSync(path.join(profile, 'cas.sqlite'))
   try {
-    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;')
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; PRAGMA secure_delete = ON;')
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-    if (version > migrations.length && version !== compatibleNewerVersion) {
-      throw new Error('Unsupported database version')
-    }
+    if (version > migrations.length) throw new Error('Unsupported database version')
     for (let index = version; index < migrations.length; index++) {
       transaction(db, () => {
         db.exec(migrations[index])

@@ -37,8 +37,9 @@ function conversations(value: unknown) {
     return [{
       ...copyText(c, ['id', 'title', 'kind', 'projectId', 'env', 'where', 'branch', 'folder', 'perm']),
       ...copyBool(c, ['pinned', 'archived', 'worktree']),
+      ...(c.runtime === 'pi' || c.runtime === 'prototype' ? { runtime: c.runtime } : {}),
       model: modelIdentity(c.model) ? c.model : '', effort: text(c.effort, 100) ? c.effort : '',
-      updated: num(c.updated) ? c.updated : 0, msgs: messages,
+      updated: num(c.updated) ? c.updated : 0, msgs: c.runtime === 'pi' ? [] : messages,
     }]
   })
 }
