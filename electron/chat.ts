@@ -2,7 +2,7 @@ import { createAgentSession, createExtensionRuntime, SessionManager, SettingsMan
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { mkdir, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import type { ChatDelta, ChatReply, ChatRequest } from '../src/chat-contract'
+import type { ActiveExecutionPhase, ChatDelta, ChatReply, ChatRequest } from '../src/chat-contract'
 import type { Repositories } from './repositories'
 import { validChatRequest } from './chat-ipc'
 import { beginRetry, chatBranches, finishRetry, messageText, recoverRetry } from './chat-branches'
@@ -34,6 +34,9 @@ export function chatService(
 ) {
   const root = path.join(profile, 'pi-cas-v1', 'chat')
   const directory = path.join(root, 'sessions')
+  // Display-only measurements. Pi remains the source of message content and branch order.
+  const timings = new Map<string, Map<string, ReadonlyMap<number, number>>>()
+  const messagesFor = (manager: SessionManager) => chatBranches(manager, timings.get(manager.getSessionId())).messages
   let active: Run | undefined
 
   async function managerFor(id: string, create: boolean) {
@@ -97,7 +100,7 @@ export function chatService(
           finishRetry(manager, leaf, success ? retryEntry : undefined)
           retryEntry = undefined
         }
-        return { ...result, messages: manager ? chatBranches(manager).messages : [] }
+        return { ...result, messages: manager ? messagesFor(manager) : [] }
       }
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
@@ -125,15 +128,107 @@ export function chatService(
       if (selection.model?.provider !== resolution.model.provider || selection.model?.modelId !== resolution.model.id) {
         manager.appendModelChange(resolution.model.provider, resolution.model.id)
       }
+      let phase: ActiveExecutionPhase = 'initializing'
+      const setPhase = (next: ActiveExecutionPhase) => {
+        if (phase === next) return
+        phase = next
+        sendDelta({ id: request.id, kind: 'phase', phase })
+      }
+      const runningTools = new Set<string>()
+      const thinkingStarts = new Map<number, number>()
+      const lastThinkingDelta = new Map<number, number>()
+      const reasoningBeforeOutput = new Set<number>()
+      let thinkingDurations = new Map<number, number>()
+      const pauseThinking = () => {
+        for (const [index, start] of thinkingStarts) {
+          const last = lastThinkingDelta.get(index)
+          if (last === undefined || reasoningBeforeOutput.has(index)) continue
+          reasoningBeforeOutput.add(index)
+          sendDelta({ id: request.id, kind: 'reasoning-paused', index, durationMs: Math.round(last - start) })
+        }
+      }
+      const endThinking = (index: number, now: number) => {
+        const start = thinkingStarts.get(index)
+        if (start === undefined) return undefined
+        thinkingStarts.delete(index)
+        const duration = Math.round((reasoningBeforeOutput.has(index) ? lastThinkingDelta.get(index) ?? now : now) - start)
+        thinkingDurations.set(index, duration)
+        return duration
+      }
       unsubscribe = session.subscribe(event => {
-        if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta' && !run.controller.signal.aborted) {
-          sendDelta({ id: request.id, text: event.assistantMessageEvent.delta })
+        if (event.type === 'turn_end' && thinkingDurations.size) {
+          const entry = manager?.getBranch().reverse().find(node => node.type === 'message' && node.message.role === 'assistant')
+          if (entry) {
+            const entries = timings.get(request.id) ?? new Map()
+            entries.set(entry.id, thinkingDurations)
+            timings.set(request.id, entries)
+          }
         }
         if (event.type === 'message_end' && event.message.role === 'assistant') {
+          const now = performance.now()
+          for (const index of thinkingStarts.keys()) endThinking(index, now)
           providerMessage = event.message.stopReason === 'error' ? event.message.errorMessage ?? '' : undefined
           outputLimit = event.message.stopReason === 'length'
           receivedText = !!messageText(event.message.content).trim()
         }
+        if (run.controller.signal.aborted) return
+        if (event.type === 'turn_start') setPhase('connecting')
+        if (event.type === 'message_start' && event.message.role === 'assistant') {
+          thinkingStarts.clear()
+          lastThinkingDelta.clear()
+          reasoningBeforeOutput.clear()
+          thinkingDurations = new Map()
+          sendDelta({ id: request.id, kind: 'assistant' })
+          setPhase('waiting')
+        }
+        if (event.type === 'tool_execution_start' && session.getActiveToolNames().includes(event.toolName)) {
+          runningTools.add(event.toolCallId)
+          setPhase('tools')
+        }
+        if (event.type === 'tool_execution_end' && runningTools.delete(event.toolCallId) && !runningTools.size) setPhase('waiting')
+        if (event.type === 'message_update') {
+          const update = event.assistantMessageEvent
+          switch (update.type) {
+            case 'thinking_start':
+              thinkingStarts.set(update.contentIndex, performance.now())
+              break
+            case 'thinking_delta': {
+              const block = update.partial.content[update.contentIndex]
+              if (!update.delta || (block?.type === 'thinking' && block.redacted)) break
+              const now = performance.now()
+              if (!thinkingStarts.has(update.contentIndex)) thinkingStarts.set(update.contentIndex, now)
+              lastThinkingDelta.set(update.contentIndex, now)
+              reasoningBeforeOutput.delete(update.contentIndex)
+              setPhase('reasoning')
+              sendDelta({ id: request.id, kind: 'reasoning', index: update.contentIndex, text: update.delta })
+              break
+            }
+            case 'thinking_end': {
+              const durationMs = endThinking(update.contentIndex, performance.now())
+              const block = update.partial.content[update.contentIndex]
+              if (block?.type === 'thinking' && !block.redacted) {
+                sendDelta({ id: request.id, kind: 'block-end',
+                  block: { kind: 'reasoning', index: update.contentIndex, text: update.content, durationMs } })
+              }
+              if (phase === 'reasoning') setPhase('waiting')
+              break
+            }
+            case 'text_start': pauseThinking(); setPhase('responding'); break
+            case 'text_delta':
+              if (phase === 'reasoning') pauseThinking()
+              setPhase('responding')
+              sendDelta({ id: request.id, kind: 'text', index: update.contentIndex, text: update.delta })
+              break
+            case 'text_end':
+              sendDelta({ id: request.id, kind: 'block-end', block: { kind: 'text', index: update.contentIndex, text: update.content } })
+              break
+            case 'toolcall_start':
+              pauseThinking()
+              if (phase === 'reasoning') setPhase('waiting')
+              break
+          }
+        }
+        if (event.type === 'agent_settled' && phase === 'reasoning') setPhase('waiting')
       })
       run.controller.signal.throwIfAborted()
       if (request.action === 'retry') await session.agent.continue()
@@ -146,7 +241,7 @@ export function chatService(
     } catch (error) {
       if (manager && retryEntry && previousLeaf) finishRetry(manager, previousLeaf)
       return { ...(run.controller.signal.aborted ? stopped() : { error: generationError(error) }),
-        ...(manager ? { messages: chatBranches(manager).messages } : {}) }
+        ...(manager ? { messages: messagesFor(manager) } : {}) }
     } finally {
       clearTimeout(timeout)
       unsubscribe?.()
@@ -163,7 +258,7 @@ export function chatService(
         try {
           const manager = await managerFor(value.id, false)
           if (manager) recoverRetry(manager, false)
-          return { messages: manager ? chatBranches(manager).messages : [] }
+          return { messages: manager ? messagesFor(manager) : [] }
         } catch { return { error: 'No se pudo leer la sesión de Pi.' } }
       }
       if (value.action === 'stop') {
@@ -180,7 +275,7 @@ export function chatService(
           if (!manager || run.controller.signal.aborted || !chatBranches(manager).select(value.response, value.target)) {
             return { error: 'La respuesta alternativa ya no está disponible.' }
           }
-          return { messages: chatBranches(manager).messages }
+          return { messages: messagesFor(manager) }
         } catch { return { error: 'No se pudo cambiar la rama de Pi.' } }
         finally { if (active === run) active = undefined }
       })() : generate(value, run)

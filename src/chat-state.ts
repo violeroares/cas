@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ChatBridge, ChatDelta, ChatMessage, ChatRequest } from './chat-contract'
+import type { ActiveExecutionPhase, AssistantBlock, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ExecutionOutcome } from './chat-contract'
 
 const desktop = (window as Window & { desktop?: {
   chat: ChatBridge
@@ -10,7 +10,7 @@ interface ChatView {
   busy?: boolean
   navigating?: boolean
   error?: string
-  cancelled?: boolean
+  execution?: { startedAt: number; phase: ActiveExecutionPhase | ExecutionOutcome; finishedAt?: number }
 }
 const empty: ChatView = { messages: [] }
 const views = new Map<string, ChatView>()
@@ -25,14 +25,39 @@ const update = (id: string, next: ChatView) => {
   for (const listener of listeners) listener()
 }
 
-desktop?.onChatDelta(({ id, text }) => {
+desktop?.onChatDelta(event => {
+  const { id } = event
   const state = view(id)
-  if (!state.busy) return
+  if (!state.busy || !state.execution) return
+  if (event.kind === 'phase') {
+    update(id, { ...state, execution: { ...state.execution, phase: event.phase } })
+    return
+  }
   const previous = state.messages.at(-1)
-  const messages: ChatMessage[] = previous?.role === 'assistant'
-    ? [...state.messages.slice(0, -1), { role: 'assistant', text: previous.text + text }]
-    : [...state.messages, { role: 'assistant', text }]
-  update(id, { ...state, messages })
+  const draft = previous?.role === 'assistant' && !previous.id ? previous : undefined
+  if (event.kind === 'assistant') {
+    if (!draft || draft.blocks?.length) {
+      update(id, { ...state, messages: [...state.messages, { role: 'assistant', text: '', blocks: [] }] })
+    }
+    return
+  }
+  const index = event.kind === 'block-end' ? event.block.index : event.index
+  const blocks = draft?.blocks ?? []
+  const old = blocks.find(block => block.index === index)
+  let block: AssistantBlock
+  if (event.kind === 'block-end') {
+    block = event.block
+  } else if (event.kind === 'reasoning-paused') {
+    if (old?.kind !== 'reasoning') return
+    block = { ...old, receiving: false, durationMs: event.durationMs }
+  } else {
+    block = { index, kind: event.kind, text: (old?.text ?? '') + event.text,
+      ...(event.kind === 'reasoning' ? { receiving: true } : {}) }
+  }
+  const ordered = [...blocks.filter(item => item.index !== index), block].sort((a, b) => a.index - b.index)
+  const text = ordered.filter(item => item.kind === 'text').map(item => item.text).join('\n')
+  const messages = draft ? state.messages.slice(0, -1) : state.messages
+  update(id, { ...state, messages: [...messages, { role: 'assistant', text, blocks: ordered }] })
 })
 
 export function useChat(id?: string) {
@@ -56,17 +81,22 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
   if (current.busy || current.navigating) return false
   const previous = current.messages
   const navigating = request.action === 'select'
-  update(id, { messages: preview(previous), busy: !navigating, navigating })
+  const startedAt = performance.now()
+  const finished = (phase: ExecutionOutcome): ChatView['execution'] =>
+    navigating ? undefined : { phase, startedAt, finishedAt: performance.now() }
+  update(id, { messages: preview(previous), busy: !navigating, navigating,
+    execution: navigating ? undefined : { phase: 'initializing', startedAt } })
   void (async () => {
     try {
       const reply = await desktop?.chat(request)
+      const error = reply ? reply.error : 'Abrí CAS en Electron para usar Chat.'
       update(id, {
         messages: reply?.messages ?? previous,
-        error: reply ? reply.error : 'Abrí CAS en Electron para usar Chat.',
-        cancelled: reply?.cancelled,
+        error,
+        execution: finished(error ? 'error' : reply?.cancelled ? 'cancelled' : 'completed'),
       })
     } catch {
-      update(id, { messages: previous, error: 'Se interrumpió la comunicación con el servicio de Chat.' })
+      update(id, { messages: previous, execution: finished('error'), error: 'Se interrumpió la comunicación con el servicio de Chat.' })
     }
   })()
   return true
