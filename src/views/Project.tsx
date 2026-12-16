@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
-import { EFFORTS, MODELS } from '../data'
+import { ModelSelector } from '../components/ModelSelector'
 import { IB, Overlay, Toggle } from '../components/ui'
 import { closeModal, createConv, getState, go, openMenu, openModal, panelVisible, set, toast, togglePanel, uid, updateProject, useS } from '../store'
 import type { PChat, PThread, Project } from '../types'
@@ -20,7 +20,7 @@ function addThread(pid: string, title: string) {
   updateProject(pid, { threads: [t, ...proj(pid).threads] }); setTimeout(() => finish(pid, t.id), 5000 + Math.random() * 3000); return t
 }
 function openThread(p: Project, t: PThread) {
-  createConv('chat', { title: t.title, projectId: p.id, msgs: [{ id: uid(), role: 'assistant', blocks: [{ t: 'text', text: `**${t.title}**\n\n${t.sub}` }] }] })
+  createConv('chat', { title: t.title, projectId: p.id, ...(p.models.threads ? { model: p.models.threads, effort: p.models.effort } : {}), msgs: [{ id: uid(), role: 'assistant', blocks: [{ t: 'text', text: `**${t.title}**\n\n${t.sub}` }] }] })
 }
 const fmtDate = (ts: number) => new Date(ts).toLocaleString('es', { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).replace(',', ', ').replace(/(\d+) (\w+)\.? /, '$1 $2 a las ')
 
@@ -47,7 +47,6 @@ export function ProjectView({ id }: { id: string }) {
     if (!v.trim()) return; const text = v.trim(); setV(''); addChat(id, { role: 'user', text })
     setTimeout(() => { const t = addThread(id, text.slice(0, 56)); addChat(id, { role: 'assistant', text: 'Entendido. Abrí un hilo para trabajar en esto; puedes seguirlo en Hilos y te aviso cuando termine.', ref: t.title }) }, 700)
   }
-  const mdl = MODELS.find(m => m.id === p.models.coord)?.name ?? 'Sonnet 5.5'
   return <div className="pv">
     <div className="pv-head"><PIcon p={p} s={28} /><span className="nm">{p.name}</span>
       <button className="ib" aria-label="Opciones del proyecto" style={{ color: 'var(--muted)' }} onClick={e => openMenu(e.currentTarget, [{ icon: 'pin', label: p.pinned ? 'Desfijar' : 'Fijar', onClick: () => updateProject(id, { pinned: !p.pinned }) }, { icon: 'gear2', label: 'Configuración del proyecto', onClick: () => openModal({ k: 'projectEdit', id, s: 'General' }) }, { sep: true }, { icon: 'trash', label: 'Eliminar', danger: true, onClick: () => openModal({ k: 'delete', id, what: 'project' }) }], 240)}><Icon n="more" s={15} /></button><span className="sp" />
@@ -58,7 +57,8 @@ export function ProjectView({ id }: { id: string }) {
       <input value={v} onChange={e => setV(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} placeholder="Hazle una pregunta a Claude o inicia una tarea…" aria-label="Mensaje" />
       <button className="ib" data-tip="Dictar" onClick={() => toast('Dictado simulado')}><Icon n="mic" s={16} /></button><button className="ib" style={{ width: 16 }} aria-label="Opciones"><Icon n="chevD" s={10} /></button>
       <button className="ib" aria-label="Enviar" onClick={submit} style={{ color: v.trim() ? 'var(--fg)' : 'var(--faint)' }}><Icon n="enter" s={16} /></button></div>
-      <div className="pfoot"><span /><span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{mdl}<span className="redring" style={{ margin: 0 }} /></span></div></div>
+      <div className="pfoot"><span>Proyecto simulado</span><span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><ModelSelector className="lnk model-select" model={p.models.coord} effort={p.models.coordEffort}
+        onChange={({ model, effort }) => updateProject(id, { models: { ...p.models, coord: model, coordEffort: effort } })} up /><span className="redring" style={{ margin: 0 }} /></span></div></div>
   </div>
 }
 
@@ -106,10 +106,11 @@ function Sel({ value, items }: { value: string; items: { label: string; on: () =
 const Line = ({ t, d, children }: { t: string; d?: string; children?: React.ReactNode }) => <div className="setrow"><div className="tx">{t}{d && <small>{d}</small>}</div>{children}</div>
 
 export function ProjectSettings({ id, section }: { id: string; section: string }) {
+  const defaults = useS(s => s.defaults)
   const p = useS(s => s.projects.find(x => x.id === id)); const [pick, setPick] = useState(false); const [iq, setIq] = useState(''); const [mem, setMem] = useState('')
   if (!p) return null
   const up = (x: Partial<Project>) => updateProject(id, x)
-  const model = (mid: string) => MODELS.find(m => m.id === mid)?.name ?? ''
+
   const nav: [string, string][] = [['General', 'gear2'], ['Notificaciones', 'bell'], ['Memoria', 'brain'], ['Entorno', 'cloud'], ['Uso', 'chart'], ['Avanzada', 'wrench']]
   const body: Record<string, React.ReactNode> = {
     General: <><h3>General</h3><div style={{ color: 'var(--muted)', marginBottom: 14 }}>Eres la única persona en este proyecto.</div>
@@ -122,8 +123,10 @@ export function ProjectSettings({ id, section }: { id: string; section: string }
       <textarea className="input" style={{ minHeight: 150 }} maxLength={32768} placeholder="Pensar paso a paso y mostrar el razonamiento para problemas complejos. Usar ejemplos específicos." value={p.instructions} onChange={e => up({ instructions: e.target.value })} />
       <div style={{ textAlign: 'right', color: 'var(--muted)', margin: '10px 0 24px' }}>{p.instructions.length} / 32,768</div>
       <h3>Modelos</h3>
-      <Line t="Coordinador"><button className="lnk" onClick={() => up({ models: { ...p.models, coord: 'sonnet-5-5' } })}>Usar valor predeterminado</button><Sel value={model(p.models.coord)} items={MODELS.map(m => ({ label: m.name, checked: m.id === p.models.coord, on: () => up({ models: { ...p.models, coord: m.id } }) }))} /></Line>
-      <Line t="Hilos"><Sel value={model(p.models.threads) + ' ' + p.models.effort} items={[...MODELS.map(m => ({ label: m.name, checked: m.id === p.models.threads, on: () => up({ models: { ...p.models, threads: m.id } }) })), ...EFFORTS.map(e => ({ label: 'Esfuerzo: ' + e, checked: e === p.models.effort, on: () => up({ models: { ...p.models, effort: e } }) }))]} /></Line>
+      <Line t="Coordinador"><button className="lnk" onClick={() => up({ models: { ...p.models, coord: defaults.model, coordEffort: defaults.effort } })}>Usar valor predeterminado</button><ModelSelector className="dd model-select" model={p.models.coord} effort={p.models.coordEffort}
+        onChange={({ model, effort }) => up({ models: { ...p.models, coord: model, coordEffort: effort } })} /></Line>
+      <Line t="Hilos"><ModelSelector className="dd model-select" model={p.models.threads} effort={p.models.effort}
+        onChange={({ model, effort }) => up({ models: { ...p.models, threads: model, effort } })} /></Line>
       <Line t="Continuar los hilos automáticamente cuando se restablezcan los límites de uso"><Toggle on={p.autoContinue} onChange={v => up({ autoContinue: v })} /></Line>
       <Line t="Archivar proyecto"><button className="btn" onClick={() => { up({ archived: true }); closeModal(); go({ n: 'projects' }); toast('Proyecto archivado') }}><Icon n="archive" s={15} />Archivar</button></Line>
       <h3 className="sec2">Zona de peligro</h3><Line t="Eliminar proyecto" d="Quita este proyecto y todos sus hilos de Claude. Esta acción no se puede deshacer."><button className="btn danger" style={{ background: 'rgba(201,58,58,.12)' }} onClick={() => openModal({ k: 'delete', id, what: 'project' })}><Icon n="trash" s={15} />Eliminar</button></Line></>,

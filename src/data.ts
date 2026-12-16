@@ -1,12 +1,5 @@
 import type { Conv, Project } from './types'
 export const USER = { name: 'Chris', initials: 'C', plan: 'Pro', email: 'chris@example.com' }
-export const MODELS = [
-  { id: 'fable-5-2', name: 'Fable 5.2', desc: 'Para tus desafíos más difíciles', credits: true },
-  { id: 'opus-5-5', name: 'Opus 5.5', desc: 'Para trabajo complejo y tareas cotidianas' },
-  { id: 'sonnet-5-5', name: 'Sonnet 5.5', desc: 'El más eficiente para tareas más sencillas' },
-  { id: 'haiku-5-5', name: 'Haiku 5.5', desc: 'El más rápido para respuestas inmediatas' },
-]
-export const EFFORTS = ['Bajo', 'Medio', 'Alto', 'Extra', 'Máx']
 export const PERMS = [
   { id: 'Manual', d: 'Pregunta antes de cada acción' }, { id: 'Aceptar ediciones', d: 'Edita archivos sin preguntar' },
   { id: 'Plan', d: 'Propone un plan antes de actuar' }, { id: 'Automático', d: 'Aprueba acciones seguras automáticamente' },
@@ -66,7 +59,7 @@ export const SEED_CONVS: Conv[] = [
 
 const WELCOME = 'Hola, Chris. Te doy la bienvenida a este proyecto. Yo coordino el trabajo aquí: pide lo que necesites y te responderé directamente o iniciaré hilos para trabajar en varias cosas en paralelo.\n\nLos hilos hacen el trabajo por su cuenta y puedes ver su estado en Hilos. Voy a estar pendiente de lo que se está ejecutando y publicaré actualizaciones cuando algo termine o te necesite. También puedes pedirme que cambie mis instrucciones, que conecte tus herramientas o que te envíe actualizaciones programadas.'
 export function mkProject(p: Partial<Project> & { id: string; name: string }): Project {
-  return { desc: '', instructions: '', goal: '', icon: 'projects', color: 'green', updated: Date.now(), models: { coord: 'sonnet-5-5', threads: 'opus-5-5', effort: 'Medio' }, autoContinue: false,
+  return { desc: '', instructions: '', goal: '', icon: 'projects', color: 'green', updated: Date.now(), models: { coord: '', threads: '', effort: '' }, autoContinue: false,
     notif: { done: true, attention: true }, autoMemory: true, env: { cloud: 'Default', repos: [], local: true, folders: ['C:\\Users\\chris\\source\\repos\\' + p.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')], defaultFolder: 0 },
     chat: [{ id: 'w1', role: 'assistant', text: WELCOME, date: Date.now() }, { id: 'w2', role: 'assistant', text: 'Algunas cosas que podría atender ahora:', suggest: { items: ['Definir la arquitectura y el plan por etapas', 'Diseñar la identidad visual cálida y minimalista'] }, after: 'Un dato ayudaría, aunque ya empieces: ¿qué motores quieres soportar primero, por ejemplo locales o en la nube?' }],
     threads: [], artifacts: [], files: [], ...p }

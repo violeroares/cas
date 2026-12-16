@@ -1,24 +1,11 @@
+import { ModelSelector } from './ModelSelector'
 import { ContextMeter } from './Context'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
-import { BRANCHES, EFFORTS, ENVIRONMENTS, FOLDERS, MODELS, PERMS, PLUGINS, SLASH } from '../data'
-import { closeMenu, getState, openMenu, openModal, set, setPref, stop, toast, updateConv, useS } from '../store'
+import { BRANCHES, ENVIRONMENTS, FOLDERS, PERMS, PLUGINS, SLASH } from '../data'
+import { getState, openMenu, openModal, set, stop, toast, updateConv, useS } from '../store'
 import type { Conv, Kind, MenuItem } from '../types'
 
-export function modelMenu(get: () => { model: string; effort: string }, put: (p: any) => void): MenuItem[] {
-  const cur = get(); const cr = { text: 'Requiere créditos de uso' }; const ultra = !!getState().prefs.ultracode
-  const order = ['opus-5-5', 'sonnet-5-5', 'fable-5-2', 'haiku-5-5']
-  const ms = order.map(id => MODELS.find(m => m.id === id)).filter(Boolean) as typeof MODELS
-  const more: [string, { text: string }?][] = [['Fable 5.1', cr], ['Haiku 4.5'], ['Sonnet 5'], ['Opus 5'], ['Fable 5', cr], ['Opus 4.8'], ['Opus 4.7'], ['Opus 4.6'], ['Sonnet 4.6', { text: 'Disponible hasta el 17 de diciembre' }]]
-  return [
-    ...ms.map((m, i) => ({ label: m.name, trail: String(i + 1), checked: m.id === cur.model, pill: (m as any).credits ? cr : undefined, onClick: () => put({ model: m.id }) })),
-    { sep: true }, { header: 'Esfuerzo' },
-    ...EFFORTS.map(e => ({ label: e, checked: e === cur.effort, tag: e === 'Medio' ? 'Recomendado' : undefined, info: e === 'Máx', onClick: () => put({ effort: e }) })),
-    { sep: true }, { label: 'Ultracode', sub: 'Grandes tareas de programación. Claude planifica y ejecuta el flujo de trabajo.', toggle: ultra, onToggle: (v: boolean) => { setPref('ultracode', v); closeMenu() } },
-    { sep: true }, { header: 'Más modelos' },
-    ...more.map(([l, pill]) => ({ label: l, pill, onClick: () => toast('Modelo heredado: ' + l) })),
-  ]
-}
 const thumb = (f: File) => new Promise<string>((ok, no) => {
   const src = URL.createObjectURL(f); const img = new Image()
   img.onload = () => { const k = Math.min(1, 1200 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(src); ok(c.toDataURL('image/jpeg', .85)) }
@@ -42,7 +29,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const setDraft = (v: string) => set(s => ({ drafts: { ...s.drafts, [draftKey]: v } }))
   const images = files.flatMap(f => f.url ? [f.url] : [])
   const submit = () => { if ((draft.trim() || images.length) && !busy) { onSubmit(draft, images); setDraft(''); setFiles([]) } }
-  const model = MODELS.find(m => m.id === (src.model ?? defs.model)) ?? MODELS[1]; const effort = src.effort ?? defs.effort; const perm = src.perm ?? defs.perm
+  const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = src.perm ?? defs.perm
   const has = draft.trim().length > 0 || images.length > 0
   const col = !home && files.length > 0
   const slash = draft.startsWith('/') && !draft.includes(' ') && kind === 'code'
@@ -79,7 +66,6 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, checked: src.projectId === p.id, onClick: () => put({ projectId: p.id }) })),
     { sep: true }, { icon: 'plus', label: 'Nuevo proyecto', onClick: () => openModal({ k: 'newProject' }) },
     { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const p = await (window as any).desktop?.pickFolder(); if (p) put({ folder: p }) } }], 254)
-  const modelBtn = (e: React.MouseEvent<HTMLButtonElement>) => trig(e, modelMenu(() => ({ model: model.id, effort }), put), 416)
   return <>
     <div className={'composer' + (col ? ' col' : '')} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); addFiles(Array.from(e.dataTransfer.files)) }}
       onPaste={e => { const imgs = Array.from(e.clipboardData.files).filter(f => f.type.startsWith('image/')); if (imgs.length) { e.preventDefault(); addFiles(imgs) } }}>
@@ -98,10 +84,10 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     {home && (kind === 'code' ? <div className="selrow">
       <button className="sel" onClick={envMenu}><Icon n="cube" s={16} />{envLabel}<Icon n="chevD" s={13} /></button>
       <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : 'laptop'} s={16} />{src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
-      <button className="sel" onClick={modelBtn}>{model.name}<span className="m">{effort}</span><Icon n="chevD" s={13} /></button></div>
+      <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} /></div>
       : <div className="selrow">
         <button className="sel plain" onClick={projMenu}>{proj ?? (src.folder ? src.folder.split('\\').pop() : 'Proyecto o carpeta')}<Icon n="chevD" s={13} /></button><div className="sp" />
-        <button className="sel" onClick={modelBtn}>{model.name}<span className="m">{effort}</span></button>
+        <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />
         <button className="sel plain" onClick={e => openMenu(e.currentTarget, PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })), 300)}>{perm}</button></div>)}
   </>
 }

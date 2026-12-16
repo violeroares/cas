@@ -1,8 +1,7 @@
-import { modelMenu } from '../components/Composer'
+import { ModelSelector } from '../components/ModelSelector'
 import { ContextMeter } from '../components/Context'
 import { useEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
-import { ARTIFACTS, MODELS, PLUGINS } from '../data'
 import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
 import { Toggle, ago, md } from '../components/ui'
@@ -19,8 +18,7 @@ function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: str
     <div className="greet">{greet}</div>
     <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => setLoc({ ...loc, ...p })} />
     {kind === 'code' && <div className="links"><button onClick={() => toast('GitHub conectado (simulado)')}><Icon n="github" s={16} />Conectar GitHub</button><button onClick={() => toast('Trabajo continuado')}><Icon n="play" s={14} />Continuar trabajo sin confirmar</button></div>}
-    {kind === 'chat' && <div className="arts"><div className="hd"><span>Artefactos recientes</span><button onClick={() => go({ n: 'library' })}>Ver todo</button></div>
-      <div className="artgrid">{ARTIFACTS.map(a => <button key={a.id} className="artc" onClick={() => { go({ n: 'library' }) }}><div className="th"><i /></div><div className="ft"><span>{a.title}</span><span>{a.date}</span></div></button>)}</div></div>}
+    {kind === 'chat' && <div className="arts"><div className="hd"><span>Artefactos recientes</span><button onClick={() => go({ n: 'library' })}>Ver todo</button></div></div>}
   </div><div className="spacer b" /></div>
 }
 export const ChatHome = () => <Home kind="chat" ph="¿Cómo puedo ayudarte hoy?" greet={<><CasLogo s={40} />Buenas tardes, Chris</>} />
@@ -49,7 +47,7 @@ export function ConvView({ id }: { id: string }) {
   useEffect(() => { if (sc.current && scrollSend) sc.current.scrollTop = sc.current.scrollHeight }, [nmsgs, id, busy])
   useEffect(() => { const t = setInterval(() => { if (busy && sc.current) { const e = sc.current; if (e.scrollHeight - e.scrollTop - e.clientHeight < 140) e.scrollTop = e.scrollHeight } }, 200); return () => clearInterval(t) }, [busy])
   if (!c) return <div className="empty">Conversación no encontrada</div>
-  const model = MODELS.find(m => m.id === c.model) ?? MODELS[1]
+  const model = c.model ?? ''
   return <>
     <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc}><div className="convo">
       {c.msgs.length === 0 && <div className="empty">Sesión vacía. Describe una tarea para empezar.</div>}
@@ -60,7 +58,7 @@ export function ConvView({ id }: { id: string }) {
         </div>)}
     </div></div>
     <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)} />
-      <div className="foot">{c.kind === 'code' ? <span className="fl"><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>Claude es una IA y puede cometer errores.</span>}<span className="r"><button onClick={e => openMenu(e.currentTarget, modelMenu(() => ({ model: c.model ?? model.id, effort: c.effort ?? 'Medio' }), p => updateConv(id, p)), 340, true)}>{model.name} <span className="m" style={{ color: 'var(--muted)' }}>{c.effort ?? 'Medio'}</span></button>{c.kind === 'code' ? <ContextMeter cid={id} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
+      <div className="foot">{c.kind === 'code' ? <span className="fl"><span>Simulado</span><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>Respuestas simuladas</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
 
 export function Projects() {
@@ -77,7 +75,7 @@ export function Projects() {
 }
 export function Plugins() {
   const pl = useS(s => s.plugins); const [q, setQ] = useState(''); const [cat, setCat] = useState('Todos')
-  const cats = ['Todos', ...Array.from(new Set(PLUGINS.map(p => p.cat)))]
+  const cats = ['Todos', ...Array.from(new Set(pl.map(p => p.cat)))]
   return <div className="scroll"><div className="page wide"><div className="phd"><h1>Plugins</h1></div>
     <input className="input" placeholder="Buscar plugins" value={q} onChange={e => setQ(e.target.value)} style={{ marginBottom: 14 }} />
     <div className="tabs">{cats.map(t => <button key={t} className={t === cat ? 'on' : ''} onClick={() => setCat(t)}>{t}</button>)}</div>

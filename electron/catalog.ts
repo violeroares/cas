@@ -1,0 +1,342 @@
+import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
+import type { AuthInteraction, CredentialStore } from '@earendil-works/pi-ai'
+import { app, shell } from 'electron'
+import { mkdir } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { encryptedCredentials } from './credentials'
+import type { Repositories, Endpoint } from './repositories'
+import type { Catalog, CatalogModel, CatalogReply, CatalogRequest, LoginView } from '../src/catalog-contract'
+
+type ActiveLogin = { controller: AbortController; view: LoginView; url?: string; answer?: (value: string) => void }
+let login: ActiveLogin | undefined
+let promptId = 0
+
+function startLogin(run: (interaction: AuthInteraction) => Promise<unknown>, done: (reply: CatalogReply) => void) {
+  if (login) throw new Error('Login already in progress')
+  const controller = new AbortController()
+  const active: ActiveLogin = { controller, view: { active: true } }
+  login = active
+  const signal = controller.signal
+  const timeout = setTimeout(() => controller.abort(), 10 * 60_000)
+  void run({
+    signal,
+    prompt: request => new Promise((resolve, reject) => {
+      const prompt = { id: ++promptId, message: request.message, type: request.type,
+        ...(request.type === 'select' ? { options: request.options.map(({ id, label }) => ({ id, label })) }
+          : { placeholder: request.placeholder }) }
+      const cancellation = request.signal ? AbortSignal.any([signal, request.signal]) : signal
+      if (cancellation.aborted) { reject(cancellation.reason); return }
+      const clear = () => {
+        cancellation.removeEventListener('abort', cancel)
+        if (active.view.prompt?.id === prompt.id) {
+          delete active.view.prompt
+          delete active.answer
+        }
+      }
+      const cancel = () => { clear(); reject(cancellation.reason) }
+      cancellation.addEventListener('abort', cancel, { once: true })
+      active.view.prompt = prompt
+      active.answer = value => { clear(); resolve(value) }
+    }),
+    notify: event => {
+      if (event.type === 'auth_url' || event.type === 'device_code') {
+        const url = new URL(event.type === 'auth_url' ? event.url : event.verificationUri)
+        if (url.protocol === 'https:' && !url.username && !url.password) {
+          active.url = url.href
+          active.view.canOpen = true
+        }
+        if (event.type === 'device_code') active.view.deviceCode = event.userCode
+      }
+    },
+  }).catch(() => done({ error: signal.aborted ? 'Autenticación cancelada.' : 'No se pudo completar la autenticación.' }))
+    .finally(() => { clearTimeout(timeout); login = undefined; done({ login: {} }) })
+}
+export function cancelCatalogLogin() { login?.controller.abort() }
+
+function endpointUrl(value: string) {
+  const url = new URL(value)
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (!((url.protocol === 'http:' && loopback) || url.protocol === 'https:') ||
+      url.username || url.password || url.hash || url.search) throw new Error('Invalid URL')
+  return url.href.replace(/\/+$/, '')
+}
+
+async function discover(endpoint: Endpoint, credentials: CredentialStore): Promise<CatalogModel[]> {
+  const stored = await credentials.read(endpoint.id)
+  const headers = stored?.type === 'api_key' && stored.key ? { Authorization: 'Bearer ' + stored.key } : undefined
+  const signal = AbortSignal.timeout(9000)
+  const get = async (url: string, body?: object) => {
+    const response = await fetch(url, {
+      headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, signal, redirect: 'error',
+      method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+    })
+    if (!response.ok) throw new Error('Catalog request failed')
+    return response.json()
+  }
+  const data = await get(endpoint.url + '/models')
+  if (!Array.isArray(data?.data) || data.data.length > 20000) throw new Error('Invalid model list')
+  const models: CatalogModel[] = data.data.flatMap((entry: { id?: unknown; name?: unknown } | null) => {
+    if (typeof entry?.id !== 'string' || !entry.id || entry.id.length > 512) return []
+    return [{
+      id: JSON.stringify([endpoint.id, entry.id]), modelId: entry.id, provider: endpoint.id,
+      name: typeof entry.name === 'string' ? entry.name.slice(0, 512) : entry.id,
+      api: 'openai-completions', source: 'Endpoint /models', available: true, retired: false, levels: [],
+    }]
+  })
+  const root = endpoint.url.replace(/\/v1$/i, '')
+  const positive = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+  if (endpoint.kind === 'lm-studio') {
+    const native = await get(root + '/api/v1/models').catch(() => undefined)
+    const entries: Record<string, any>[] = Array.isArray(native?.models) ? native.models.filter((m: unknown) => m && typeof m === 'object') : []
+    for (const model of models) {
+      const entry = entries.find(m => m.key === model.modelId ||
+        (Array.isArray(m.loaded_instances) && m.loaded_instances.some((instance: any) => instance?.id === model.modelId)))
+      if (!entry) continue
+      if (entry.type === 'embedding') { model.available = false; continue }
+      const loaded = Array.isArray(entry.loaded_instances) ? entry.loaded_instances : []
+      const instance = loaded.find(i => i?.id === model.modelId) ?? (loaded.length === 1 ? loaded[0] : undefined)
+      model.context = positive(entry.max_context_length)
+      model.effectiveContext = positive(instance?.config?.context_length)
+      if (typeof entry.display_name === 'string') model.name = entry.display_name.slice(0, 512)
+      if (typeof entry.capabilities?.vision === 'boolean') model.input = entry.capabilities.vision ? ['text', 'image'] : ['text']
+      if (typeof entry.capabilities?.trained_for_tool_use === 'boolean') model.modelTools = entry.capabilities.trained_for_tool_use
+      if (Array.isArray(entry.capabilities?.reasoning?.allowed_options)) model.reasoning = true
+      model.source += ' + LM Studio /api/v1/models'
+    }
+  }
+  if (endpoint.kind === 'ollama') {
+    const active = await get(root + '/api/ps').catch(() => undefined)
+    const running: { name: string; context_length: unknown }[] = Array.isArray(active?.models) ? active.models : []
+    for (let i = 0; i < models.length && !signal.aborted; i += 6) {
+      await Promise.all(models.slice(i, i + 6).map(async model => {
+        const details = await get(root + '/api/show', { model: model.modelId }).catch(() => undefined)
+        model.effectiveContext = positive(running.find(m => m?.name === model.modelId)?.context_length)
+        if (!details) return
+        const architecture = details.model_info?.['general.architecture']
+        if (typeof architecture === 'string') model.context = positive(details.model_info[architecture + '.context_length'])
+        if (Array.isArray(details.capabilities)) {
+          if (!details.capabilities.includes('completion')) model.available = false
+          model.input = details.capabilities.includes('vision') ? ['text', 'image'] : ['text']
+          model.modelTools = details.capabilities.includes('tools')
+          model.reasoning = details.capabilities.includes('thinking')
+        }
+        const effortValue = (value: unknown) =>
+          typeof value === 'boolean' ? (value ? 'on' : 'off') : typeof value === 'string' && value.trim() ? value : undefined
+        if (Array.isArray(details.thinking?.values)) {
+          const levels = details.thinking.values.map(effortValue).filter((value: unknown): value is string => typeof value === 'string')
+          model.levels = [...new Set<string>(levels)]
+          model.defaultEffort = effortValue(details.thinking.default)
+          if (model.levels.length) model.reasoning = model.levels.some(level => level !== 'off')
+        }
+        model.source += ' + Ollama /api/show'
+      }))
+    }
+  }
+  return models.filter(m => m.available)
+
+}
+
+// Pi resolves credentials first. These official no-inference endpoints verify providers
+// whose native Pi availability check establishes only that a key is configured.
+const keyChecks = new Map<string, { url: string; headers: (key: string) => Record<string, string> }>([
+  ['anthropic', { url: 'https://api.anthropic.com/v1/models?limit=1', headers: key => ({
+    'x-api-key': key, 'anthropic-version': '2026-10-21',
+  }) }],
+  ['openai', { url: 'https://api.openai.com/v1/models', headers: key => ({ Authorization: 'Bearer ' + key }) }],
+  ['google', { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers: key => ({ 'x-goog-api-key': key }) }],
+  ['deepseek', { url: 'https://api.deepseek.com/models', headers: key => ({ Authorization: 'Bearer ' + key }) }],
+])
+
+export async function createCatalog(send: (reply: CatalogReply) => void, repo: Repositories) {
+  const dir = path.join(app.getPath('userData'), 'pi-cas-v1')
+  await mkdir(dir, { recursive: true })
+  let settings = repo.catalog()
+  const credentials = encryptedCredentials(path.join(dir, 'credentials.bin'))
+  await credentials.list()
+  const runtime = await ModelRuntime.create({
+    credentials, refreshOnCreate: false, modelsPath: path.join(dir, 'pi-models-config.json'), modelsStorePath: path.join(dir, 'pi-models.json'),
+  })
+  const failures = new Set<string>()
+  const checked = new Map<string, boolean>()
+  const rejected = new Set<string>()
+  const verify = async (id: string) => {
+    const signal = AbortSignal.timeout(8000)
+    checked.delete(id)
+    rejected.delete(id)
+    try {
+      const auth = await runtime.getAuth(id, { signal })
+      if (!auth) { rejected.add(id); return }
+      if (runtime.isUsingOAuth(id)) { checked.set(id, true); return }
+      const check = keyChecks.get(id)
+      if (!check || !auth.auth.apiKey) return
+      const response = await fetch(check.url, { headers: check.headers(auth.auth.apiKey), signal, redirect: 'error' })
+      await response.body?.cancel()
+      checked.set(id, response.ok)
+      if (!response.ok) rejected.add(id)
+    } catch {
+      rejected.add(id)
+    }
+  }
+  let cached = new Map(settings.models.map(model => [model.id, { ...model, available: false }]))
+  let chain = Promise.resolve()
+  const enqueue = <T>(fn: () => Promise<T>) => {
+    const work = chain.then(fn)
+    chain = work.then(() => {}, () => {})
+    return work
+  }
+  const enabled = (id: string) => !settings.disabled.includes(id)
+  const refresh = async (id?: string, force = false) => {
+    const stored = new Set((await credentials.list()).map(p => p.providerId))
+    const ids = runtime.getProviders().map(p => p.id).filter(p => enabled(p) && (!id || id === p) && stored.has(p))
+    if (ids.length) {
+      await Promise.all(ids.filter(p => keyChecks.has(p) || runtime.isUsingOAuth(p)).map(verify))
+      const result = await runtime.refresh({ providers: ids, allowNetwork: true, force, signal: AbortSignal.timeout(18000) })
+      for (const p of ids) {
+        const failed = result.aborted || result.errors.has(p)
+        if (failed) failures.add(p)
+        else failures.delete(p)
+      }
+    }
+    await Promise.all(settings.endpoints.filter(p => enabled(p.id) && (!id || id === p.id)).map(async p => {
+      try {
+        const models = await discover(p, credentials)
+        for (const model of cached.values()) if (model.provider === p.id) cached.set(model.id, { ...model, retired: true, available: false })
+        for (const model of models) cached.set(model.id, model)
+        checked.set(p.id, true)
+        failures.delete(p.id)
+      } catch {
+        checked.set(p.id, false)
+        failures.add(p.id)
+      }
+    }))
+  }
+  const snapshot = async (): Promise<Catalog> => {
+    const stored = new Map((await credentials.list()).map(p => [p.providerId, p.type]))
+    const available = new Set(runtime.getAvailableSnapshot().map(m => JSON.stringify([m.provider, m.id])))
+    const providers: Catalog['providers'] = runtime.getProviders().map(p => {
+      const configured = stored.has(p.id)
+      return {
+        id: p.id, name: p.name, enabled: enabled(p.id), configured, method: stored.get(p.id),
+        authenticated: checked.get(p.id) ?? false,
+        available: configured && enabled(p.id) && !failures.has(p.id) && !rejected.has(p.id) &&
+          runtime.getModels(p.id).some(m => available.has(JSON.stringify([p.id, m.id]))),
+        oauth: !!p.auth.oauth, subscription: !!p.auth.oauth?.isSubscription, apiKey: !!p.auth.apiKey?.login,
+        error: failures.has(p.id) ? 'Falló la actualización del catálogo.' : undefined,
+      }
+    })
+    providers.push(...settings.endpoints.map(p => ({
+      id: p.id, name: p.name, custom: p.url, kind: p.kind, method: stored.get(p.id), enabled: enabled(p.id), configured: true,
+      authenticated: stored.has(p.id) && checked.get(p.id) === true,
+      available: enabled(p.id) && checked.get(p.id) === true, oauth: false, subscription: false, apiKey: true,
+      error: failures.has(p.id) ? 'El endpoint no respondió con un catálogo válido.' : undefined,
+    })))
+    const statuses = new Map(providers.map(p => [p.id, p]))
+    const models = new Map<string, CatalogModel>()
+    for (const m of runtime.getModels()) {
+      const id = JSON.stringify([m.provider, m.id])
+      models.set(id, {
+        id, modelId: m.id, provider: m.provider, name: m.name, api: m.api, source: 'Pi',
+        available: available.has(id) && !!statuses.get(m.provider)?.available, retired: false,
+        context: m.contextWindow > 0 ? m.contextWindow : undefined,
+        output: m.maxTokens > 0 ? m.maxTokens : undefined, input: [...m.input], outputModes: ['text'], reasoning: m.reasoning,
+        cache: m.promptCache ? true : undefined, streaming: true, cost: m.cost,
+        levels: getSupportedThinkingLevels(m),
+      })
+    }
+    for (const m of cached.values()) {
+      if (models.has(m.id)) continue
+      const endpoint = settings.endpoints.some(p => p.id === m.provider)
+      const retired = m.retired || (!endpoint && !failures.has(m.provider))
+      models.set(m.id, { ...m, retired, available: endpoint && !retired && !!statuses.get(m.provider)?.available })
+    }
+    cached = new Map([...models].filter(([, m]) => m.provider.startsWith('cas-')))
+    const persisted = [...cached.values()].map(m => ({ ...m, available: false }))
+    if (JSON.stringify(persisted) !== JSON.stringify(settings.models)) {
+      repo.cache(persisted)
+      settings.models = persisted
+    }
+    return { providers, models: [...models.values()] }
+  }
+
+  const report = async () => send({ catalog: await snapshot() })
+  const background = () => void enqueue(async () => { await refresh(); await report() })
+    .catch(() => send({ error: 'No se pudo actualizar el catálogo de Pi.' }))
+  const timer = setInterval(background, 30 * 60_000)
+  timer.unref()
+  background()
+
+  const request = async (req: CatalogRequest): Promise<CatalogReply> => {
+    if (req.action === 'status') return { login: login?.view ?? {} }
+    if (req.action === 'cancel') { cancelCatalogLogin(); return {} }
+    if (req.action === 'answer') {
+      const prompt = login?.view.prompt
+      if (!prompt || prompt.id !== req.prompt || !login?.answer || !req.value.trim() ||
+          (prompt.options && !prompt.options.some(option => option.id === req.value))) throw new Error('Invalid prompt')
+      login.answer(req.value)
+      return {}
+    }
+    if (req.action === 'openAuth') {
+      if (login?.url) await shell.openExternal(login.url)
+      return {}
+    }
+    return enqueue(async () => {
+      const id = 'id' in req ? req.id : undefined
+      const endpoint = settings.endpoints.find(p => p.id === id)
+      const provider = id ? runtime.getProvider(id) : undefined
+      if (id && !endpoint && !provider) throw new Error('Unknown provider')
+      switch (req.action) {
+        case 'login':
+          if (!enabled(req.id) || (req.method === 'oauth' ? !provider?.auth.oauth : !endpoint && !provider?.auth.apiKey?.login)) throw new Error('Unsupported method')
+          startLogin(async interaction => {
+            if (endpoint) {
+              const key = await interaction.prompt({ type: 'secret', message: 'Clave de API' })
+              await credentials.modify(req.id, async () => ({ type: 'api_key', key }))
+            } else {
+              await runtime.login(req.id, req.method, interaction)
+            }
+            await enqueue(async () => { await refresh(req.id, true); await report() })
+          }, send)
+          break
+        case 'logout':
+          if (login) throw new Error('Login in progress')
+          if (endpoint) await credentials.delete(req.id)
+          else await runtime.logout(req.id)
+          checked.delete(req.id)
+          rejected.delete(req.id)
+          failures.delete(req.id)
+          if (endpoint) await refresh(req.id, true)
+          break
+        case 'check':
+          await refresh(req.id, true)
+          break
+        case 'enable':
+          repo.setProvider(req.id, req.enabled)
+          settings = repo.catalog()
+          if (req.enabled) await refresh(req.id)
+          break
+        case 'remove':
+          if (!endpoint || login) throw new Error('Cannot remove provider')
+          await credentials.delete(req.id)
+          repo.dropEndpoint(req.id)
+          settings = repo.catalog()
+          break
+        case 'endpoint': {
+          if (login || (id && !endpoint)) throw new Error('Cannot edit endpoint')
+          const url = endpointUrl(req.url)
+          if (endpoint && endpoint.url !== url) await credentials.delete(endpoint.id)
+          const next = { id: endpoint?.id ?? 'cas-' + randomUUID(), name: req.name.trim(), url, kind: req.kind }
+          repo.putEndpoint(next)
+          settings = repo.catalog()
+          await refresh(next.id, true)
+          break
+        }
+        case 'refresh': await refresh(undefined, true); break
+      }
+      return { catalog: await snapshot(), login: login?.view ?? {} }
+    })
+  }
+
+  return { request, close: async () => { clearInterval(timer); cancelCatalogLogin(); await chain; await runtime.settleCredentialWrites() } }
+}

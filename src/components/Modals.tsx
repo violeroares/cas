@@ -1,7 +1,8 @@
+import { DefaultModelSetting, ProvidersSettings } from './CatalogSettings'
 import { EnvModal } from './EnvModal'
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
-import { USER, EFFORTS, MODELS, PERMS } from '../data'
+import { USER, PERMS } from '../data'
 import { closeModal, createConv, createProject, deleteConv, getState, go, openMenu, openModal, set, setPref, toast, updateConv, updateProject, useS } from '../store'
 import { Overlay, Toggle } from './ui'
 import { ProjectSettings } from '../views/Project'
@@ -18,7 +19,6 @@ export function SearchModal({ tab }: { tab: string }) {
   if (t === 'Code') items.push(...cs.filter(c => c.kind === 'code').map(fromC))
   if (t === 'Todo' || t === 'Proyectos') items.push(...projects.filter(p => p.name.toLowerCase().includes(l)).map(p => ({ icon: 'projects', label: p.name, run: () => go({ n: 'project', id: p.id }, 'chat') })))
   if (t === 'Programadas') items.push(...arts.map(x => ({ icon: 'clock', label: x.name, hint: x.when, run: () => go({ n: 'scheduled' }) })))
-  if (t === 'Artefactos') items.push(...['Prototipo de panel — v2.4', 'Guía de bienvenida', 'Contador interactivo'].filter(x => x.toLowerCase().includes(l)).map(x => ({ icon: 'file', label: x, run: () => go({ n: 'library' }) })))
   const actions = t === 'Todo' && !q ? [{ icon: 'chat', label: 'Nueva sesión', run: () => go({ n: 'home' }) }] : []
   const all: { icon: string; label: string; hint?: string; run: () => void }[] = [...items.slice(0, 9), ...actions]
   const run = (i: number) => { all[i]?.run(); closeModal() }
@@ -35,7 +35,7 @@ export function SearchModal({ tab }: { tab: string }) {
   </div></Overlay>
 }
 
-const NAV: (string | [string, string])[][] = [[['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu Claude', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Bienestar', 'heart']], [['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
+const NAV: (string | [string, string])[][] = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Bienestar', 'heart']], [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
 const Row = ({ t, d, children }: { t: string; d?: ReactNode; children?: ReactNode }) => <div className="setrow"><div className="tx">{t}{d && <small>{d}</small>}</div>{children}</div>
 const Dd = ({ value, opts, on }: { value: string; opts: string[]; on: (v: string) => void }) => <button className="dd" onClick={e => openMenu(e.currentTarget, opts.map(o => ({ label: o, checked: o === value, onClick: () => on(o) })), 230)}>{value}<Icon n="chevD" s={12} /></button>
 
@@ -46,7 +46,7 @@ export function SettingsModal({ section }: { section: string }) {
     Cuenta: <><h3>Perfil</h3>
       <Row t="Foto de perfil"><span className="av" style={{ width: 46, height: 46, fontSize: 14 }}>CO</span></Row>
       <Row t="Nombre completo"><input className="input" style={{ width: 260 }} value={p.fullName} onChange={e => setPref('fullName', e.target.value)} /></Row>
-      <Row t="¿Cómo quieres que Claude te llame?"><input className="input" style={{ width: 260 }} value={p.callMe} onChange={e => setPref('callMe', e.target.value)} /></Row>
+      <Row t="¿Cómo quieres que CAS te llame?"><input className="input" style={{ width: 260 }} value={p.callMe} onChange={e => setPref('callMe', e.target.value)} /></Row>
       <T k="greet" t="Saludarte por tu nombre en esta aplicación" /><Row t="¿Qué describe mejor tu trabajo?"><Dd value={p.work} opts={['Seleccionar', 'Desarrollo', 'Diseño', 'Investigación', 'Otro']} on={v => setPref('work', v)} /></Row>
       <Row t="ID de la organización"><span className="gray" style={{ color: 'var(--muted)' }}>a1b2c3d4-0000-0000-0000-000000000000</span></Row>
       <h3 className="sec2">Verificación en dos pasos</h3><div style={{ color: 'var(--muted)', fontSize: 13 }}>Te enviaremos un código por SMS a tu teléfono para confirmar tu identidad cuando inicies sesión.</div>
@@ -72,24 +72,25 @@ export function SettingsModal({ section }: { section: string }) {
       <Row t="Mensajes emergentes"><Dd value={p.toasts} opts={['Cerrar automáticamente', 'Mantener abiertos']} on={v => setPref('toasts', v)} /></Row>
       <T k="virtual" t="Conversaciones dinámicas (virtualización)" d="Los lectores de pantalla no pueden acceder a los mensajes que no están cargados. Para acceder al esquema completo de cualquier conversación, presiona Ctrl K y escribe “Esquema de la conversación”." />
       <T k="scrollSend" t="Desplazarse al final al enviar" d="Desactiva esta opción para quedarte en la parte que estás leyendo." /><T k="hotkeys" t="Atajos de una sola tecla" d="Empieza a escribir en cualquier lugar para redactar un mensaje y presiona / para buscar en una lista." /></>,
-    'Tu Claude': <><h3>Tu Claude</h3><Row t="Instrucciones personales" d="Claude las seguirá en todos tus chats"><span /></Row><textarea className="input" placeholder="Ej.: responde de forma concisa y con ejemplos…" value={p.instr} onChange={e => setPref('instr', e.target.value)} /><T k="memory" t="Memoria" d="Claude recuerda detalles de tus chats" /><Row t="Borrar memoria"><button className="btn danger" onClick={() => toast('Memoria borrada')}>Borrar</button></Row></>,
+    'Tu CAS': <><h3>Tu CAS</h3><Row t="Instrucciones personales" d="Preferencias para tus chats"><span /></Row><textarea className="input" placeholder="Ej.: responde de forma concisa y con ejemplos…" value={p.instr} onChange={e => setPref('instr', e.target.value)} /><T k="memory" t="Memoria" d="Recordar detalles de tus chats" /><Row t="Borrar memoria"><button className="btn danger" onClick={() => toast('Memoria borrada')}>Borrar</button></Row></>,
     Capacidades: <><h3>Capacidades</h3><T k="webSearch" t="Búsqueda web" /><T k="artifacts" t="Artefactos" d="Crea contenido interactivo junto al chat" /><T k="thinking" t="Pensamiento extendido" />
-      <Row t="Modelo predeterminado"><Dd value={MODELS.find(m => m.id === def.model)!.name} opts={MODELS.map(m => m.name)} on={v => set({ defaults: { ...def, model: MODELS.find(m => m.name === v)!.id } })} /></Row>
-      <Row t="Esfuerzo predeterminado"><Dd value={def.effort} opts={EFFORTS} on={v => set({ defaults: { ...def, effort: v } })} /></Row></>,
-    Notificaciones: <><h3>Notificaciones</h3><T k="notif" t="Notificaciones de escritorio" d="Avisar cuando una respuesta termine" /><T k="sound" t="Sonidos" /><Row t="Probar notificación"><button className="btn" onClick={() => (window as any).desktop?.notify('Claude', 'Notificación de prueba')}>Enviar prueba</button></Row></>,
+    </>,
+    Proveedores: <ProvidersSettings />,
+    General: <><h3>General</h3><DefaultModelSetting /></>,
+    Notificaciones: <><h3>Notificaciones</h3><T k="notif" t="Notificaciones de escritorio" d="Avisar cuando una respuesta termine" /><T k="sound" t="Sonidos" /><Row t="Probar notificación"><button className="btn" onClick={() => (window as any).desktop?.notify('CAS', 'Notificación de prueba')}>Enviar prueba</button></Row></>,
     Privacidad: <><h3>Privacidad</h3><T k="trainData" t="Ayudar a mejorar Chris Agent Studio" d="Permitir el uso de tus chats para entrenamiento" /><T k="location" t="Metadatos de ubicación" /><Row t="Exportar datos"><button className="btn" onClick={() => toast('Exportación solicitada')}>Exportar</button></Row><Row t="Eliminar todos los chats"><button className="btn danger" onClick={() => { set(s => ({ convs: s.convs.filter(c => c.kind !== 'chat') })); toast('Chats eliminados') }}>Eliminar</button></Row></>,
     Bienestar: <><h3>Bienestar</h3><T k="breaks" t="Recordatorios de descanso" d="Sugerir pausas durante sesiones largas" /></>,
     Plugins: <><h3>Plugins</h3>{plugins.map(x => <Row key={x.id} t={x.name} d={x.desc}><Toggle on={x.on} onChange={v => set(s => ({ plugins: s.plugins.map(y => y.id === x.id ? { ...y, on: v } : y) }))} /></Row>)}</>,
     Code: <><h3>Code</h3><Row t="Modo de permisos predeterminado"><Dd value={def.perm} opts={PERMS.map(x => x.id)} on={v => set({ defaults: { ...def, perm: v } })} /></Row><Row t="Prefijo de ramas"><input className="input" style={{ width: 200 }} value={p.branchPrefix} onChange={e => setPref('branchPrefix', e.target.value)} /></Row><T k="autoArchive" t="Archivar sesiones al fusionar el PR" /><T k="keepAwake" t="Mantener el equipo activo durante tareas" /><T k="remote" t="Control remoto por defecto" /><T k="hooks" t="Permitir hooks del proyecto" /></>,
-    'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Icono en la bandeja" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row><Row t="Restablecer datos del prototipo"><button className="btn danger" onClick={() => { localStorage.clear(); location.reload() }}>Restablecer</button></Row></>,
+    'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Icono en la bandeja" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row></>,
   }
-  const cur = section === 'desktop' ? 'Aplicación de escritorio' : section
+  const cur = section === 'Modelos' ? 'Proveedores' : section === 'desktop' ? 'Aplicación de escritorio' : section
   const filt = (n: string) => !q || n.toLowerCase().includes(q.toLowerCase())
   return <Overlay><div className="modal setm" role="dialog" aria-label="Configuración">
     <div className="hd"><span>Configuración</span><button className="ib" aria-label="Cerrar" onClick={closeModal}><Icon n="x" s={16} /></button></div>
     <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch"><Icon n="search" s={15} /><input placeholder="Buscar" value={q} onChange={e => setQ(e.target.value)} /></label>
       {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => filt(n as string) && <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => openModal({ k: 'settings', s: n as string })}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
-      <div className="api"><span>Claves de API</span><Icon n="extern" s={14} /></div></nav>
+      <button className="api" onClick={() => openModal({ k: 'settings', s: 'Proveedores' })}><span>Claves de API</span><Icon n="chevR" s={14} /></button></nav>
       <div className="scont">{body[cur]}</div></div></div></Overlay>
 }
 

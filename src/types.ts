@@ -35,7 +35,7 @@ export interface PThread { id: string; title: string; sub: string; status: 'runn
 export interface PFile { id: string; name: string; sub: string; kind: 'folder' | 'file' | 'artifact'; age: string }
 export interface Project {
   id: string; name: string; desc: string; instructions: string; goal: string; icon: string; color: string; pinned?: boolean; updated: number; archived?: boolean
-  models: { coord: string; threads: string; effort: string }; autoContinue: boolean; notif: { done: boolean; attention: boolean }; autoMemory: boolean
+  models: { coord: string; coordEffort?: string; threads: string; effort: string }; autoContinue: boolean; notif: { done: boolean; attention: boolean }; autoMemory: boolean
   env: { cloud: string; repos: string[]; local: boolean; folders: string[]; defaultFolder: number }
   chat: PChat[]; threads: PThread[]; artifacts: { id: string; title: string; age: string; isNew?: boolean }[]; files: PFile[]
 }

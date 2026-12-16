@@ -1,51 +1,159 @@
 import { app, BrowserWindow, ipcMain, nativeTheme, dialog, shell, Notification } from 'electron'
 import path from 'node:path'
-import fs from 'node:fs'
+import type { IpcMainInvokeEvent } from 'electron'
+import { openDatabase } from './database'
+import { repositories } from './repositories'
+import { importBrowser, importFiles } from './legacy-import'
+import { persistenceRequest } from './persistence-ipc'
+import { pathToFileURL } from 'node:url'
+import { cancelCatalogLogin, createCatalog } from './catalog'
+import { validCatalogRequest } from './catalog-ipc'
+const __dirname = import.meta.dirname
+const appPage = path.join(__dirname, '../dist/index.html')
+const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
+const trustedUrl = new URL(devPage ?? pathToFileURL(appPage).href).href
+let catalog: ReturnType<typeof createCatalog> | undefined
 
 // Mínimo medido en la referencia: cliente 598x393 lógicos.
 const MIN_W = 598, MIN_H = 393
-interface WinState { x?: number; y?: number; width: number; height: number; maximized: boolean }
-const stateFile = () => path.join(app.getPath('userData'), 'window-state.json')
-function loadState(): WinState {
-  try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')) } catch { return { width: 1280, height: 800, maximized: false } }
-}
+let database: ReturnType<typeof openDatabase> | undefined
+let repo: ReturnType<typeof repositories> | undefined
+let starting = true
+let rendererReady = false
+let closing = false
+let tokenSequence = 0
 let win: BrowserWindow | null = null
 const symbol = () => (nativeTheme.shouldUseDarkColors ? '#e8e8e8' : '#1f1f1f')
 const bg = () => (nativeTheme.shouldUseDarkColors ? '#191919' : '#fdfdfd')
 
 function create() {
-  const st = loadState()
+  const st = repo?.window() ?? { width: 1280, height: 800, maximized: false }
   win = new BrowserWindow({
     icon: path.join(__dirname, '../build/icon.ico'),
     x: st.x, y: st.y, width: st.width, height: st.height, minWidth: MIN_W, minHeight: MIN_H, useContentSize: true,
     title: 'Chris Agent Studio', backgroundColor: bg(), titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: symbol(), height: 44 },
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   win.setMenuBarVisibility(false)
   if (st.maximized) win.maximize()
   let t: NodeJS.Timeout | undefined
   const save = (now = false) => {
     clearTimeout(t)
-    const run = () => { if (!win || win.isDestroyed()) return; try { fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })) } catch (e) { console.error('window-state', e) } }
+    const run = () => { if (!win || win.isDestroyed()) return; try { repo?.setWindow({ ...win.getNormalBounds(), maximized: win.isMaximized() }) } catch { console.error('No se pudo guardar el estado de ventana.') } }
     now ? run() : (t = setTimeout(run, 300))
   }
-  win.on('close', () => save(true))
+  win.on('close', event => {
+    save(true)
+    if (closed) return
+    event.preventDefault()
+    app.quit()
+  })
   for (const ev of ['resize', 'move', 'maximize', 'unmaximize'] as const) win.on(ev as any, () => save())
   win.on('maximize', () => win?.webContents.send('win:maximized', true))
   win.on('unmaximize', () => win?.webContents.send('win:maximized', false))
-  const dev = process.env.VITE_DEV_SERVER_URL
-  if (dev) win.loadURL(dev); else win.loadFile(path.join(__dirname, '../dist/index.html'))
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' } })
+  win.webContents.on('will-navigate', event => event.preventDefault())
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.on('closed', cancelCatalogLogin)
+  if (devPage) void win.loadURL(devPage)
+  else void win.loadFile(appPage)
 }
-ipcMain.handle('theme:set', (_e, t: 'light' | 'dark' | 'system') => {
+ipcMain.handle('theme:set', (event, t: unknown) => {
+  if (!trusted(event) || (t !== 'light' && t !== 'dark' && t !== 'system')) return nativeTheme.shouldUseDarkColors
   nativeTheme.themeSource = t
   win?.setTitleBarOverlay?.({ color: '#00000000', symbolColor: symbol(), height: 44 }); win?.setBackgroundColor(bg())
   return nativeTheme.shouldUseDarkColors
 })
-ipcMain.handle('dialog:folder', async () => { const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0] })
-ipcMain.handle('notify', (_e, title: string, body: string) => { new Notification({ title, body }).show() })
-ipcMain.handle('win:zoom', (_e, f: number) => { win?.webContents.setZoomFactor(f) })
+ipcMain.handle('dialog:folder', async event => {
+  if (!trusted(event) || !win) return null
+  const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+  return result.canceled ? null : result.filePaths[0]
+})
+ipcMain.handle('notify', (event, title: unknown, body: unknown) => {
+  if (trusted(event) && typeof title === 'string' && title.length <= 200 && typeof body === 'string' && body.length <= 2000) {
+    new Notification({ title, body }).show()
+  }
+})
+ipcMain.handle('win:zoom', (event, factor: unknown) => {
+  if (trusted(event) && typeof factor === 'number' && factor >= .5 && factor <= 3) win?.webContents.setZoomFactor(factor)
+})
 app.setAppUserModelId('com.chris.agentstudio')
-app.whenReady().then(create)
-app.on('window-all-closed', () => app.quit())
+function trusted(event: IpcMainInvokeEvent) {
+  return event.sender === win?.webContents && event.senderFrame === event.sender.mainFrame &&
+    event.senderFrame?.url.split('#')[0] === trustedUrl
+}
+ipcMain.handle('persistence:request', (event, input: unknown) => {
+  if (!trusted(event) || !repo) return { error: 'Solicitud de persistencia inválida.' }
+  return persistenceRequest(repo, input)
+})
+ipcMain.handle('catalog:request', async (event, value: unknown) => {
+  if (!trusted(event) || !repo || !validCatalogRequest(value)) {
+    return { error: 'Solicitud de catálogo inválida.' }
+  }
+  try {
+    catalog ??= createCatalog(reply => {
+      if (win && !win.isDestroyed()) win.webContents.send('catalog:update', reply)
+    }, repo).catch(error => { catalog = undefined; throw error })
+    return await (await catalog).request(value)
+  } catch {
+    return { error: 'No se pudo completar la operación de Pi. Revisá la configuración y volvé a intentar.' }
+  }
+})
+let closed = false
+app.setPath('userData', path.join(app.getPath('appData'), 'Chris Agent Studio CAS'))
+if (!app.requestSingleInstanceLock()) app.quit()
+else void app.whenReady().then(async () => {
+  const profile = app.getPath('userData')
+  database = openDatabase(profile)
+  repo = repositories(database)
+  await importFiles(profile, repo)
+  await importBrowser(repo, pathToFileURL(appPage).href, devPage)
+  starting = false
+  create()
+}).catch(() => {
+  dialog.showErrorBox('Chris Agent Studio', 'No se pudo abrir o migrar la configuración. Los datos originales se conservaron. Volvé a iniciar CAS para reintentar.')
+  app.quit()
+})
+ipcMain.on('persistence:ready', event => { if (trusted(event)) rendererReady = true })
+function drainRenderer() {
+  if (!rendererReady || !win || win.isDestroyed() || win.webContents.isDestroyed()) return Promise.resolve()
+  const target = win.webContents
+  const token = ++tokenSequence
+  return new Promise<void>((resolve, reject) => {
+    const done = (success: boolean) => {
+      clearTimeout(timeout)
+      ipcMain.removeListener('persistence:flushed', receive)
+      if (success) resolve()
+      else reject(new Error('Renderer flush failed'))
+    }
+    const timeout = setTimeout(() => done(false), 5000)
+    const receive = (event: IpcMainInvokeEvent, replyToken: number, success: unknown) => {
+      if (replyToken === token && trusted(event)) done(success === true)
+    }
+    ipcMain.on('persistence:flushed', receive)
+    try { target.send('persistence:flush', token) } catch { done(false) }
+  })
+}
+
+app.on('before-quit', event => {
+  if (closed) return
+  event.preventDefault()
+  if (closing) return
+  closing = true
+  void drainRenderer().then(async () => {
+    const service = await catalog?.catch(() => undefined)
+    await service?.close().catch(() => {})
+    closed = true
+    win?.close()
+    repo = undefined
+    database?.close()
+    app.quit()
+  }).catch(() => {
+    closing = false
+    dialog.showErrorBox('Chris Agent Studio', 'No se pudo completar el guardado. Volvé a intentar cerrar CAS.')
+  })
+})
+app.on('window-all-closed', () => { if (!starting && !closing) app.quit() })

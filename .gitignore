@@ -39,3 +39,19 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Datos locales de CAS y Pi
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+credentials.bin*
+window-state.json
+pi-cas-v1/
+Local Storage/
+Session Storage/

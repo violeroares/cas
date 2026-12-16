@@ -3,7 +3,7 @@ import { Icon } from '../icons'
 import { closeMenu, closeModal, useS } from '../store'
 import type { MenuItem } from '../types'
 
-export const Toggle = ({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) => <button role="switch" aria-checked={on} className={'tg' + (on ? ' on' : '')} onClick={() => onChange(!on)} />
+export const Toggle = ({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) => <button role="switch" aria-label={label} disabled={disabled} aria-checked={on} className={'tg' + (on ? ' on' : '')} onClick={() => onChange(!on)} />
 export const IB = ({ icon, tip, kbd, on, onClick, disabled, s = 16, ring, tipr }: { icon: string; tip?: string; kbd?: string; on?: boolean; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; s?: number; ring?: boolean; tipr?: boolean }) =>
   <button className={'ib' + (on ? ' on' : '') + (ring ? ' ring' : '')} data-tip={tip} data-kbd={kbd} data-tipr={tipr ? '' : undefined} aria-label={tip} onClick={onClick} disabled={disabled}><Icon n={icon} s={s} /></button>
 
@@ -20,8 +20,19 @@ function Items({ items, depth, onSub }: { items: MenuItem[]; depth: number; onSu
     if (it.search) return <label key="search" className="msearch"><Icon n="search" s={15} /><input ref={el => { if (el && !el.dataset.f) { el.dataset.f = "1"; setTimeout(() => el.focus(), 40) } }} aria-label={it.label ?? 'Buscar'} placeholder={it.label ?? 'Buscar'} value={q} onChange={e => setQ(e.target.value)} /></label>
     if (it.note) return <div key={i} className="mnote">{it.note}</div>
     return <button key={i} className={'mi' + (it.sub ? ' two' : '') + (it.danger ? ' danger' : '')} disabled={it.disabled}
+      aria-haspopup={it.items ? true : undefined}
+      onKeyDown={event => {
+        if (it.items && event.key === 'ArrowRight') {
+          event.preventDefault()
+          event.currentTarget.click()
+        }
+      }}
       onMouseEnter={e => onSub(it.items ? e.currentTarget : null, it.items ? it : null)}
-      onClick={() => { if (it.items) return; if (it.toggle !== undefined) { it.onToggle?.(!it.toggle); return } if (!it.keep) closeMenu(); it.onClick?.() }}>
+      onClick={event => { if (it.items) {
+        onSub(event.currentTarget, it)
+        if (event.detail === 0) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.msub .mi:not(:disabled)')?.focus())
+        return
+      } if (it.toggle !== undefined) { it.onToggle?.(!it.toggle); return } if (!it.keep) closeMenu(); it.onClick?.() }}>
       {it.box !== undefined && <span className={'cbx' + (it.box ? ' on' : '')}>{it.box && <Icon n="check" s={13} />}</span>}
       {it.icon && <Icon n={it.icon} s={16} />}
       <span className="txt">{it.label}{it.pill && <span className="pill2"><Icon n="info" s={11} />{it.pill.text}</span>}{it.sub && <small>{it.sub}</small>}</span>

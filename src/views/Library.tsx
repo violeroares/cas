@@ -16,13 +16,6 @@ type Art = { id: string; title: string; kind: string; opened: string; pub?: bool
 const KINDS: [string, string, string, string, string, boolean?][] = [
   ['doc', 'Documentos', 'file', '#cfe3fb', '#2a73d9'], ['slides', 'Diapositivas', 'slideI', '#fbd9c8', '#b8481e'], ['sheet', 'Hoja de cálculo', 'table', '#cfeccd', '#1b8a3c', true],
   ['design', 'Diseño', 'palette', '#dcd6fb', '#5b45c9'], ['data', 'Datos', 'bars', '#fbd0d0', '#c42f2f'], ['board', 'Pizarra', 'shapes', '#fbd0e0', '#d6347e', true]]
-const SEED: Art[] = [
-  { id: 'l1', title: 'Prototipo de panel — v2.4', kind: 'design', opened: 'anteayer', preview: 'shot' }, { id: 'l2', title: 'Sistema de iconos 1.0.0', kind: 'design', opened: '10 dic', preview: 'shot' },
-  { id: 'l3', title: 'Prototipo de panel — v2.3', kind: 'design', opened: '10 dic', preview: 'shot' }, { id: 'l4', title: 'Prototipo de panel — v2', kind: 'design', opened: '10 dic', preview: 'shot' },
-  { id: 'l5', title: 'Prototipo de panel — v1', kind: 'design', opened: '10 dic', preview: 'shot' }, { id: 'l6', title: 'Guía de bienvenida con guion', kind: 'design', opened: '24 nov', pub: true, preview: 'blank' },
-  { id: 'l7', title: 'Flujo de la página de inicio', kind: 'design', opened: '24 nov', pub: true, preview: 'blank' }, { id: 'l8', title: 'Feed v2 · Social', kind: 'design', opened: '24 nov', pub: true, preview: 'blank' },
-  { id: 'l9', title: 'Planes, capacidades y promociones — diseño definitivo', kind: 'doc', opened: '24 nov', preview: 'doc' }, { id: 'l10', title: 'Revisión de diseño · Crear', kind: 'design', opened: '24 nov', pub: true, preview: 'blank' },
-]
 const Tab = ({ cur, k, set: s }: { cur: string; k: string; set: (k: string) => void }) => <button className={'ltab' + (cur === k ? ' on' : '')} onClick={() => s(k)}>{k}</button>
 const Dd = ({ label, items }: { label: string; items: { label: string; on: () => void; checked?: boolean }[] }) =>
   <button className="ldd" onClick={e => openMenu(e.currentTarget, items.map(i => ({ label: i.label, checked: i.checked, onClick: i.on })), 220)}>{label}<Icon n="chevD" s={12} /></button>
@@ -68,7 +61,7 @@ function CodeRow({ c }: { c: Conv }) {
 }
 
 export function Library() {
-  const [tab, setTab] = useState('Code'); const [view, setView] = useState<'grid' | 'list'>('grid'); const [q, setQ] = useState(''); const [arts, setArts] = useState<Art[]>(SEED)
+  const [tab, setTab] = useState('Code'); const [view, setView] = useState<'grid' | 'list'>('grid'); const [q, setQ] = useState(''); const [arts, setArts] = useState<Art[]>([])
   const [folder, setFolder] = useState<string | null>(null); const [state, setState] = useState('Activos'); const [tpl, setTpl] = useState('Plantilla'); const [who, setWho] = useState('Cualquier persona'); const [pinnedOnly, setPinnedOnly] = useState(false)
   const [more, setMore] = useState<Record<string, boolean>>({})
   const convs = useS(s => s.convs); const dismissed = useS(s => !!s.prefs.designBanner); const sched = useS(s => s.scheduled); const inp = useRef<HTMLInputElement>(null)

@@ -1,6 +1,7 @@
+import type { PersistenceBridge, UiState } from './persistence-contract'
 import { useRef, useSyncExternalStore } from 'react'
 import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, Project, Theme, View } from './types'
-import { PLUGINS, SEED_CONVS, SEED_PROJECTS, mkProject } from './data'
+import { PLUGINS, mkProject } from './data'
 
 export interface State {
   theme: Theme; mode: Mode; view: View; history: View[]; fwd: View[]
@@ -15,27 +16,71 @@ export interface State {
   scheduled: { id: string; name: string; when: string; on: boolean }[]
   unread: boolean; panelFull: boolean
 }
-const KEY = 'cd19-state-v3'
 const defaults: State = {
   theme: 'system', mode: 'chat', view: { n: 'home' }, history: [], fwd: [], sidebarPref: true, drawerOpen: false,
   sidebarW: Math.min(420, Math.max(260, Math.round(innerWidth * 0.19))), w: innerWidth, maximized: false,
-  convs: SEED_CONVS, projects: SEED_PROJECTS, plugins: PLUGINS,
+  convs: [], projects: [], plugins: [],
   panel: { open: false, w: 480, tabs: [], active: null }, modal: null, menu: null, toasts: [], running: {}, drafts: {},
-  collapsed: { pinned: false, recents: false }, defaults: { model: 'opus-5-5', effort: 'Medio', perm: 'Automático', where: 'Local', env: 'web-app' },
+  collapsed: { pinned: false, recents: false }, defaults: { model: '', effort: '', perm: 'Automático', where: 'Local', env: 'web-app' },
   prefs: { uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
     virtual: true, scrollSend: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
     startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', work: 'Seleccionar', twoStep: false, breaks: true },
-  scheduled: [{ id: 'sc1', name: 'Resumen diario de PRs', when: 'Lun–Vie · 09:00', on: true }, { id: 'sc2', name: 'Revisar dependencias', when: 'Viernes · 17:00', on: false }], unread: true, panelFull: false,
+  scheduled: [], unread: true, panelFull: false,
 }
 let state: State = defaults
-try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) state = { ...defaults, ...s, w: innerWidth, modal: null, menu: null, toasts: [], running: {}, history: [], fwd: [], drawerOpen: false, panelFull: false } } catch {}
+const persistentFields = ['theme', 'mode', 'sidebarPref', 'sidebarW', 'panel', 'collapsed', 'defaults',
+  'prefs', 'convs', 'projects', 'drafts', 'scheduled'] as const
+const desktop = (window as Window & { desktop?: { persist: PersistenceBridge } }).desktop
+let canPersist = false
+let saving = Promise.resolve()
+let pending: UiState = {}
+let saveError = false
+
+export async function initStore() {
+  if (!desktop?.persist) return []
+  const result = await desktop.persist({ action: 'load' })
+  if (result.error) throw new Error(result.error)
+  const stored = result.state as Partial<State> | undefined
+  if (stored) state = {
+    ...defaults, ...stored, prefs: { ...defaults.prefs, ...stored.prefs },
+    defaults: { ...defaults.defaults, ...stored.defaults }, w: innerWidth,
+  }
+  canPersist = true
+  return result.enabledModels ?? []
+}
+
+function saveState(changes: UiState) {
+  if (!canPersist || !desktop || (!Object.keys(changes).length && !Object.keys(pending).length)) return
+  Object.assign(pending, changes)
+  saving = saving.then(async () => {
+    if (!Object.keys(pending).length) return
+    const batch = pending
+    pending = {}
+    try {
+      const result = await desktop.persist({ action: 'save', changes: batch })
+      if (result.error) throw new Error('Save failed')
+      saveError = false
+    } catch {
+      pending = { ...batch, ...pending }
+      if (!saveError) { saveError = true; toast('No se pudo guardar la configuración de CAS.') }
+    }
+  })
+}
+export async function flushStore() {
+  await saving
+  saveState({})
+  await saving
+  if (Object.keys(pending).length) throw new Error('Unsaved settings')
+}
 const subs = new Set<() => void>()
 export const getState = () => state
 export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
+  const previous = state
   state = { ...state, ...(typeof p === 'function' ? p(state) : p) }
+  const changes = Object.fromEntries(persistentFields.filter(key => state[key] !== previous[key]).map(key => [key, state[key]]))
+  saveState(changes)
   subs.forEach(f => f())
-  const { modal, menu, toasts, running, history, fwd, drawerOpen, w, panelFull, ...keep } = state
-  try { localStorage.setItem(KEY, JSON.stringify(keep)) } catch { try { localStorage.setItem(KEY, JSON.stringify(keep, (k, v) => k === 'images' ? undefined : v)) } catch {} }
+
 }
 export function useS<T>(sel: (s: State) => T): T {
   const c = useRef<{ s: State; v: T } | null>(null)
@@ -87,7 +132,7 @@ export function createConv(kind: Kind, init: Partial<Conv> = {}) {
   set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
 }
 export function deleteConv(id: string) { set(s => ({ convs: s.convs.filter(c => c.id !== id) })); const s = getState(); if (s.view.n === 'conv' && s.view.id === id) go({ n: 'home' }); toast('Eliminado') }
-export function createProject(name: string, desc: string) { const id = uid(); set(s => ({ projects: [mkProject({ id, name, desc }), ...s.projects] })); go({ n: 'project', id }); toast('Proyecto creado') }
+export function createProject(name: string, desc: string) { const id = uid(); set(s => ({ projects: [mkProject({ id, name, desc, chat: [] }), ...s.projects] })); go({ n: 'project', id }); toast('Proyecto creado') }
 export function updateProject(id: string, p: Partial<Project>) { set(s => ({ projects: s.projects.map(x => x.id === id ? { ...x, ...p, updated: Date.now() } : x) })) }
 export const setPref = (k: string, v: any) => set(s => ({ prefs: { ...s.prefs, [k]: v } }))
 

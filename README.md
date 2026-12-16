@@ -1,12 +1,50 @@
-# Chris Agent Studio — prototipo interactivo (base: Claude Desktop 19.28495.1)
+# Chris Agent Studio
 
-Réplica visual e interactiva (datos simulados, sin IA real) basada en las capturas de referencia de Claude Desktop 19.28495.1.
-Electron + React + TypeScript + Vite.
+CAS usa Pi 1.10.0 para configurar proveedores, resolver autenticación y descubrir modelos. Las conversaciones y la ejecución en Chat, Code, Duet y Proyectos siguen siendo simuladas.
 
+En Windows con Node.js 22.19 o posterior:
+
+```powershell
+npm ci
+npm start
+npm test
 ```
-npm install
-npm start      # compila y abre la app
-npm run dev    # modo desarrollo con recarga
-```
 
-Atajos: Ctrl+K buscar, Ctrl+B barra lateral, Ctrl+. panel lateral, Ctrl+, configuración, Ctrl+N crear, Ctrl+Mayús+D/B/F y Ctrl+| paneles, Alt+←/→ historial.
+`npm run dev` inicia Electron con recarga del renderer.
+
+## Probar con proveedores reales
+
+1. Abrí Configuración con **Ctrl+,** y entrá en **Proveedores**.
+2. Desplegá un proveedor de Pi y elegí **Clave de API** u **OAuth**, según las opciones que ofrezca. Para OAuth, abrí el navegador desde CAS y completá las instrucciones del proveedor.
+3. Para Ollama, LM Studio u otro servidor compatible, elegí **Agregar proveedor** y seleccioná el tipo de servidor. Luego ingresá la URL base de la API, por ejemplo `http://127.0.0.1:11434/v1`. El catálogo se consulta al guardar. Si el servidor exige una clave, guardala desde la fila del proveedor y volvé a comprobar la conexión.
+4. Entrá en el proveedor y habilitá los que quieras usar en su pestaña **Modelos**. Elegí un predeterminado en **Configuración → General**. Abrí un selector en Chat, Code, Duet o Proyectos. El submenú **Esfuerzo** muestra los niveles que confirma Pi o que anuncia Ollama en sus metadatos. CAS recuerda el esfuerzo por modelo.
+5. Probá desactivar un proveedor o cerrar sesión. El modelo seleccionado debe conservar su identidad y quedar marcado como no disponible.
+
+CAS usa un perfil independiente en `%APPDATA%\Chris Agent Studio CAS`. Para repetir la prueba desde cero en la misma cuenta de Windows, cerrá CAS y mové ese directorio a una ubicación de respaldo antes de volver a abrirlo.
+
+Para la navegación del prototipo, **Ctrl+K** abre Buscar, **Ctrl+B** cambia la barra lateral, **Ctrl+.** abre el panel lateral y **Ctrl+N** crea una sesión.
+
+## Catálogo y credenciales
+
+El catálogo y el estado de disponibilidad de proveedores nativos provienen de [Pi ModelRuntime](https://pi.dev/docs/latest/sdk). CAS activa las credenciales guardadas en su perfil y las cifra mediante Electron y DPAPI. Las verificaciones de las claves se realizan contra las APIs oficiales de Anthropic, OpenAI, Gemini y DeepSeek. En otros proveedores, la disponibilidad puede basarse en el catálogo y en que Pi resuelva una credencial. La disponibilidad en un listado no garantiza permiso para inferencia.
+
+Los endpoints compatibles aportan el listado mediante `/models`. [Ollama](https://docs.ollama.com/api/show) y [LM Studio](https://lmstudio.ai/docs/developer/rest/list) pueden aportar metadatos adicionales. CAS etiqueta como desconocidos los campos sin evidencia. Las capacidades del modelo local pueden diferir de las disponibles con el protocolo compatible. Basalt y Strata requieren un endpoint compatible que publique modelos. Las pruebas automáticas usan un servidor y una clave ficticios y no realizan inferencia.
+
+## Persistencia desde E1.6
+
+CAS guarda la configuración en `cas.sqlite` dentro del perfil existente. Las credenciales cifradas y los archivos propios de Pi conservan sus ubicaciones. La primera apertura importa el JSON anterior y el almacenamiento de la app compilada y del servidor local de desarrollo. Ante un conflicto de preferencias entre orígenes, tiene prioridad la aplicación compilada. Las selecciones no conflictivas se conservan. Los datos que CAS ya guardó en SQLite tienen prioridad por sobre los datos heredados.
+
+Los archivos originales se conservan para recuperación y ya no reciben escrituras de CAS. Las conversaciones recuperadas conservan las entradas del usuario. Las respuestas y ejecuciones simuladas no se convierten en historial real de Pi. Los proyectos y tareas aportados por el usuario siguen siendo datos del prototipo en esta etapa.
+
+### Límites de persistencia
+
+- **CAS** usa `node:sqlite` de Electron en el proceso principal. Los repositorios guardan la configuración de proveedores e instancias, las preferencias de modelos, los metadatos locales y el estado de ventana. Las migraciones numeradas se ejecutan en transacciones y registran cada origen importado.
+- **Pi** conserva sus archivos de configuración y caché en `pi-cas-v1`. CAS usa el almacén cifrado `pi-cas-v1/credentials.bin` para las credenciales que gestiona Pi. SQLite y el renderer no reciben los secretos del almacén.
+
+## Estado de las etapas
+
+| Etapa | Estado | Alcance |
+| --- | --- | --- |
+| E0 | Cerrada | Prototipo Electron y reglas PI FIRST. |
+| E1 | Cerrada y aprobada | Proveedores, autenticación, descubrimiento de modelos, capacidades, esfuerzo, selección y persistencia SQLite. Validación manual completada. |
+| E2 | Sin iniciar | Chat y ejecución reales quedan fuera de E1. |
