@@ -1,0 +1,184 @@
+import { closeSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, writeFileSync, type BigIntStats } from 'node:fs'
+import path from 'node:path'
+import { createEditTool, createFindTool, createLsTool, createReadTool, createWriteTool, detectSupportedImageMimeTypeFromFile } from '@earendil-works/pi-coding-agent'
+import { folderIdentity } from './folder-identity'
+import { scopedPathComponents } from './restricted-file-tools'
+import type { WorkspaceFolderScope } from './workspaces'
+
+const unsafe = () => new Error('Ruta no admitida: enlace, identidad modificada o tipo de archivo no permitido.')
+const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
+const maxReadBytes = 64 * 1024 * 1024
+const rewrittenSpaces = /[\u00a0\u2000-\u200a\u202f\u205f\u3000]/
+
+/** Preventive checks for Local trusted only. Node path operations are not an OS sandbox. */
+function inspectPath(scope: WorkspaceFolderScope, target: string, allowMissing = false): BigIntStats | undefined {
+  const parts = scopedPathComponents(scope.root.path, target)
+  let current = scope.root.path
+  let stats = lstatSync(current, { bigint: true })
+  if (!stats.isDirectory() || folderIdentity(stats) !== scope.root.identity || realpathSync(current) !== current) throw unsafe()
+  for (const part of parts) {
+    current = path.join(current, part)
+    try { stats = lstatSync(current, { bigint: true }) }
+    catch (error) { if (allowMissing && missing(error)) return; throw error }
+    if (stats.isSymbolicLink() || (!stats.isDirectory() && !stats.isFile()) || stats.ino === 0n ||
+        (stats.isFile() && stats.nlink !== 1n) || realpathSync(current) !== current) throw unsafe()
+  }
+  return stats
+}
+
+/** Main-only factory. No IPC endpoint or agent registration is added at this stage. */
+export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[]) {
+  if (!scopes.length) throw new Error('No hay carpetas autorizadas.')
+  const cwd = scopes[0].root.path
+  const roots = [...scopes].sort((a, b) => b.root.path.length - a.root.path.length)
+
+  function resolve(input: string) {
+    // Reject forms Pi would rewrite (including shell aliases and Unicode spaces) before its resolver runs.
+    if (/^[~@]|^file:/i.test(input) || rewrittenSpaces.test(input)) throw unsafe()
+    const absolute = path.isAbsolute(input) ? input : path.join(cwd, ...scopedPathComponents(cwd, input))
+    const normalized = process.platform === 'win32' ? absolute.replace(/\//g, '\\') : absolute
+    const scope = roots.find(({ root }) => normalized === root.path || normalized.startsWith(root.path.endsWith(path.sep) ? root.path : root.path + path.sep))
+    if (!scope) throw new Error('Ruta fuera de las carpetas autorizadas.')
+    const target = path.join(scope.root.path, ...scopedPathComponents(scope.root.path, normalized))
+    if (rewrittenSpaces.test(target)) throw unsafe()
+    return { scope, target }
+  }
+
+  function operations(signal?: AbortSignal) {
+    const active = () => signal?.throwIfAborted()
+    const check = async (input: string, allowMissing = false) => {
+      active()
+      const { scope, target } = resolve(input)
+      await scope.verify()
+      active()
+      return { scope, target, stats: inspectPath(scope, target, allowMissing) }
+    }
+    const access = async (input: string) => {
+      const { stats } = await check(input)
+      if (!stats?.isFile()) throw unsafe()
+    }
+    const readFile = async (input: string) => {
+      const { scope, target, stats } = await check(input)
+      if (!stats?.isFile() || stats.size > BigInt(maxReadBytes)) throw new Error('Archivo no admitido o superior a 64 MiB.')
+      const fd = openSync(target, 'r')
+      try {
+        const opened = fstatSync(fd, { bigint: true })
+        if (!opened.isFile() || opened.nlink !== 1n || opened.size > BigInt(maxReadBytes) || folderIdentity(opened) !== folderIdentity(stats)) throw unsafe()
+        const bytes = Buffer.alloc(Number(opened.size))
+        let offset = 0
+        while (offset < bytes.length) {
+          const count = readSync(fd, bytes, offset, bytes.length - offset, offset)
+          if (!count) break
+          offset += count
+        }
+        await scope.verify()
+        active()
+        if (folderIdentity(inspectPath(scope, target)!) !== folderIdentity(opened) || fstatSync(fd, { bigint: true }).nlink !== 1n) throw unsafe()
+        return bytes.subarray(0, offset)
+      } finally { closeSync(fd) }
+    }
+    const writeFile = async (input: string, content: string) => {
+      const { scope, target, stats } = await check(input, true)
+      if (stats && !stats.isFile()) throw unsafe()
+      // Never truncate before verifying the opened object's identity and link count.
+      const fd = openSync(target, stats ? 'r+' : 'wx')
+      try {
+        const opened = fstatSync(fd, { bigint: true })
+        if (!opened.isFile() || opened.nlink !== 1n || (stats && folderIdentity(stats) !== folderIdentity(opened))) throw unsafe()
+        await scope.verify()
+        active()
+        if (folderIdentity(inspectPath(scope, target)!) !== folderIdentity(opened) || fstatSync(fd, { bigint: true }).nlink !== 1n) throw unsafe()
+        ftruncateSync(fd, 0)
+        writeFileSync(fd, content, 'utf8')
+      } finally { closeSync(fd) }
+    }
+    const mkdir = async (input: string) => {
+      const { scope, target } = resolve(input)
+      let current = scope.root.path
+      for (const part of scopedPathComponents(scope.root.path, target)) {
+        current = path.join(current, part)
+        const { stats } = await check(current, true)
+        if (!stats) mkdirSync(current)
+        else if (!stats.isDirectory()) throw unsafe()
+      }
+    }
+    const exists = async (input: string) => !!(await check(input, true)).stats
+    const stat = async (input: string) => (await check(input)).stats!
+    const readdir = async (input: string) => {
+      const { target, stats } = await check(input)
+      if (!stats?.isDirectory()) throw unsafe()
+      return readdirSync(target)
+    }
+    const detectImageMimeType = async (input: string) => {
+      const { scope, target, stats } = await check(input)
+      if (!stats?.isFile()) throw unsafe()
+      const mime = await detectSupportedImageMimeTypeFromFile(target)
+      await scope.verify()
+      active()
+      if (folderIdentity(inspectPath(scope, target)!) !== folderIdentity(stats)) throw unsafe()
+      return mime
+    }
+    const glob = async (pattern: string, directory: string, { ignore, limit }: { ignore: string[]; limit: number }) => {
+      const normalized = pattern.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+      if (!normalized || normalized.length > 1024 || normalized.startsWith('/') || /[:\x00-\x1f]/.test(normalized) || normalized.split('/').includes('..')) throw unsafe()
+      const { target } = await check(directory)
+      const results: string[] = []
+      const pending = [target]
+      while (pending.length && results.length < limit) {
+        const dir = pending.pop()!
+        for (const name of await readdir(dir)) {
+          const candidate = path.join(dir, name)
+          const relative = path.relative(target, candidate).split(path.sep).join('/')
+          if (name === '.git' || name === 'node_modules' || ignore.some(rule => path.posix.matchesGlob(relative, rule))) continue
+          // Skip links without following them; all other failures propagate.
+          await check(dir)
+          const metadata = lstatSync(candidate, { bigint: true })
+          if (metadata.isSymbolicLink() || (metadata.isFile() && metadata.nlink !== 1n)) continue
+          const info = await stat(candidate)
+          if (path.posix.matchesGlob(normalized.includes('/') ? relative : name, normalized)) results.push(relative + (info.isDirectory() ? '/' : ''))
+          if (results.length >= limit) break
+          if (info.isDirectory()) pending.push(candidate)
+        }
+      }
+      return results
+    }
+    return { check, read: { access, readFile, detectImageMimeType }, edit: { access, readFile, writeFile }, write: { mkdir, writeFile }, ls: { exists, stat, readdir }, find: { exists, glob } }
+  }
+
+  // Wrap native tools before Pi can probe or normalize a path; discard caller cwd overrides.
+  const read = createReadTool(cwd), write = createWriteTool(cwd), edit = createEditTool(cwd), ls = createLsTool(cwd), find = createFindTool(cwd)
+  return { cwd, tools: [
+    { ...read, async execute(id: string, args: Parameters<typeof read.execute>[1], signal?: AbortSignal) {
+      const ops = operations(signal)
+      const { target } = await ops.check(args.path)
+      await ops.read.access(target)
+      const result = await createReadTool(cwd, { operations: ops.read }).execute(id, { ...args, path: target }, signal)
+      await ops.check(target)
+      return result
+    } },
+    { ...write, async execute(id: string, args: Parameters<typeof write.execute>[1], signal?: AbortSignal) {
+      const ops = operations(signal)
+      const { target } = await ops.check(args.path, true)
+      return createWriteTool(cwd, { operations: ops.write }).execute(id, { ...args, path: target }, signal)
+    } },
+    { ...edit, async execute(id: string, args: Parameters<typeof edit.execute>[1], signal?: AbortSignal) {
+      const ops = operations(signal)
+      const { target } = await ops.check(args.path)
+      return createEditTool(cwd, { operations: ops.edit }).execute(id, { ...args, path: target }, signal)
+    } },
+    { ...ls, async execute(id: string, args: Parameters<typeof ls.execute>[1], signal?: AbortSignal) {
+      const ops = operations(signal)
+      const { target } = await ops.check(args.path ?? '.')
+      const result = await createLsTool(cwd, { operations: ops.ls }).execute(id, { ...args, path: target }, signal)
+      await ops.check(target)
+      return result
+    } },
+    { ...find, description: 'Search files by glob in the selected folder. Skips links, .git and node_modules.', async execute(id: string, args: Parameters<typeof find.execute>[1], signal?: AbortSignal) {
+      const ops = operations(signal)
+      const { target } = await ops.check(args.path ?? '.')
+      const result = await createFindTool(cwd, { operations: ops.find }).execute(id, { ...args, path: target }, signal)
+      await ops.check(target)
+      return result
+    } },
+  ] as const }
+}

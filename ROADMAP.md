@@ -36,7 +36,7 @@ Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos,
 
 - **E3.5.1 — Investigación arquitectónica** · Cerrada y aprobada. MXC, Gondolin y otras soluciones quedan como candidatos. El volumen independiente obligatorio se descarta por ahora.
 - **E3.5.2 — Contratos y autorización de ejecución** · Implementada, pendiente de aprobación. Registro independiente de confianza y selección de múltiples carpetas por sesión o entorno; una única confianza al seleccionar para trabajar autoriza Local confiable. Fijar o quitar de Configuración conserva la confianza y vínculos. Migración, revocación explícita y disponibilidad de modalidades; sin herramientas ni terminal.
-- **E3.5.3 — Operaciones nativas de archivos** · Pendiente. Validaciones preventivas, identidad, autorización y revocación.
+- **E3.5.3 — Operaciones nativas de archivos** · Cerrada y aprobada. Adaptadores Pi para Local confiable, selección individual/múltiple y entornos, validaciones preventivas de rutas e identidad y revocación por operación. Activación en agentes reservada para E4; Local aislado indisponible. Pendiente: aplicar las reglas de `.gitignore` en `find`.
 - **E3.5.4 — Comandos y supervisión de procesos** · Pendiente. Integración de Pi, PowerShell, descendientes, cancelación y limpieza.
 - **E3.5.5 — Protección y validación integral** · Pendiente. Credenciales, entorno, servicios internos, pruebas funcionales y regresiones.
 

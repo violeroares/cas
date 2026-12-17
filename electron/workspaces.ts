@@ -71,6 +71,19 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
     } })
   }
 
+  /** Resolve a session's Main-owned selection once; each bound root retains its own trust revision. */
+  async function bindLocalFileScopes(selection: WorkspaceSelection): Promise<readonly WorkspaceFolderScope[]> {
+    const workspaceId = selection.workspaceId
+    const selectedLinks = workspaceId ? links(db, workspaceId) : undefined
+    if (selectedLinks?.some(link => !link.folder_id)) throw new Error('El entorno contiene carpetas sin identidad verificada.')
+    const ids = selectedLinks ? selectedLinks.map(link => link.folder_id!) : selection.folderIds ?? (selection.folderId ? [selection.folderId] : [])
+    if (!ids.length || new Set(ids).size !== ids.length) throw new Error('La selección no contiene carpetas válidas.')
+    const scopes = await Promise.all(ids.map(folderId => bindFolderScope({ environmentId: LOCAL_ENVIRONMENT_ID,
+      mode: 'local-trusted', folderId, ...(workspaceId ? { workspaceId } : { folderIds: ids }) })))
+    await Promise.all(scopes.map(scope => scope.verify()))
+    return Object.freeze(scopes)
+  }
+
   async function save(draft: WorkspaceDraft, id?: string) {
     const previous = id ? find.get(id) : undefined
     if (id && !previous) throw new Error('Unknown workspace')
@@ -113,6 +126,7 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
     describe: (id: string) => find.get(id),
     contains: (id: string, folderId: string) => !!linked.get(id, folderId),
     bindFolderScope,
+    bindLocalFileScopes,
     save,
     remove(id: string) {
       transaction(db, () => {
