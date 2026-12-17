@@ -37,7 +37,7 @@ Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos,
 - **E3.5.1 — Investigación arquitectónica** · Cerrada y aprobada. MXC, Gondolin y otras soluciones quedan como candidatos. El volumen independiente obligatorio se descarta por ahora.
 - **E3.5.2 — Contratos y autorización de ejecución** · Implementada, pendiente de aprobación. Registro independiente de confianza y selección de múltiples carpetas por sesión o entorno; una única confianza al seleccionar para trabajar autoriza Local confiable. Fijar o quitar de Configuración conserva la confianza y vínculos. Migración, revocación explícita y disponibilidad de modalidades; sin herramientas ni terminal.
 - **E3.5.3 — Operaciones nativas de archivos** · Cerrada y aprobada. Adaptadores Pi para Local confiable, selección individual/múltiple y entornos, validaciones preventivas de rutas e identidad y revocación por operación. Activación en agentes reservada para E4; Local aislado indisponible. Pendiente: aplicar las reglas de `.gitignore` en `find`.
-- **E3.5.4 — Comandos y supervisión de procesos** · Pendiente. Integración de Pi, PowerShell, descendientes, cancelación y limpieza.
+- **E3.5.4 — Comandos y supervisión de procesos** · Cerrada y aprobada. PowerShell, Git y Node con operaciones nativas Pi, supervisión mediante Windows Job Objects, autorización, streaming, cancelación y revocación de descendientes incluso tras finalizar el shell, limpieza y cierre de Electron. Herramientas indisponibles para agentes hasta las etapas correspondientes.
 - **E3.5.5 — Protección y validación integral** · Pendiente. Credenciales, entorno, servicios internos, pruebas funcionales y regresiones.
 
 ### E4 — Code real, herramientas, terminal, Git local, ramas, worktrees y recuperación individual
@@ -68,7 +68,7 @@ Sobre E3–E5 y **antes de E7**. Revisar los paquetes, cargadores y APIs de Pi. 
 Sobre E4–E6. Reutilizar sesiones independientes, eventos y abortos de Pi. Evaluar el ejemplo oficial de subagentes dentro del límite de permisos de CAS. CAS mantiene cola durable, responsables, ámbitos de escritura y resultados confirmados.
 
 - **E7.1** — Agentes especializados y selección independiente de proveedor, modelo y esfuerzo. Verificar aislamiento de contexto, destinos y conteos.
-- **E7.2** — Delegación autorizada y entrega de resultados. Probar idempotencia, intervención y reanudación individual.
+- **E7.2** — Delegación autorizada y entrega de resultados. El agente principal podrá crear y delegar tareas a subagentes autónomamente, también en modo Code, dentro de los permisos del entorno. Probar idempotencia, intervención y reanudación individual.
 - **E7.3** — Paralelismo y equipos. Probar coordinación de escrituras, cancelación aislada, límites, pérdida de conexión y worktrees con cambios pendientes.
 
 ### E8 — Duet real

@@ -44,7 +44,7 @@ async function identifyFolder(candidate: string) {
   return { path: canonical, identity: folderIdentity(after) }
 }
 
-export function localFolders(db: DatabaseSync, invalidatePending = () => {}, notifyChanged = () => {}) {
+export function localFolders(db: DatabaseSync, invalidatePending = () => {}, notifyChanged = () => {}, notifyRevoked: (folderId: string) => void = () => {}) {
   const find = db.prepare('SELECT * FROM local_folders WHERE path = ? AND file_identity = ?')
   const byId = db.prepare('SELECT * FROM local_folders WHERE id = ?')
   const insert = db.prepare('INSERT OR IGNORE INTO local_folders (id, path, file_identity) VALUES (?, ?, ?)')
@@ -88,6 +88,7 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
     revoke(folderId: string): boolean {
       if (!revoke.run(Date.now(), folderId).changes) return false
       generation++
+      notifyRevoked(folderId)
       invalidatePending()
       notifyChanged()
       return true
