@@ -36,7 +36,7 @@ export function localFolders(db: DatabaseSync) {
   const trust = db.prepare('UPDATE local_folders SET trusted_at = ? WHERE id = ? AND trusted_at IS NULL')
   let selecting = false
 
-  return {
+  const service = {
     async inspect(folderId: string): Promise<FolderStatus> {
       const selection = { environmentId: LOCAL_ENVIRONMENT_ID, folderId }
       const row = byId.get(folderId) as unknown as FolderRow | undefined
@@ -50,6 +50,15 @@ export function localFolders(db: DatabaseSync) {
       } catch {
         return { selection, trust: 'unknown', authorizedCapabilities: [], availability: { status: 'unavailable', reason: 'folder-unavailable' } }
       }
+    },
+    async trustedFolders() {
+      const rows = db.prepare('SELECT * FROM local_folders WHERE trusted_at IS NOT NULL ORDER BY path').all() as unknown as FolderRow[]
+      const result = []
+      for (const row of rows) {
+        const status = await service.inspect(row.id)
+        if (status.trust === 'granted' && status.availability?.status === 'available') result.push({ selection: status.selection, path: row.path })
+      }
+      return result
     },
     async select(pick: () => Promise<string | null>, confirm: (canonical: string) => Promise<boolean>, active = () => true): Promise<EnvironmentReply> {
       if (selecting) return { error: 'Ya hay una selección de carpeta en curso.' }
@@ -76,4 +85,5 @@ export function localFolders(db: DatabaseSync) {
       }
     },
   }
+  return service
 }

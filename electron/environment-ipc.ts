@@ -13,7 +13,7 @@ const only = (value: Record<string, unknown>, keys: string[]) =>
 export function validEnvironmentRequest(value: unknown): value is EnvironmentRequest {
   const request = record(value)
   if (!Object.hasOwn(request, 'action')) return false
-  if (request.action === 'snapshot' || request.action === 'select-folder') return only(request, ['action'])
+  if (request.action === 'snapshot' || request.action === 'select-folder' || request.action === 'trusted-folders') return only(request, ['action'])
   if (request.action !== 'inspect' || !only(request, ['action', 'execution', 'inference'])) return false
 
   const execution = record(request.execution)
@@ -51,6 +51,7 @@ export async function environmentRequest(value: unknown, folders?: FolderService
   if (!validEnvironmentRequest(value)) return { error: 'Solicitud de entorno inválida.' }
   const environment = localEnvironment()
   if (value.action === 'snapshot') return { environments: [environment] }
+  if (value.action === 'trusted-folders') return folders ? { folders: await folders.trustedFolders() } : { error: 'Registro de carpetas no disponible.' }
   if (value.action === 'select-folder') {
     return folders && dialogs ? folders.select(dialogs.pick, dialogs.confirm, dialogs.active) : { error: 'Selector de carpetas no disponible.' }
   }

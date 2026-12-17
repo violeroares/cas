@@ -1,5 +1,6 @@
 import { DefaultModelSetting, ProvidersSettings } from './CatalogSettings'
 import { EnvModal } from './EnvModal'
+import { EnvEditor } from './EnvEditor'
 import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
@@ -115,7 +116,8 @@ export function ModalHost() {
     case 'delete': return <Info title={m.what === 'conv' ? '¿Eliminar conversación?' : '¿Eliminar proyecto?'} ok="Eliminar" onOk={() => m.what === 'conv' ? deleteConv(m.id) : (set(x => ({ projects: x.projects.filter(p => p.id !== m.id) })), go({ n: 'projects' }))}><div style={{ color: 'var(--muted)' }}>Esta acción no se puede deshacer.</div></Info>
     case 'shortcuts': return <Info title="Atajos de teclado">{[['Crear', 'Ctrl+N'], ['Buscar', 'Ctrl+K'], ['Barra lateral', 'Ctrl+B'], ['Panel lateral', 'Ctrl+.'], ['Configuración', 'Ctrl+,'], ['Cambios', 'Ctrl+Mayús+D'], ['Navegador', 'Ctrl+Mayús+B'], ['Archivos', 'Ctrl+Mayús+F'], ['Terminal', 'Ctrl+|'], ['Agregar archivos', 'Ctrl+U'], ['Atrás / Adelante', 'Alt+← / Alt+→']].map(([a, b]) => <div key={a} className="setrow" style={{ minHeight: 34, padding: '4px 0' }}><span className="tx">{a}</span><span style={{ color: 'var(--muted)' }}>{b}</span></div>)}</Info>
     case 'share': return <Info title="Compartir" ok="Copiar enlace" onOk={() => { navigator.clipboard?.writeText('https://claude.ai/share/' + m.id); toast('Enlace copiado') }}><div style={{ color: 'var(--muted)' }}>Cualquiera con el enlace podrá ver una copia de solo lectura.</div><input className="input" readOnly value={'https://claude.ai/share/' + m.id} /></Info>
-    case 'newEnv': return <Overlay><EnvModal onCreate={m.onCreate} /></Overlay>
+    case 'editEnv': return <EnvEditor key={m.name} name={m.name} onRename={m.onRename} onDelete={m.onDelete} />
+    case 'newEnv': return <EnvModal onCreate={m.onCreate} />
     case 'ssh': return <Form title="Agregar conexión SSH" fields={[{ l: 'Host', ph: 'usuario@servidor' }, { l: 'Puerto', ph: '22', v: '22' }]} ok="Conectar" onOk={() => toast('Conexión SSH agregada (simulado)')} />
     case 'connect': return <Info title={m.name}><div style={{ color: 'var(--muted)' }}>Conector simulado.</div></Info>
     case 'upgrade': return <Info title="Planes">{[['Pro', '20 USD/mes', 'Plan actual'], ['Max 5x', '100 USD/mes', 'Más uso y Fable 5.2'], ['Max 20x', '200 USD/mes', 'Uso máximo']].map(([a, b, c]) => <div key={a} className="setrow"><div className="tx">{a}<small>{c}</small></div><span>{b}</span></div>)}</Info>

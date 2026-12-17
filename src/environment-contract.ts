@@ -84,11 +84,13 @@ export type EnvironmentRequest =
   | { action: 'snapshot' }
   | { action: 'inspect'; execution: ExecutionSelection; inference?: InferenceSelection }
   | { action: 'select-folder' }
+  | { action: 'trusted-folders' }
 
 export type EnvironmentReply =
   | { environments: EnvironmentDescription[] }
   | { inspection: EnvironmentInspection }
   | { folder: SelectedFolder }
+  | { folders: SelectedFolder[] }
   | { cancelled: true }
   | { error: string }
 

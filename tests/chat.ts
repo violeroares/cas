@@ -888,6 +888,78 @@ async function main() {
     })()`)
     assert.equal(reopened, true)
     assert.equal(requests.length, beforeOversized)
+    console.log('Comprobando selector y editores de entorno en Electron…')
+    const environmentFlow = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      document.querySelector('[data-tip=Code]').click()
+      const selector = await until(() => document.querySelector('.selrow .sel'))
+      if (!selector) return 'missing environment selector'
+      if (selector.textContent !== 'Empezar desde cero') return 'incorrect empty environment label'
+      selector.click()
+      const environments = await until(() => [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Entornos'))
+      if (!environments) return 'missing environments menu'
+      const scratch = [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Empezar desde cero')
+      if (!scratch?.querySelector('.chk')) return 'missing check for empty environment'
+      if (selector.querySelector('svg path')?.getAttribute('d') !== scratch.querySelector('svg path')?.getAttribute('d')) return 'incorrect empty environment icon'
+      if ([...document.querySelectorAll('.menu .mi')].some(button => button.textContent === 'web-app')) return 'demo environment offered'
+      environments.click()
+      const create = await until(() => [...document.querySelectorAll('.msub .mi')].find(button => button.textContent.includes('Nuevo entorno')))
+      create?.click()
+      const input = await until(() => document.querySelector('.env-new .ee-name input'))
+      if (!input) return 'missing new environment editor'
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Entorno de prueba')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('.env-new .ee-add').click()
+      const folder = await until(() => document.querySelector('.ee-pop [role=option]'))
+      if (!folder) return 'missing previously trusted folder'
+      folder.click()
+      if (!await until(() => document.querySelector('.env-new .ee-folder'))) return 'folder not linked'
+      const save = [...document.querySelectorAll('.env-new button')].find(button => button.textContent === 'Crear entorno')
+      save.click()
+      if (!await until(() => selector.textContent.includes('Entorno de prueba'))) return 'selection not updated'
+      selector.click()
+      const search = await until(() => document.querySelector('.menu .msearch input'))
+      if (!search) return 'missing search after creating environment'
+      const scratchAfterCreate = [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Empezar desde cero')
+      if (!scratchAfterCreate || scratchAfterCreate.querySelector('.chk')) return 'empty environment incorrectly checked'
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'Entorno de prueba')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      const star = await until(() => document.querySelector('.menu [aria-label="Fijar Entorno de prueba"]'))
+      if (!star) return 'search did not return saved environment'
+      star.click()
+      if (!await until(() => document.querySelector('.menu [aria-label="Desfijar Entorno de prueba"]'))) return 'favorite not reflected'
+      const gear = document.querySelector('.menu [aria-label="Editar entorno Entorno de prueba"]')
+      gear?.click()
+      const edit = await until(() => document.querySelector('[aria-label="Editar entorno"]'))
+      if (!edit?.querySelector('.ee-folder')) return 'editor lost linked folder'
+      const cancel = [...edit.querySelectorAll('button')].find(button => button.textContent === 'Cancelar')
+      if (!cancel) return 'missing cancel action'
+      cancel.click()
+      for (let i = 0; i < 100; i++) {
+        const persisted = await desktop.persist({ action: 'load' })
+        if (persisted.state?.defaults?.env === 'Entorno de prueba' && persisted.state?.prefs?.envPins?.includes('Entorno de prueba')) return true
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return 'environment selection not persisted'
+    })().catch(error => 'environment flow: ' + error.stack)`)
+    assert.equal(environmentFlow, true)
+    console.log('Comprobando restauración del entorno…')
+    assert.equal(folderPrompts, 2, 'Reusing an authorized folder does not prompt again')
+    await window.loadFile(path.resolve('dist/index.html'))
+    const restoredEnvironment = await window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100; i++) {
+        if (document.querySelector('.selrow .sel')?.textContent.includes('Entorno de prueba')) return true
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return false
+    })()`)
+    assert.equal(restoredEnvironment, true)
     console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')
     process.exitCode = 0
   } finally {

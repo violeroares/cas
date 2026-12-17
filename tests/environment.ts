@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { environmentRequest, validEnvironmentRequest } from '../electron/environment-ipc'
 import { openDatabase } from '../electron/database'
+import { repositories } from '../electron/repositories'
+import { persistenceRequest } from '../electron/persistence-ipc'
 import { localFolders } from '../electron/local-folders'
 import { folderConfirmation } from '../electron/folder-confirmation'
 import type { FolderTrustChallenge } from '../src/environment-contract'
@@ -152,6 +154,11 @@ try {
   assert.equal(trusted.trust, 'granted')
   assert.deepEqual(trusted.authorizedCapabilities, [])
   assert.equal(trusted.availability?.status, 'available')
+  assert.deepEqual(await environmentRequest({ action: 'trusted-folders' }, folders), { folders: [accepted.folder] })
+  assert('error' in await environmentRequest({ action: 'trusted-folders', path: legacyPath }, folders))
+  const savedEnv = { name: 'Mi entorno', kind: 'Local', machine: 'Esta computadora', host: '', folders: [accepted.folder.path], repos: [], folderIds: { [accepted.folder.path]: pendingId }, worktrees: { [accepted.folder.path]: 'feature/test' } }
+  const selection = { env: savedEnv.name, where: 'Local', model: '', effort: '' }
+  assert.deepEqual(persistenceRequest(repositories(db), { action: 'save', changes: { prefs: { envs: [savedEnv], envPins: [savedEnv.name] }, defaults: selection } }), {})
   const alias = path.join(profile, 'alias')
   if (process.platform === 'win32') {
     try {
@@ -175,6 +182,11 @@ try {
   db.close()
   db = openDatabase(profile)
   folders = localFolders(db)
+  const persisted = persistenceRequest(repositories(db), { action: 'load' }).state as { prefs: { envs: unknown[]; envPins: string[] }; defaults: unknown }
+  assert.deepEqual(persisted.prefs.envs, [savedEnv])
+  assert.deepEqual(persisted.prefs.envPins, [savedEnv.name])
+  assert.deepEqual(persisted.defaults, selection)
+  assert.deepEqual(await environmentRequest({ action: 'trusted-folders' }, folders), { folders: [accepted.folder] })
   assert.equal((await folders.inspect(pendingId)).trust, 'granted')
   assert.deepEqual(await select(workspace, false), accepted)
   assert.equal(prompts, 2, 'Previously granted folder must not prompt again after restart')
@@ -199,6 +211,7 @@ try {
   const missing = await folders.inspect(pendingId)
   assert.equal(missing.trust, 'unknown')
   assert.equal(missing.availability?.status, 'unavailable')
+  assert.deepEqual(await environmentRequest({ action: 'trusted-folders' }, folders), { folders: [] })
   assert('error' in await select(workspace, true))
   assert('error' in await select(alias, true), 'A broken directory alias must not grant trust')
   const file = path.join(profile, 'not-a-folder.txt')

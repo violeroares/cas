@@ -2,12 +2,13 @@ import { ModelSelector } from './ModelSelector'
 import { ContextMeter } from './Context'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
-import { BRANCHES, ENVIRONMENTS, FOLDERS, PERMS, PLUGINS, SLASH } from '../data'
+import { BRANCHES, PERMS, PLUGINS, SLASH } from '../data'
 import { getState, openMenu, openModal, set, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
 import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
   unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
-import { inspectLocalFolder, pickLocalFolder } from '../environment'
+import { toggleEnvPin, savedEnvs, THIS_COMPUTER } from './EnvParts'
+import { inspectLocalFolder, pickLocalFolder, trustedLocalFolders } from '../environment'
 import type { Conv, Kind, MenuItem } from '../types'
 
 const thumb = (file: File) => new Promise<string>((resolve, reject) => {
@@ -111,7 +112,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     } else openAttachmentPreview([item(target)], 0, opener)
   }
   const pickFiles = () => picker.current?.click()
-  const src: any = conv ?? local ?? defs
+  const src: any = conv ?? (kind === 'code' ? { ...defs, ...local } : local) ?? defs
   const selectedFolderId = !piChat && typeof src.folderId === 'string' ? src.folderId : undefined
   useEffect(() => {
     if (!selectedFolderId) return
@@ -210,20 +211,34 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const micMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, pending([{ header: 'Micrófono' }, { label: 'Predeterminado del sistema', checked: true }, { label: 'Realtek Audio' }, { sep: true }, { label: 'Configuración de voz', onClick: () => openModal({ k: 'settings', s: 'desktop' }) }]), 240)
   const mic = <><button className="ib" data-tip="Dictar" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Dictado simulado')}><Icon n="mic" s={16} /></button></>
   const chev = <button className="ib" style={{ width: 16 }} aria-label="Opciones de dictado" onClick={micMenu}><Icon n="chevD" s={10} /></button>
-  const trig = (e: React.MouseEvent<HTMLButtonElement>, items: MenuItem[], w: number) => { const el = e.currentTarget; el.classList.add('open'); openMenu(el, items, w); const off = () => { el.classList.remove('open'); removeEventListener('mouseup', off) }; setTimeout(() => { const i = setInterval(() => { if (!getState().menu) { el.classList.remove('open'); clearInterval(i) } }, 150) }, 0) }
+  const trig = (el: HTMLButtonElement, items: MenuItem[], w: number) => { el.classList.add('open'); openMenu(el, items, w); const off = () => { el.classList.remove('open'); removeEventListener('mouseup', off) }; setTimeout(() => { const i = setInterval(() => { if (!getState().menu) { el.classList.remove('open'); clearInterval(i) } }, 150) }, 0) }
   const proj = (src.projectId && getState().projects.find(p => p.id === src.projectId)?.name) || null
   const envLabel = src.env ?? defs.env
-  const envs: string[] = [...((getState().prefs.envs ?? []) as { name: string }[]).map(e => e.name), ...ENVIRONMENTS]
-  const envItem = (x: string): MenuItem => ({ icon: 'cube', label: x, find: true, checked: x === envLabel, onClick: () => put({ env: x, folder: undefined, folderId: undefined }) })
-  const envMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e, [{ search: true, label: 'Buscar' }, { icon: 'edit', label: 'Empezar desde cero', onClick: () => put({ env: 'Sin proyecto', folder: undefined, folderId: undefined }) }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) put({ env: selected.path.split(/[\\/]/).pop() || selected.path, folder: selected.path, folderId: selected.selection.folderId }) } },
-    ...envs.slice(0, 2).map(envItem), { sep: true }, { icon: 'folder', label: 'Carpetas', items: FOLDERS.map(f => ({ label: f, onClick: () => put({ env: f.split('\\').pop(), folder: undefined, folderId: undefined }) })) }, { icon: 'github', label: 'Conectar GitHub', onClick: () => toast('GitHub conectado (simulado)') }, { icon: 'cube', label: 'Entornos', items: [...envs.slice(0, 3).map(envItem), ...(envs.length > 3 ? [{ icon: 'chevD', label: 'Mostrar ' + (envs.length - 3) + ' más', expand: envs.slice(3).map(envItem) }] : []),
-      { icon: 'plus', label: 'Nuevo entorno', sub: 'Guarda carpetas y una rama para volver a usarlas', onClick: () => openModal({ k: 'newEnv', onCreate: (env, where) => put({ env, where }) }) },
-      { sep: true }, { header: 'Otras máquinas' }, { icon: 'terminal', label: 'Ubuntu', onClick: () => put({ where: 'Ubuntu' }) }, { icon: 'desktop', label: 'CHRIS-PC', onClick: () => put({ where: 'CHRIS-PC' }) },
-      { icon: 'plus', label: 'Agregar conexión SSH', onClick: () => openModal({ k: 'ssh' }) }, { icon: 'plus', label: 'Agregar una computadora', onClick: () => openModal({ k: 'newEnv' }) }] }], 300)
-  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', onClick: () => put({ where: 'Nube' }) },
-    { icon: 'plus', label: 'Agregar conexión SSH', onClick: () => openModal({ k: 'ssh' }) }, { icon: 'terminal', label: 'Otras máquinas', items: [{ label: 'devbox (dev@devbox.internal)', onClick: () => put({ where: 'devbox' }) }, { label: 'WSL · Ubuntu', onClick: () => put({ where: 'WSL' }) }] },
-    { sep: true }, { icon: 'branch', label: 'Rama', trail: src.branch ?? 'main', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, keep: true, onToggle: v => put({ worktree: v }) }], 300)
-  const projMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e, pending([{ search: true, label: 'Buscar' },
+  const startsFromScratch = !src.folder && !src.folderId && (!envLabel || envLabel === 'Sin proyecto')
+  // Entornos fijados primero. El engranaje abre Editar entorno sin cambiar la selección; la estrella fija o desfija.
+  const pins: string[] = getState().prefs.envPins ?? []
+  const named = [...new Set(savedEnvs().map(e => e.name))]
+  const envs: string[] = [...named.filter(x => pins.includes(x)), ...named.filter(x => !pins.includes(x))]
+  const editEnv = (x: string) => openModal({ k: 'editEnv', name: x,
+    onRename: (from, to) => { if ((src.env ?? defs.env) === from) put({ env: to }) },
+    onDelete: (name, remaining) => { if ((src.env ?? defs.env) === name) put({ env: remaining[0] ?? 'Sin proyecto', folder: undefined, folderId: undefined }) } })
+  const envItem = (x: string): MenuItem => ({ icon: 'cube', label: x, find: true, checked: x === envLabel, disabled: savedEnvs().some(e => e.name === x && (e.kind !== undefined && e.kind !== 'Local' || e.machine !== undefined && e.machine !== THIS_COMPUTER)), onClick: () => put({ env: x, where: 'Local', folder: undefined, folderId: undefined }),
+    actions: [{ icon: 'gear2', label: 'Editar entorno ' + x, onClick: () => editEnv(x) },
+      { icon: 'star', label: 'Fijar ' + x, activeLabel: 'Desfijar ' + x, toggle: true, active: pins.includes(x), isActive: () => (getState().prefs.envPins ?? []).includes(x), onClick: () => toggleEnvPin(x) }] })
+  const envMenu = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    const anchor = e.currentTarget
+    const folders = await trustedLocalFolders().catch(() => [])
+    if (!anchor.isConnected) return
+    trig(anchor, [{ search: true, label: 'Buscar', searchItems: envs.map(envItem) }, { icon: 'edit', label: 'Empezar desde cero', checked: startsFromScratch, onClick: () => put({ env: 'Sin proyecto', where: 'Local', folder: undefined, folderId: undefined }) }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) put({ env: selected.path.split(/[\\/]/).pop() || selected.path, where: 'Local', folder: selected.path, folderId: selected.selection.folderId }) } },
+    ...envs.slice(0, 2).map(envItem), { sep: true }, { icon: 'folder', label: 'Carpetas', items: folders.length ? folders.map(f => ({ label: f.path, onClick: () => put({ env: f.path.split(/[\\/]/).pop() || f.path, where: 'Local', folder: f.path, folderId: f.selection.folderId }) })) : [{ label: 'Sin carpetas disponibles', disabled: true }] }, { icon: 'github', label: 'Conectar GitHub', disabled: true }, { icon: 'cube', label: 'Entornos', items: [...envs.slice(0, 3).map(envItem), ...(envs.length > 3 ? [{ icon: 'chevD', label: 'Mostrar ' + (envs.length - 3) + ' más', expand: envs.slice(3).map(envItem) }] : []),
+      { icon: 'plus', label: 'Nuevo entorno', sub: 'Guarda carpetas y una rama para volver a usarlas', onClick: () => openModal({ k: 'newEnv', onCreate: (env, where) => put({ env, where, folder: undefined, folderId: undefined }) }) },
+      { sep: true }, { header: 'Otras máquinas' }, { icon: 'terminal', label: 'Ubuntu', disabled: true }, { icon: 'desktop', label: 'CHRIS-PC', disabled: true },
+      { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'plus', label: 'Agregar una computadora', onClick: () => openModal({ k: 'newEnv' }) }] }], 300)
+  }
+  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
+    { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'terminal', label: 'Otras máquinas', items: [{ label: 'devbox (dev@devbox.internal)', disabled: true }, { label: 'WSL · Ubuntu', disabled: true }] },
+    { sep: true }, { icon: 'branch', label: 'Rama', trail: src.branch ?? 'main', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, sub: 'Prototipo', keep: true, onToggle: v => put({ worktree: v }) }], 300)
+  const projMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, pending([{ search: true, label: 'Buscar' },
     ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, checked: src.projectId === p.id, onClick: () => put({ projectId: p.id }) })),
     { sep: true }, { icon: 'plus', label: 'Nuevo proyecto', onClick: () => openModal({ k: 'newProject' }) },
     { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) put({ folder: selected.path, folderId: selected.selection.folderId }) } }]), 254)
@@ -279,7 +294,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       </div>
     </div>
     {home && (kind === 'code' ? <div className="selrow">
-      <button className="sel" onClick={envMenu}><Icon n="cube" s={16} />{envLabel}<Icon n="chevD" s={13} /></button>
+      <button className="sel" onClick={envMenu}><Icon n={startsFromScratch ? 'edit' : 'cube'} s={16} />{startsFromScratch ? 'Empezar desde cero' : envLabel}<Icon n="chevD" s={13} /></button>
       <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : 'laptop'} s={16} />{src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
       <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} /></div>
       : <div className="selrow">
