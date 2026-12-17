@@ -29,9 +29,9 @@ assert.equal(environment.id, local)
 assert.equal(environment.kind, 'local')
 assert.deepEqual(environment.availability, { status: 'unavailable', reason: 'not-implemented' })
 assert.deepEqual(Object.keys(environment.capabilities), ['filesystem.read', 'filesystem.write', 'process.execute'])
-for (const capability of Object.values(environment.capabilities)) {
-  assert.deepEqual(capability, { status: 'unavailable', reason: 'not-implemented' })
-}
+assert.deepEqual(environment.capabilities['filesystem.read'], { status: 'unavailable', reason: 'not-verified' })
+assert.deepEqual(environment.capabilities['filesystem.write'], { status: 'unavailable', reason: 'not-verified' })
+assert.deepEqual(environment.capabilities['process.execute'], { status: 'unavailable', reason: 'not-implemented' })
 
 const inspect = async (inference: typeof localModel, folder?: string) => {
   const request: EnvironmentRequest = {

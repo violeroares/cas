@@ -4,6 +4,7 @@ import {
 import { modelIdentity, record } from '../src/persistence-contract'
 import type { localFolders } from './local-folders'
 import type { workspaces } from './workspaces'
+import { restrictedFileAvailability } from './restricted-file-tools'
 
 const uuid = (value: unknown): value is string =>
   typeof value === 'string' && value.length === 36 && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
@@ -66,8 +67,8 @@ function localEnvironment(): EnvironmentDescription {
     name: 'Local',
     availability: pending,
     capabilities: {
-      'filesystem.read': pending,
-      'filesystem.write': pending,
+      'filesystem.read': restrictedFileAvailability,
+      'filesystem.write': restrictedFileAvailability,
       'process.execute': pending,
     },
   }

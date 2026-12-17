@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { transaction } from './database'
-import type { WorkspaceDraft, WorkspaceRecord, WorkspaceSelection, WorkspaceState } from '../src/environment-contract'
-import type { localFolders } from './local-folders'
+import { LOCAL_ENVIRONMENT_ID, type ExecutionSelection, type WorkspaceDraft, type WorkspaceRecord, type WorkspaceSelection, type WorkspaceState } from '../src/environment-contract'
+import type { localFolders, TrustedFolderRoot } from './local-folders'
 
 interface Link { folder_id: string | null; legacy_path: string | null; legacy_folder_id: string | null; branch: string | null; path: string | null }
+/** In-process scope bound to one workspace link and the current trust revision. */
+export interface WorkspaceFolderScope {
+  readonly workspaceId: string
+  readonly root: TrustedFolderRoot
+  verify(): Promise<void>
+}
 const links = (db: DatabaseSync, id: string) => db.prepare(`SELECT w.folder_id, w.legacy_path, w.legacy_folder_id, w.branch, f.path FROM workspace_folders w
   LEFT JOIN local_folders f ON f.id = w.folder_id WHERE w.workspace_id = ? ORDER BY w.position`).all(id) as unknown as Link[]
 
@@ -31,6 +37,28 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
   const findFolder = db.prepare('SELECT id, trusted_at, trust_revision FROM local_folders WHERE id = ?')
   const updateLinks = db.prepare('INSERT INTO workspace_folders (workspace_id, position, folder_id, legacy_path, branch, legacy_folder_id) VALUES (?, ?, ?, ?, ?, ?)')
   const selection = db.prepare('UPDATE workspace_selection SET workspace_id = ?, folder_id = ?, legacy_label = NULL WHERE singleton = 1')
+  const linked = db.prepare('SELECT 1 FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?')
+  const revisions = new Map<string, number>()
+  const revision = (id: string) => revisions.get(id) ?? 0
+  const invalidate = (id: string) => revisions.set(id, revision(id) + 1)
+  const isLinkedLocal = (workspaceId: string, folderId: string) => {
+    const row = find.get(workspaceId)
+    return !!row && row.kind === 'Local' && row.machine === 'Esta computadora' && !!linked.get(workspaceId, folderId)
+  }
+
+  async function bindFolderScope(execution: ExecutionSelection): Promise<WorkspaceFolderScope> {
+    const { workspaceId, folderId, environmentId } = execution
+    if (environmentId !== LOCAL_ENVIRONMENT_ID || !workspaceId || !folderId || !isLinkedLocal(workspaceId, folderId)) throw new Error('Carpeta fuera del alcance del entorno.')
+    const boundRevision = revision(workspaceId)
+    const root = await folders.trustedRoot(folderId)
+    if (!root || boundRevision !== revision(workspaceId) || !isLinkedLocal(workspaceId, folderId)) throw new Error('La carpeta no dispone de confianza vigente.')
+    return Object.freeze({ workspaceId, root, async verify() {
+      const linkedNow = () => boundRevision === revision(workspaceId) && isLinkedLocal(workspaceId, folderId)
+      if (!linkedNow()) throw new Error('El vínculo del entorno dejó de estar vigente.')
+      const current = await folders.trustedRoot(folderId)
+      if (!current || current.revision !== root.revision || current.path !== root.path || current.identity !== root.identity || !linkedNow()) throw new Error('El alcance de confianza dejó de estar vigente.')
+    } })
+  }
 
   async function save(draft: WorkspaceDraft, id?: string) {
     const previous = id ? find.get(id) : undefined
@@ -47,12 +75,18 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
       } else if (!existing.some(row => row.legacy_path === link.legacyPath)) throw new Error('Unknown legacy path')
     }
     const workspaceId = id ?? randomUUID()
+    let scopeChanged = false
     transaction(db, () => {
       for (const [folderId, revision] of verified) {
         const row = findFolder.get(folderId)
         if (!row || row.trusted_at === null || row.trust_revision !== revision) throw new Error('Folder trust changed')
       }
       if (id) {
+        const current = find.get(id)
+        if (!current) throw new Error('Unknown workspace')
+        const previousIds = links(db, id).flatMap(link => link.folder_id ? [link.folder_id] : []).sort()
+        const nextIds = draft.folders.flatMap(link => link.folderId ? [link.folderId] : []).sort()
+        scopeChanged = previousIds.join('\0') !== nextIds.join('\0') || (draft.machine !== undefined && draft.machine !== current.machine)
         if (!db.prepare('UPDATE workspaces SET name = ?, machine = COALESCE(?, machine) WHERE id = ?').run(draft.name, draft.machine ?? null, id).changes) throw new Error('Unknown workspace')
         db.prepare('DELETE FROM workspace_folders WHERE workspace_id = ?').run(id)
       } else db.prepare(`INSERT INTO workspaces VALUES (?, ?, 'Local', 'Esta computadora', '', '[]',
@@ -60,12 +94,14 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
       draft.folders.forEach((link, index) => updateLinks.run(workspaceId, index, link.folderId ?? null, link.legacyPath ?? null, link.branch ?? null,
         link.legacyPath ? existing.find(row => row.legacy_path === link.legacyPath)?.legacy_folder_id ?? null : null))
     })
+    if (scopeChanged) invalidate(workspaceId)
     return workspaceId
   }
   return {
     state: () => workspaceState(db),
     describe: (id: string) => find.get(id),
-    contains: (id: string, folderId: string) => !!db.prepare('SELECT 1 FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?').get(id, folderId),
+    contains: (id: string, folderId: string) => !!linked.get(id, folderId),
+    bindFolderScope,
     save,
     remove(id: string) {
       transaction(db, () => {
@@ -76,6 +112,7 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
           selection.run(next ? String(next.id) : null, null)
         }
       })
+      invalidate(id)
     },
     favorite(id: string, favorite: boolean) {
       const row = find.get(id)

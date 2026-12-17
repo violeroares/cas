@@ -14,6 +14,14 @@ interface FolderRow {
   trust_revision: number
 }
 
+/** Main-only identity snapshot. Trust is a prerequisite, not an effective tool permission. */
+export interface TrustedFolderRoot {
+  readonly folderId: string
+  readonly path: string
+  readonly identity: string
+  readonly revision: number
+}
+
 class FolderChangedError extends Error {}
 
 /** Main checks metadata and accessibility only. This is not a filesystem tool or a sandbox. */
@@ -61,6 +69,15 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
         if (latest && latest.trust_revision !== row.trust_revision) return service.inspect(folderId)
         return unavailable(error instanceof FolderChangedError ? 'folder-changed' : 'folder-unavailable')
       }
+    },
+    async trustedRoot(folderId: string): Promise<TrustedFolderRoot | undefined> {
+      const prior = byId.get(folderId) as unknown as FolderRow | undefined
+      if (!prior || prior.trusted_at === null || prior.revoked_at !== null) return
+      const status = await service.inspect(folderId)
+      const current = byId.get(folderId) as unknown as FolderRow | undefined
+      if (!current || current.trust_revision !== prior.trust_revision || current.trusted_at === null || current.revoked_at !== null ||
+          status.trust !== 'granted' || status.availability?.status !== 'available') return
+      return Object.freeze({ folderId, path: current.path, identity: current.file_identity, revision: current.trust_revision })
     },
     revoke(folderId: string): boolean {
       if (!revoke.run(Date.now(), folderId).changes) return false
