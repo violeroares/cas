@@ -8,6 +8,7 @@ const labels: Record<ActiveExecutionPhase | ExecutionOutcome, string> = {
   initializing: 'Inicializando',
   connecting: 'Conectando',
   waiting: 'Esperando resultados',
+  authorization: 'Esperando autorización',
   reasoning: 'Razonando',
   responding: 'Generando respuesta',
   tools: 'Ejecutando herramientas',

@@ -36,9 +36,9 @@ function conversations(value: unknown) {
     if (seed && !messages.length && seed.title === c.title && !modelIdentity(c.model)) return []
     return [{
       ...copyText(c, ['id', 'title', 'kind', 'projectId', 'env', 'where', 'branch', 'folder', 'perm']),
-      ...(c.kind !== 'chat' && text(c.folderId, 36) &&
+      ...((c.kind !== 'chat' || c.runtime === 'pi') && text(c.folderId, 36) &&
         /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.folderId) ? { folderId: c.folderId } : {}),
-      ...(c.kind !== 'chat' && Array.isArray(c.folderIds) && c.folderIds.length <= 1000 && c.folderIds.every(v => typeof v === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)) ? { folderIds: [...new Set(c.folderIds)] } : {}),
+      ...((c.kind !== 'chat' || c.runtime === 'pi') && Array.isArray(c.folderIds) && c.folderIds.length <= 1000 && c.folderIds.every(v => typeof v === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)) ? { folderIds: [...new Set(c.folderIds)] } : {}),
       ...(c.kind !== 'chat' && text(c.workspaceId, 36) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.workspaceId) ? { workspaceId: c.workspaceId } : {}),
       ...copyBool(c, ['pinned', 'archived', 'worktree']),
       ...(c.runtime === 'pi' || c.runtime === 'prototype' ? { runtime: c.runtime } : {}),
@@ -105,6 +105,7 @@ export function cleanUi(input: unknown, importing = false) {
   if (Object.hasOwn(source, 'prefs')) {
     clean.prefs = {
       ...copyText(prefs, textPrefs), ...copyBool(prefs, boolPrefs),
+      ...(prefs.chatDefaultFolderId === null || typeof prefs.chatDefaultFolderId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(prefs.chatDefaultFolderId) ? { chatDefaultFolderId: prefs.chatDefaultFolderId } : {}),
       ...(text(prefs.fullName, 120) ? { fullName: prefs.fullName } : {}),
       ...(text(prefs.callMe, 60) ? { callMe: prefs.callMe } : {}),
       ...(Array.isArray(prefs.addedProviders) ? { addedProviders: prefs.addedProviders.filter(id) } : {}),

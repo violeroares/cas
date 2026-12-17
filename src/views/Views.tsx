@@ -1,5 +1,6 @@
+import { folderIsTrusted, folderRegistry } from '../environment'
 import { profileGreeting } from '../profile-contract'
-import { retryChat, selectChatReply, useChat } from '../chat-state'
+import { decideChatApproval, retryChat, selectChatReply, useChat } from '../chat-state'
 import { modelEffort, selectableModels } from '../catalog'
 import { ModelSelector } from '../components/ModelSelector'
 import { ContextMeter } from '../components/Context'
@@ -11,14 +12,25 @@ import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
 import { MessageAttachments } from '../components/Attachments'
-import { looksLikeChatImage } from '../chat-contract'
-import { createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
+import { chatPermissionMode, looksLikeChatImage } from '../chat-contract'
+import { chatScope, createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
 import { PIcon } from './Project'
 export { Library } from './Library'
 
 function Home({ kind, ph }: { kind: 'chat' | 'code' | 'duet'; ph: string }) {
-  const [loc, setLoc] = useState<any>({})
+  const [loc, setLoc] = useState<any>(() => kind === 'chat' ? { id: crypto.randomUUID() } : {})
+  useEffect(() => {
+    if (kind !== 'chat') return
+    const defaultId = getState().prefs.chatDefaultFolderId
+    if (!defaultId) return
+    let active = true
+    void folderRegistry(loc.id).then(items => {
+      const folder = items.find(item => item.folderId === defaultId && folderIsTrusted(item.status))
+      if (active && folder) setLoc((previous: any) => previous.folderId !== undefined || previous.folderIds !== undefined ? previous : { ...previous, folderId: folder.folderId, folderIds: [folder.folderId], folder: folder.path })
+    }).catch(() => {})
+    return () => { active = false }
+  }, [kind, loc.id])
   const user = useS(s => s.prefs)
   const submit = (t: string, imgs?: string[]) => {
     if (kind === 'chat') {
@@ -57,7 +69,7 @@ export const ChatHome = () => <Home kind="chat" ph="¿Cómo puedo ayudarte hoy?"
 export const CodeHome = () => <Home kind="code" ph="Describe una tarea o haz una pregunta" />
 export const DuetHome = () => <Home kind="duet" ph="Describe una tarea o elige una carpeta" />
 
-function BlockView({ b, cid, mid, streaming, idx }: { b: Block; cid: string; mid: string; streaming: boolean; idx: number }) {
+function BlockView({ b, cid, mid, streaming, idx, decide }: { b: Block; cid: string; mid: string; streaming: boolean; idx: number; decide?: (accept: boolean) => void }) {
   const [open, setOpen] = useState(false)
   switch (b.t) {
     case 'text': return <Markdown text={b.text} streaming={streaming} />
@@ -65,8 +77,8 @@ function BlockView({ b, cid, mid, streaming, idx }: { b: Block; cid: string; mid
     case 'tool': return <div><button className="line" onClick={() => setOpen(!open)}>{b.status === 'run' ? <span className="spinner" /> : null}{b.status === 'run' ? 'Ejecutando ' : 'Usó '}{b.name}{b.arg && ` (${b.arg})`}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>{open && b.out && <div className="lineb" style={{ fontFamily: 'var(--mono)', fontSize: 12.5 }}>{b.out}</div>}</div>
     case 'todos': return <div className="todo">{b.items.map((i, k) => <div key={k} className={'td' + (i.done ? ' done' : '')}><span className={'bx' + (i.done ? ' on' : '')}>{i.done && <Icon n="check" s={11} />}</span><span>{i.text}</span></div>)}</div>
     case 'diff': return <button className="diffc" onClick={() => togglePanel('changes')}><Icon n="file" s={14} />{b.file}<span className="sp" /><span className="add">+{b.add}</span><span className="del">−{b.del}</span></button>
-    case 'perm': return <div className="perm"><Icon n="lock" s={16} /><span className="sp">{b.state ? (b.state === 'allowed' ? 'Permitido' : 'Denegado') + ': ' : 'Claude quiere usar '}<b>{b.tool}</b> <span className="gray" style={{ color: 'var(--muted)' }}>{b.arg}</span></span>
-      {!b.state && <><button className="btn" onClick={() => patchPerm(cid, mid, idx, 'denied')}>Denegar</button><button className="btn dark" onClick={() => patchPerm(cid, mid, idx, 'allowed')}>Permitir</button></>}</div>
+    case 'perm': return <div className="perm"><Icon n="lock" s={16} /><span className="sp">{b.state ? (b.state === 'allowed' ? 'Permitido' : 'Denegado') + ': ' : decide ? 'CAS quiere usar ' : 'Claude quiere usar '}<b>{b.tool}</b> <span className="gray" style={{ color: 'var(--muted)' }}>{b.arg}</span></span>
+      {!b.state && <><button className="btn" onClick={() => decide ? decide(false) : patchPerm(cid, mid, idx, 'denied')}>Denegar</button><button className="btn dark" onClick={() => decide ? decide(true) : patchPerm(cid, mid, idx, 'allowed')}>Permitir</button></>}</div>
     case 'artifact': return <button className="artcard" onClick={() => togglePanel('browser')}><Icon n="file" s={18} /><span className="sp">{b.title}<br /><small style={{ color: 'var(--muted)' }}>Artefacto · clic para abrir</small></span><Icon n="chevR" s={14} /></button>
   }
 }
@@ -111,7 +123,7 @@ export function ConvView({ id }: { id: string }) {
   const retry = (response: string) => {
     const entry = selectableModels().find(item => item.id === model)
     if (!entry) { toast('Seleccioná un modelo habilitado y disponible.'); return }
-    retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]))
+    retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c))
   }
   return <>
     <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc} onScroll={live ? event => {
@@ -139,8 +151,8 @@ export function ConvView({ id }: { id: string }) {
             : <Markdown key={block.index} text={block.text} streaming={streaming} />)
             : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
           {!live && m.blocks.length === 0 && <span className="spinner" />}
-          {(!live || m.blocks.length > 0) && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || undefined : undefined} onClick={piChat
-            ? live && responseId && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
+          {(!live || m.blocks.length > 0) && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || !alternatives.length || undefined : undefined} onClick={piChat
+            ? live && responseId && alternatives.length && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
             {responseId && selected >= 0 && alternatives.length > 1 && <>
               <button className="ib" data-tip="Respuesta anterior" aria-label="Respuesta anterior" disabled={locked || selected === 0}
                 onClick={() => selectChatReply(id, responseId, alternatives[selected - 1])}><Icon n="chevL" s={13} /></button>
@@ -150,6 +162,7 @@ export function ConvView({ id }: { id: string }) {
             </>}
           </div>}
         </div>})}
+      {live && chat.approval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => void decideChatApproval(id, chat.approval!.token, accept).then(ok => { if (!ok) toast('La aprobación ya no está vigente.') })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {live && chat.execution && <ExecutionStatus {...chat.execution} />}
     </div></div>

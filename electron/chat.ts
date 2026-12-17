@@ -2,6 +2,9 @@ import { createAgentSession, createExtensionRuntime, SessionManager, SettingsMan
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { mkdir, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { hasProtectedContext } from './context-destination'
+import type { localExecutionService } from './local-execution'
 import type { ActiveExecutionPhase, ChatDelta, ChatReply, ChatRequest } from '../src/chat-contract'
 import type { Repositories } from './repositories'
 import { validChatRequest } from './chat-ipc'
@@ -9,7 +12,7 @@ import { attachmentManifests, beginRetry, chatBranches, finishRetry, messageText
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
 type ModelResolver = Awaited<ReturnType<typeof import('./catalog').createCatalog>>['chatModel']
-type Run = { id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
+type Run = { approval?: { token: string; finish: (accept: boolean) => void }; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
 
 /** Show bounded, user-facing diagnostics. Provider errors can contain tokens or response bodies. */
 function generationError(error: unknown): string {
@@ -32,6 +35,7 @@ function generationError(error: unknown): string {
 
 export function chatService(
   profile: string, repo: Repositories, resolveModel: ModelResolver, sendDelta: (delta: ChatDelta) => void,
+  execution?: { prepare: (id: string, folders: string[]) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void> },
 ) {
   const root = path.join(profile, 'pi-cas-v1', 'chat')
   const directory = path.join(root, 'sessions')
@@ -39,6 +43,7 @@ export function chatService(
   const timings = new Map<string, Map<string, ReadonlyMap<number, number>>>()
   const messagesFor = (manager: SessionManager) => chatBranches(manager, timings.get(manager.getSessionId())).messages
   let active: Run | undefined
+  const approved = new Map<string, { scope: string; tools: Set<string> }>()
 
   async function managerFor(id: string, create: boolean) {
     const filename = repo.chatFile(id)
@@ -68,6 +73,7 @@ export function chatService(
 
   async function generate(request: Extract<ChatRequest, { action: 'send' | 'retry' }>, run: Run): Promise<ChatReply> {
     let manager: SessionManager | undefined
+    let prepared: Awaited<ReturnType<NonNullable<typeof execution>['prepare']>> | undefined
     let unsubscribe: (() => void) | undefined
     let timedOut = false
     let providerMessage: string | undefined
@@ -121,6 +127,20 @@ export function chatService(
         }
         return { ...result, messages: manager ? messagesFor(manager) : [] }
       }
+      const folderIds = request.scope?.folderIds ?? []
+      if (!folderIds.length && hasProtectedContext(manager)) return complete({ error: 'Esta conversación contiene contexto de carpetas. Seleccioná nuevamente su alcance o iniciá un Chat nuevo.' })
+      if (folderIds.length) {
+        if ('modelTools' in resolution && resolution.modelTools === false) return complete({ error: 'El modelo seleccionado no admite herramientas. Elegí un modelo compatible o quitá las carpetas antes de enviar.' })
+        if (!execution) return complete({ error: 'El acceso a carpetas no está disponible.' })
+        run.roots = folderIds
+        try {
+          prepared = await execution.prepare(request.id, folderIds)
+          await prepared.destination.authorizeSend(manager, resolution.model)
+        } catch (error) {
+          return complete({ error: error instanceof Error ? error.message : 'No se pudo autorizar el contexto de las carpetas.' })
+        }
+      } else approved.delete(request.id)
+      const tools = prepared ? [prepared.tools[0], prepared.tools[3], prepared.tools[4]] : []
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
       settingsManager.setCompactionEnabled(false)
@@ -129,19 +149,68 @@ export function chatService(
       const empty = () => ({ diagnostics: [], skills: [], prompts: [], themes: [] })
       const extensions = { extensions: [], errors: [], runtime: createExtensionRuntime() }
       const { session } = await createAgentSession({
-        cwd: root, agentDir: root, sessionManager: manager, settingsManager,
+        cwd: prepared?.cwd ?? root, agentDir: root, sessionManager: manager, settingsManager,
         modelRuntime: resolution.runtime as ModelRuntime, model: resolution.model, thinkingLevel: resolution.level,
-        noTools: 'all', tools: [],
+        noTools: 'all', tools: tools.map(tool => tool.name), customTools: tools,
         resourceLoader: {
           getExtensions: () => extensions,
           getSkills: empty, getPrompts: empty, getThemes: empty, getAgentsFiles: () => ({ agentsFiles: [] }),
-          getSystemPrompt: () => 'You are a helpful chat assistant.',
+          getSystemPrompt: () => 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : ''),
           getSystemPromptSource: () => undefined, getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
           extendResources: () => {}, reload: async () => {},
         },
       })
       run.session = session
-      if (session.getActiveToolNames().length) throw new Error('Unexpected Chat tools')
+      if (session.getActiveToolNames().length !== tools.length || session.getActiveToolNames().some(name => !tools.some(tool => tool.name === name))) throw new Error('Unexpected Chat tools')
+      if (prepared) {
+        const destination = prepared.destination
+        const resolvedModel = resolution.model
+        const scope = JSON.stringify([route, prepared.roots.map(root => [root.folderId, root.revision, root.identity]).sort()])
+        let permission = approved.get(request.id)
+        if (!permission || permission.scope !== scope) {
+          permission = { scope, tools: new Set() }
+          approved.set(request.id, permission)
+        }
+        const allowed = permission.tools
+        const nativeStream = session.agent.streamFunction
+        session.agent.streamFunction = destination.guardStream(nativeStream)
+        const nativeBefore = session.agent.beforeToolCall
+        session.agent.toolExecution = 'sequential'
+        session.agent.beforeToolCall = async (context, signal) => {
+          const prior = await nativeBefore?.(context, signal)
+          if (prior?.block) return prior
+          const name = context.toolCall.name
+          if (!tools.some(tool => tool.name === name)) return { block: true, reason: 'Herramienta no autorizada.' }
+          try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
+          if (request.scope?.mode === 'Manual' && !allowed.has(name)) {
+            setPhase('authorization')
+            const requestedPath = name === 'read' && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
+              ? context.args.path : undefined
+            const token = randomUUID()
+            const accepted = await new Promise<boolean>(resolve => {
+              const finish = (accept: boolean) => {
+                run.controller.signal.removeEventListener('abort', cancelApproval)
+                signal?.removeEventListener('abort', cancelApproval)
+                if (run.approval?.token === token) run.approval = undefined
+                sendDelta({ id: request.id, kind: 'approval', approval: null })
+                if (!run.controller.signal.aborted && !signal?.aborted) setPhase('waiting')
+                resolve(accept)
+              }
+              const cancelApproval = () => finish(false)
+              run.approval = { token, finish }
+              run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
+              signal?.addEventListener('abort', cancelApproval, { once: true })
+              if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
+              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath } })
+            })
+            if (!accepted) return { block: true, reason: 'El usuario denegó la herramienta.' }
+            try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
+            allowed.add(name)
+            setPhase('tools')
+          }
+          return prior
+        }
+      }
       // Record an explicit selection when an existing session changes model.
       const selection = manager.buildSessionContext()
       if (selection.thinkingLevel !== session.thinkingLevel) manager.appendThinkingLevelChange(session.thinkingLevel)
@@ -274,7 +343,11 @@ export function chatService(
       clearTimeout(timeout)
       unsubscribe?.()
       run.controller.signal.removeEventListener('abort', cancel)
-      try { run.session?.dispose() } finally { if (active === run) active = undefined }
+      try { run.session?.dispose() } finally {
+        prepared?.destination.finishSend()
+        if (prepared) await execution?.closeSession(request.id).catch(() => {})
+        if (active === run) active = undefined
+      }
     }
   }
 
@@ -288,6 +361,12 @@ export function chatService(
           if (manager) recoverRetry(manager, false)
           return { messages: manager ? messagesFor(manager) : [] }
         } catch { return { error: 'No se pudo leer la sesión de Pi.' } }
+      }
+      if (value.action === 'approve') {
+        const pending = active?.id === value.id ? active.approval : undefined
+        if (!pending || pending.token !== value.token) return { error: 'La solicitud de aprobación ya no está vigente.' }
+        pending.finish(value.accept)
+        return {}
       }
       if (value.action === 'stop') {
         if (active?.id === value.id) active.controller.abort()
@@ -309,6 +388,7 @@ export function chatService(
       })() : generate(value, run)
       return run.promise
     },
+    revokeFolder(id: string) { if (active?.roots?.includes(id)) active.controller.abort() },
     async stop() {
       const run = active
       run?.controller.abort()

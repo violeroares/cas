@@ -363,7 +363,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
       if (!entry || entry.retired) return { error: 'El modelo local no está disponible. Actualizá el catálogo del proveedor.' }
       if (effort && !entry.levels.includes(effort)) return { error: 'El nivel de esfuerzo ya no está disponible para este modelo.' }
       const { model, level } = registerChatEndpoint(runtime, endpoint, entry, effort || entry.defaultEffort || '')
-      if (model) return { model, level, runtime }
+      if (model) return { model, level, runtime, modelTools: entry.modelTools }
       return { error: 'No se pudo registrar el modelo local en Pi.' }
     }
     if (provider.startsWith('cas-')) return { error: 'El endpoint del modelo ya no está configurado.' }

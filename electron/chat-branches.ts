@@ -60,7 +60,8 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
   const committed = new Set(entries.flatMap(entry => entry.type === 'custom' && entry.customType === outcome && typeof entry.data === 'string' ? [entry.data] : []))
   // Index the first answer after each user entry, skipping native metadata
   // nodes. The Pi tree remains the only source for ordering and ancestry.
-  const ancestry = new Map<string, { user?: string; retry?: string; answered?: boolean }>()
+  const ancestry = new Map<string, { user?: string; retry?: string }>()
+  const finalAnswers = new Map<string, { user: string; answer: string }>()
   const answers = new Map<string, string>()
   const choices = new Map<string, string[]>()
   for (const entry of entries) {
@@ -68,18 +69,18 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
     let branch = parent ?? {}
     if (isUser(entry)) branch = { user: entry.id }
     if (entry.type === 'custom' && entry.customType === attempt) branch = { ...branch, retry: entry.id }
-    if (entry.type === 'message' && entry.message.role === 'assistant' && branch.user && !branch.answered && messageText(entry.message.content)) {
-      if (!branch.retry || committed.has(branch.retry)) {
-        answers.set(entry.id, branch.user)
-        const alternatives = choices.get(branch.user) ?? []
-        alternatives.push(entry.id)
-        choices.set(branch.user, alternatives)
-      }
-      branch = { ...branch, answered: true }
+    if (entry.type === 'message' && entry.message.role === 'assistant' && branch.user && messageText(entry.message.content) && (!branch.retry || committed.has(branch.retry))) {
+      finalAnswers.set(branch.user + ':' + (branch.retry ?? ''), { user: branch.user, answer: entry.id })
     }
     ancestry.set(entry.id, branch)
   }
 
+  for (const { user, answer } of finalAnswers.values()) {
+    answers.set(answer, user)
+    const alternatives = choices.get(user) ?? []
+    alternatives.push(answer)
+    choices.set(user, alternatives)
+  }
   const active = manager.getBranch()
   const manifests = attachmentManifests(manager)
   const userFor = (response: string) => active.some(entry => entry.id === response) ? answers.get(response) : undefined

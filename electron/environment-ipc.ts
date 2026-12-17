@@ -34,6 +34,8 @@ export function validEnvironmentRequest(value: unknown): value is EnvironmentReq
   const request = record(value)
   if (!Object.hasOwn(request, 'action')) return false
   if (request.action === 'snapshot' || request.action === 'select-folder' || request.action === 'register-folder' || request.action === 'trusted-folders' || request.action === 'folder-registry' || request.action === 'workspaces') return only(request, ['action'])
+  if (request.action === 'chat-folder-registry') return only(request, ['action', 'sessionId']) && uuid(request.sessionId)
+  if (request.action === 'authorize-chat-folders') return only(request, ['action', 'sessionId', 'folderIds']) && uuid(request.sessionId) && folderIds(request.folderIds)
   if (request.action === 'authorize-folders') return only(request, ['action', 'folderIds']) && folderIds(request.folderIds)
   if (request.action === 'revoke-folder' || request.action === 'reauthorize-folder' || request.action === 'remove-folder') return only(request, ['action', 'folderId']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId)
   if (request.action === 'pin-folder') return only(request, ['action', 'folderId', 'pinned']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId) && Object.hasOwn(request, 'pinned') && typeof request.pinned === 'boolean'
@@ -81,7 +83,7 @@ function localEnvironment(): EnvironmentDescription {
 }
 
 type FolderService = ReturnType<typeof localFolders>
-type FolderDialogs = { pick: () => Promise<string | null>; confirm: (canonical: string) => Promise<boolean>; active?: () => boolean }
+type FolderDialogs = { pick: () => Promise<string | null>; confirm: (canonical: string) => Promise<boolean>; confirmChat?: (canonical: string) => Promise<boolean | 'temporary'>; active?: () => boolean }
 
 async function authorizeFolders(ids: string[], folders: FolderService, dialogs?: FolderDialogs): Promise<EnvironmentReply> {
   const selected = []
@@ -102,6 +104,18 @@ export async function environmentRequest(value: unknown, folders?: FolderService
   const environment = localEnvironment()
   if (value.action === 'snapshot') return { environments: [environment] }
   if (value.action === 'trusted-folders') return folders ? { folders: await folders.trustedFolders() } : { error: 'Registro de carpetas no disponible.' }
+  if (value.action === 'chat-folder-registry') return folders ? { folderRegistry: await folders.chatRegistry(value.sessionId) } : { error: 'Registro de carpetas no disponible.' }
+  if (value.action === 'authorize-chat-folders') {
+    if (!folders || !dialogs?.confirmChat) return { error: 'Selector de carpetas no disponible.' }
+    const selected = []
+    for (const folderId of value.folderIds) {
+      const result = await folders.authorizeChat(folderId, value.sessionId, dialogs.confirmChat, dialogs.active)
+      if (!('folder' in result)) return result
+      selected.push(result.folder)
+    }
+    for (const folderId of value.folderIds) if (!await folders.trustedRoot(folderId, value.sessionId)) return { error: 'La autorización de carpeta cambió.' }
+    return { folders: selected }
+  }
   if (value.action === 'folder-registry') return folders ? { folderRegistry: await folders.registry() } : { error: 'Registro de carpetas no disponible.' }
   if (value.action === 'select-folder') {
     return folders && dialogs ? folders.select(dialogs.pick, dialogs.confirm, dialogs.active) : { error: 'Selector de carpetas no disponible.' }

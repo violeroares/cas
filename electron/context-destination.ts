@@ -4,9 +4,10 @@ import { modelRoute } from './chat-attachments'
 import type { WorkspaceFolderScope } from './workspaces'
 
 const entryType = 'cas.execution.context-destination'
+export const hasProtectedContext = (manager: SessionManager, leaf?: string) => manager.getBranch(leaf).some(entry => entry.type === 'custom' && entry.customType === entryType || entry.type === 'message' && entry.message.role === 'toolResult')
 
 /** Main-owned, per-send authorization. Pi stores only the destination and scope references. */
-export function contextDestination(scopes: readonly WorkspaceFolderScope[], sessionId: string, stillActive: () => void) {
+export function contextDestination(scopes: readonly WorkspaceFolderScope[], sessionId: string, stillActive: () => void, allowUnmarkedChat = false) {
   const roots = scopes.map(scope => scope.root.folderId).sort()
   let generation = 0
   let grant: { manager: SessionManager; route: string } | undefined
@@ -24,7 +25,7 @@ export function contextDestination(scopes: readonly WorkspaceFolderScope[], sess
           throw new Error('El historial contiene contexto de otro destino o de carpetas fuera de la selección. Iniciá una sesión nueva.')
         }
         marked = true
-      } else if ((entry.type === 'message' || entry.type === 'compaction') && !marked) {
+      } else if ((entry.type === 'message' || entry.type === 'compaction') && !marked && (!allowUnmarkedChat || entry.type === 'compaction' || entry.message.role === 'toolResult')) {
         throw new Error('No se puede verificar el destino del contexto anterior. Iniciá una sesión nueva.')
       }
     }
@@ -52,9 +53,9 @@ export function contextDestination(scopes: readonly WorkspaceFolderScope[], sess
     /** Gate each native Pi provider call, including follow-up calls with tool results. */
     assertDestination,
     guardStream<Args extends unknown[], Result>(stream: (model: Model<Api>, ...args: Args) => Result) {
-      return async (model: Model<Api>, ...args: Args) => {
+      return async (model: Model<Api>, ...args: Args): Promise<Awaited<Result>> => {
         await assertDestination(model)
-        return stream(model, ...args)
+        return await stream(model, ...args)
       }
     },
     finishSend() { generation++; grant = undefined },

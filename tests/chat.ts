@@ -19,6 +19,8 @@ import { persistenceRequest } from '../electron/persistence-ipc'
 import { environmentRequest } from '../electron/environment-ipc'
 import { localFolders } from '../electron/local-folders'
 import { workspaces } from '../electron/workspaces'
+import { localExecutionService } from '../electron/local-execution'
+import { executionProtection } from '../electron/execution-protection'
 import { folderConfirmation } from '../electron/folder-confirmation'
 import type { ChatDelta } from '../src/chat-contract'
 
@@ -41,6 +43,8 @@ async function main() {
   let appendMarkdown: (() => void) | undefined
   let finishMarkdown: (() => void) | undefined
   let disconnected = false
+  let fixtureCalls: { name: string; args: Record<string, unknown> }[] = []
+  let toolCallId = 0
   const privateServerError = 'provider-private-fixture'
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') {
@@ -48,7 +52,7 @@ async function main() {
     } else if (request.url === '/api/show') {
       let body = ''
       for await (const chunk of request) body += chunk
-      const vision = body.includes('fixture-chat') ? ['vision'] : []
+      const vision = body.includes('fixture-chat') ? ['vision', 'tools'] : []
       response.end(JSON.stringify({ capabilities: ['completion', 'thinking', ...vision], thinking: { values: ['low', 'medium', 'high'] } }))
     } else if (request.url === '/api/ps') {
       response.end(JSON.stringify({ models: [] }))
@@ -65,6 +69,12 @@ async function main() {
         id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat',
         choices: [{ index: 0, delta: reasoning ? { reasoning_content: reasoning } : text ? { content: text } : {}, finish_reason: finish ? 'stop' : null }],
       }) + '\n\n')
+      if (fixtureCalls.length) {
+        const call = fixtureCalls.shift()!
+        response.write('data: ' + JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat',
+          choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_' + ++toolCallId, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] }, finish_reason: 'tool_calls' }] }) + '\n\n')
+        response.end('data: [DONE]\n\n'); return
+      }
       if (streamMarkdown) {
         streamMarkdown = false
         write(undefined, false, '### Razonamiento de prueba\n\n- Primer punto')
@@ -109,10 +119,13 @@ async function main() {
     repo.setModel(model.id, true)
     repo.setModel(textModel.id, true)
     repo.saveUi({ defaults: { model: model.id, effort: 'high' } })
+    const execution = localExecutionService(executionProtection(profile))
+    const readFolders = localFolders(db, undefined, undefined, id => { execution.revokeFolder(id); chat?.revokeFolder(id) })
+    const readSpaces = workspaces(db, readFolders)
     chat = chatService(profile, repo, catalog.chatModel, delta => {
       chatDelta.push(delta)
       window?.webContents.send('chat:delta', delta)
-    })
+    }, { prepare: (id, folderIds) => execution.prepare(readSpaces, id, { environmentId: 'local', mode: 'local-trusted', folderIds }, true), closeSession: execution.closeSession })
     const id = randomUUID()
     const value = { action: 'send', id, model: model.id, effort: 'high', text: 'Input owned by Pi' }
     assert(validChatRequest(value))
@@ -138,6 +151,83 @@ async function main() {
     assert(!chatDelta.some(delta => delta.kind === 'reasoning'))
     assert.equal(requests[0].body.reasoning_effort, 'high')
     assert(!requests[0].body.tools)
+    const toolRoot = await mkdtemp(path.join(temp, 'cas-chat-tools-test-'))
+    try {
+      const secondRoot = path.join(toolRoot, 'second'); await mkdir(secondRoot)
+      const firstRoot = path.join(toolRoot, 'first'); await mkdir(firstRoot)
+      await writeFile(path.join(firstRoot, 'fixture.txt'), 'authorized-file-content')
+      await writeFile(path.join(secondRoot, 'second.txt'), 'second-root-content')
+      const firstFolder = await readFolders.register(async () => firstRoot)
+      const secondFolder = await readFolders.register(async () => secondRoot)
+      assert('folder' in firstFolder && 'folder' in secondFolder)
+      const firstId = firstFolder.folder.selection.folderId, secondId = secondFolder.folder.selection.folderId
+      const scopedId = randomUUID()
+      assert('folder' in await readFolders.authorizeChat(firstId, scopedId, async () => 'temporary'))
+      assert(!await readFolders.trustedRoot(firstId))
+      assert(!await readFolders.trustedRoot(firstId, randomUUID()))
+      assert(!await localFolders(db).trustedRoot(firstId, scopedId))
+      assert('folder' in await readFolders.authorizeChat(secondId, scopedId, async () => true))
+      const scope = { folderIds: [firstId, secondId], mode: 'Manual' as const }
+      const beforeTools = requests.length
+      assert((await chat.request({ ...value, id: scopedId, model: textModel.id, scope })).error?.includes('no admite herramientas'))
+      assert(!validChatRequest({ ...value, scope: { ...scope, path: firstRoot } }))
+      assert.equal(requests.length, beforeTools)
+      const waitApproval = async () => {
+        for (let i = 0; i < 150; i++) {
+          const pending = chatDelta.at(-1)
+          if (pending?.kind === 'approval' && pending.approval) return pending.approval
+          await new Promise(resolve => setTimeout(resolve, 20))
+        }
+        throw new Error('No llegó solicitud de herramienta: ' + JSON.stringify(chatDelta.slice(-6)))
+      }
+      fixtureCalls = [{ name: 'read', args: { path: 'fixture.txt' } }, { name: 'read', args: { path: path.join(secondRoot, 'second.txt') } }, { name: 'ls', args: { path: '.' } }]
+      const run = chat.request({ ...value, id: scopedId, scope })
+      const firstApproval = await waitApproval()
+      assert.equal(firstApproval.tool, 'read')
+      assert.equal(firstApproval.requestedPath, 'fixture.txt')
+      assert.equal(chatDelta.filter(delta => delta.kind === 'phase').at(-1)?.phase, 'authorization')
+      assert((await chat.request({ action: 'approve', id: scopedId, token: randomUUID(), accept: true })).error)
+      assert(!(await chat.request({ action: 'approve', id: scopedId, token: firstApproval.token, accept: true })).error)
+      const nextApproval = await waitApproval()
+      assert.equal(nextApproval.tool, 'ls')
+      assert.equal(nextApproval.requestedPath, undefined)
+      assert.equal(chatDelta.filter(delta => delta.kind === 'phase').at(-1)?.phase, 'authorization')
+      await chat.request({ action: 'approve', id: scopedId, token: nextApproval.token, accept: false })
+      const scopedReply = await run
+      assert.notEqual(chatDelta.filter(delta => delta.kind === 'phase').at(-1)?.phase, 'authorization')
+      assert.equal(scopedReply.error, undefined)
+      assert.equal(scopedReply.messages?.at(-1)?.text, 'Hola desde Pi')
+      const bodies = requests.slice(beforeTools).map(item => JSON.stringify(item.body))
+      assert(bodies.some(body => body.includes('authorized-file-content')))
+      assert(bodies.some(body => body.includes('second-root-content')))
+      assert(bodies.some(body => body.includes('denegó')))
+      const toolNames = (requests[beforeTools].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort()
+      assert.deepEqual(toolNames, ['find', 'ls', 'read'])
+      const scopedResponse = scopedReply.messages?.at(-1)?.id
+      assert(scopedResponse)
+      const retriedScope = await chat.request({ action: 'retry', id: scopedId, model: model.id, effort: 'high', response: scopedResponse, scope })
+      assert.equal(retriedScope.error, undefined)
+      assert.equal(retriedScope.messages?.filter(message => message.role === 'user').length, 1)
+      assert.equal(retriedScope.messages?.at(-1)?.alternatives?.length, 2)
+
+      const beforeRejected = requests.length
+      assert((await chat.request({ ...value, id: scopedId })).error)
+      assert((await chat.request({ ...value, id: scopedId, scope: { ...scope, folderIds: [secondId] } })).error)
+      assert.equal(requests.length, beforeRejected)
+      fixtureCalls = [{ name: 'read', args: { path: path.join(profile, 'cas.sqlite') } }, { name: 'find', args: { pattern: '*.txt', path: '.' } }]
+      assert.equal((await chat.request({ ...value, id: scopedId, scope: { ...scope, mode: 'Automático' } })).error, undefined)
+      assert(requests.slice(beforeRejected).some(item => JSON.stringify(item.body).includes('fuera de las carpetas')))
+      fixtureCalls = [{ name: 'ls', args: { path: '.' } }]
+      const pendingRun = chat.request({ ...value, id: scopedId, scope })
+      const pending = await waitApproval()
+      assert.equal(pending.tool, 'ls')
+      assert(readFolders.revoke(firstId))
+      assert((await pendingRun).cancelled)
+      assert((await chat.request({ action: 'approve', id: scopedId, token: pending.token, accept: true })).error)
+      assert(!await readFolders.trustedRoot(firstId, scopedId))
+      console.log('Chat: herramientas nativas, confianza temporal/persistente, permisos y destino OK')
+    } finally { await chat.stop(); await rm(toolRoot, { recursive: true, force: true }) }
+
     assert.equal(requests[0].authorization, undefined)
     assert.equal(requests[0].body.stream, true)
     const sessionFile = repo.chatFile(id)!
@@ -268,9 +358,14 @@ async function main() {
     const folderRegistry = localFolders(db, folderConfirm.cancel, () => window?.webContents.send('environment:trust-changed'))
     const workspaceRegistry = workspaces(db, folderRegistry)
     let folderPrompts = 0
+    let chatFolderPrompts = 0
     let pickedFolder = profile
     ipcMain.handle('environment:request', (_event, request) => environmentRequest(request, folderRegistry, {
       pick: async () => pickedFolder,
+      confirmChat: canonical => folderConfirm.requestChat(canonical, challenge => {
+        chatFolderPrompts++
+        window!.webContents.send('environment:trust-challenge', challenge)
+      }),
       confirm: canonical => folderConfirm.request(canonical, challenge => {
         folderPrompts++
         window!.webContents.send('environment:trust-challenge', challenge)
@@ -398,7 +493,7 @@ async function main() {
       attach.click()
       await waitFor('.menu button')
       const actions = [...document.querySelectorAll('.menu button')]
-      if (actions.filter(button => !button.disabled).length !== 1) return 'wrong available actions'
+      if (actions.filter(button => !button.disabled).length !== 2 || !actions.some(button => !button.disabled && button.textContent.includes('Agregar a un proyecto'))) return 'wrong available actions'
       const pick = actions.find(button => button.textContent.includes('Agregar archivos o fotos'))
       if (!pick || pick.disabled) return 'missing actionable file picker'
       pick.click()
@@ -1156,6 +1251,52 @@ async function main() {
       console.log('Ventana de prueba visual lista')
       await new Promise(resolve => setTimeout(resolve, 90000))
     }
+    const uiFolderA = path.join(profile, 'chat-alpha'), uiFolderB = path.join(profile, 'chat-beta')
+    await mkdir(uiFolderA); await mkdir(uiFolderB)
+    assert('folder' in await folderRegistry.register(async () => uiFolderA))
+    const uiFolderBRecord = await folderRegistry.register(async () => uiFolderB)
+    assert('folder' in uiFolderBRecord)
+    await window.webContents.executeJavaScript(`document.querySelector('[data-tip=Chat]').click()` )
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await window.webContents.executeJavaScript(`document.querySelector('.sb-nav button[title="Ctrl+N"]').click()` )
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const chatFoldersUi = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i=0; i<100; i++) { const value=predicate(); if(value)return value; await new Promise(r=>setTimeout(r,30)) } throw new Error('UI timeout') }
+      const selector = await until(()=>document.querySelector('.selrow .sel.plain'))
+      const open = async () => { selector.click(); await until(()=>document.querySelector('.menu .mi-row')) }
+      const row = name => [...document.querySelectorAll('.menu .mi-row')].find(el=>el.textContent.includes(name))
+      await open()
+      const a = row('chat-alpha'); if(!a || !a.querySelector('small')?.textContent.includes('chat-alpha')) return 'missing folder path'
+      a.querySelector('.mi').click()
+      const prompt = await until(()=>document.querySelector('.folder-trust[open]'))
+      const buttons = [...prompt.querySelectorAll('button')]
+      if(buttons.map(b=>b.textContent).join('|')!=='Cancelar|Permitir siempre|Permitir') return 'wrong trust actions'
+      buttons.find(b=>b.textContent==='Permitir').click()
+      await until(()=>selector.textContent.includes('chat-alpha'))
+      await open(); row('chat-beta').querySelector('.mi').click()
+      const persistent = await until(()=>document.querySelector('.folder-trust[open]'))
+      ;[...persistent.querySelectorAll('button')].find(b=>b.textContent==='Permitir siempre').click()
+      await until(()=>selector.textContent.includes('chat-alpha +1'))
+      await open(); const selected = [row('chat-alpha'), row('chat-beta')]
+      if(!selected.every(el=>el?.querySelector('.chk'))) return 'missing selection checks'
+      row('chat-beta').querySelector('[aria-label="Establecer como predeterminado"]').click()
+      await until(()=>row('chat-beta')?.querySelector('[aria-label="Quitar predeterminado"]'))
+      row('chat-beta').querySelector('[aria-label="Quitar predeterminado"]').click()
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+      await new Promise(r=>setTimeout(r,50))
+      const mode = [...document.querySelectorAll('.selrow .sel.plain')].at(-1)
+      mode.click()
+      const menu = await until(()=>document.querySelector('.menu'))
+      const labels=[...menu.querySelectorAll('button')].map(b=>b.textContent)
+      if(labels.length!==2 || !labels.some(x=>x.includes('Manual')) || !labels.some(x=>x.includes('Automático'))) return 'wrong chat modes'
+      ;[...menu.querySelectorAll('button')].find(b=>b.textContent.includes('Manual')).click()
+      await until(()=>mode.textContent==='Manual')
+      return true
+    })().catch(error=>String(error.stack))`)
+    assert.equal(chatFoldersUi, true)
+    assert.equal(chatFolderPrompts, 2)
+    assert(await folderRegistry.trustedRoot(uiFolderBRecord.folder.selection.folderId))
+    console.log('Chat: selector múltiple, nombre y ruta, estrella, permisos independientes y confirmaciones reales en Electron OK')
     console.log('Selección múltiple de carpetas en Electron, confianza única y retiro de una raíz de sesión OK')
     console.log('E3.3: administración global, confirmación, cancelación, revocación y nueva confianza en Electron OK')
     console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')

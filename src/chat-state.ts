@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ExecutionOutcome } from './chat-contract'
+import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, ChatScope, ExecutionOutcome } from './chat-contract'
 
 const desktop = (window as Window & { desktop?: {
   chat: ChatBridge
@@ -7,6 +7,7 @@ const desktop = (window as Window & { desktop?: {
 } }).desktop
 interface ChatView {
   messages: ChatMessage[]
+  approval?: ChatApproval
   busy?: boolean
   navigating?: boolean
   error?: string
@@ -29,6 +30,7 @@ desktop?.onChatDelta(event => {
   const { id } = event
   const state = view(id)
   if (!state.busy || !state.execution) return
+  if (event.kind === 'approval') { update(id, { ...state, approval: event.approval ?? undefined }); return }
   if (event.kind === 'phase') {
     update(id, { ...state, execution: { ...state.execution, phase: event.phase } })
     return
@@ -104,15 +106,15 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
   return true
 }
 
-export function sendChat(id: string, model: string, effort: string, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: () => void) {
-  return changeChat({ action: 'send', id, model, effort, text, uploads },
+export function sendChat(id: string, model: string, effort: string, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: () => void, scope?: ChatScope) {
+  return changeChat({ action: 'send', id, model, effort, text, uploads, scope },
     previous => [...previous, { role: 'user', text: text.trim(), attachments }], rejected)
 }
 
-export function retryChat(id: string, response: string, model: string, effort: string) {
+export function retryChat(id: string, response: string, model: string, effort: string, scope?: ChatScope) {
   const index = view(id).messages.findIndex(message => message.id === response && message.role === 'assistant')
   if (index < 0) return false
-  return changeChat({ action: 'retry', id, response, model, effort }, previous => previous.slice(0, index))
+  return changeChat({ action: 'retry', id, response, model, effort, scope }, previous => previous.slice(0, index))
 }
 
 export function selectChatReply(id: string, response: string, target: string) {
@@ -124,4 +126,8 @@ export function stopChat(id: string) {
     const state = view(id)
     if (state.busy) update(id, { ...state, error: 'No se pudo solicitar la cancelación.' })
   })
+}
+
+export async function decideChatApproval(id: string, token: string, accept: boolean) {
+  try { const reply = await desktop?.chat({ action: 'approve', id, token, accept }); return !!reply && !reply.error } catch { return false }
 }

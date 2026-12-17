@@ -98,8 +98,8 @@ export interface FolderRegistryItem {
 }
 
 // Inspection is read-only. Main owns folder selection and issues one-use confirmation challenges.
-export interface FolderTrustChallenge { token: string; path: string }
-export interface FolderTrustDecision { token: string; accept: boolean }
+export interface FolderTrustChallenge { token: string; path: string; chat?: true }
+export interface FolderTrustDecision { token: string; accept: boolean; temporary?: true }
 
 export type EnvironmentRequest =
   | { action: 'snapshot' }
@@ -107,6 +107,8 @@ export type EnvironmentRequest =
   | { action: 'select-folder' }
   | { action: 'register-folder' }
   | { action: 'authorize-folders'; folderIds: string[] }
+  | { action: 'authorize-chat-folders'; sessionId: string; folderIds: string[] }
+  | { action: 'chat-folder-registry'; sessionId: string }
   | { action: 'trusted-folders' }
   | { action: 'folder-registry' }
   | { action: 'revoke-folder'; folderId: string }

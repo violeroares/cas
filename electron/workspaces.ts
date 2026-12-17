@@ -51,38 +51,38 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
     return !!row && row.kind === 'Local' && row.machine === 'Esta computadora' && !!linked.get(workspaceId, folderId)
   }
 
-  async function bindFolderScope(execution: ExecutionSelection): Promise<WorkspaceFolderScope> {
+  async function bindFolderScope(execution: ExecutionSelection, chatSessionId?: string): Promise<WorkspaceFolderScope> {
     const { workspaceId, folderId, folderIds, environmentId, mode } = execution
     if (mode === 'local-isolated') throw new Error('Local aislado no está disponible.')
     if (environmentId === LOCAL_ENVIRONMENT_ID && mode === 'local-trusted' && !workspaceId && folderId && folderIds?.includes(folderId)) {
-      const root = await folders.trustedRoot(folderId)
+      const root = await folders.trustedRoot(folderId, chatSessionId)
       if (!root) throw new Error('La carpeta no dispone de confianza vigente.')
       return Object.freeze({ root, async verify() {
-        const current = await folders.trustedRoot(folderId)
+        const current = await folders.trustedRoot(folderId, chatSessionId)
         if (!current || current.revision !== root.revision || current.path !== root.path || current.identity !== root.identity) throw new Error('El alcance de confianza dejó de estar vigente.')
       } })
     }
     if (environmentId !== LOCAL_ENVIRONMENT_ID || !workspaceId || !folderId || !isLinkedLocal(workspaceId, folderId)) throw new Error('Carpeta fuera del alcance del entorno.')
     const boundRevision = revision(workspaceId)
-    const root = await folders.trustedRoot(folderId)
+    const root = await folders.trustedRoot(folderId, chatSessionId)
     if (!root || boundRevision !== revision(workspaceId) || !isLinkedLocal(workspaceId, folderId)) throw new Error('La carpeta no dispone de confianza vigente.')
     return Object.freeze({ workspaceId, root, async verify() {
       const linkedNow = () => boundRevision === revision(workspaceId) && isLinkedLocal(workspaceId, folderId)
       if (!linkedNow()) throw new Error('El vínculo del entorno dejó de estar vigente.')
-      const current = await folders.trustedRoot(folderId)
+      const current = await folders.trustedRoot(folderId, chatSessionId)
       if (!current || current.revision !== root.revision || current.path !== root.path || current.identity !== root.identity || !linkedNow()) throw new Error('El alcance de confianza dejó de estar vigente.')
     } })
   }
 
   /** Resolve a session's Main-owned selection once; each bound root retains its own trust revision. */
-  async function bindLocalFileScopes(selection: WorkspaceSelection): Promise<readonly WorkspaceFolderScope[]> {
+  async function bindLocalFileScopes(selection: WorkspaceSelection, chatSessionId?: string): Promise<readonly WorkspaceFolderScope[]> {
     const workspaceId = selection.workspaceId
     const selectedLinks = workspaceId ? links(db, workspaceId) : undefined
     if (selectedLinks?.some(link => !link.folder_id)) throw new Error('El entorno contiene carpetas sin identidad verificada.')
     const ids = selectedLinks ? selectedLinks.map(link => link.folder_id!) : selection.folderIds ?? (selection.folderId ? [selection.folderId] : [])
     if (!ids.length || new Set(ids).size !== ids.length) throw new Error('La selección no contiene carpetas válidas.')
     const scopes = await Promise.all(ids.map(folderId => bindFolderScope({ environmentId: LOCAL_ENVIRONMENT_ID,
-      mode: 'local-trusted', folderId, ...(workspaceId ? { workspaceId } : { folderIds: ids }) })))
+      mode: 'local-trusted', folderId, ...(workspaceId ? { workspaceId } : { folderIds: ids }) }, chatSessionId)))
     await Promise.all(scopes.map(scope => scope.verify()))
     return Object.freeze(scopes)
   }

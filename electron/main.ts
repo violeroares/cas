@@ -122,6 +122,11 @@ function folderDialogs(owner: BrowserWindow) {
       const result = await dialog.showOpenDialog(owner, { properties: ['openDirectory'] })
       return result.canceled || !active() ? null : result.filePaths[0] ?? null
     },
+    confirmChat: async (canonical: string) => {
+      if (!active()) return false
+      const accepted = await trustConfirmation.requestChat(canonical, challenge => owner.webContents.send('environment:trust-challenge', challenge))
+      return active() ? accepted : false
+    },
     confirm: async (canonical: string) => {
       if (!active()) return false
       const accepted = await trustConfirmation.request(canonical, challenge => owner.webContents.send('environment:trust-challenge', challenge))
@@ -198,7 +203,7 @@ ipcMain.handle('chat:request', async (event, value: unknown) => {
   chat ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
     (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
       if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
-    })
+    }, { prepare: (id, folderIds) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', folderIds }, true), closeSession: processes.closeSession })
   try { return await chat.request(value) }
   catch { return { error: 'No se pudo completar la operación de Chat.' } }
 })
@@ -209,7 +214,7 @@ else void app.whenReady().then(async () => {
   const profile = app.getPath('userData')
   database = openDatabase(profile)
   repo = repositories(database)
-  folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged, processes.revokeFolder)
+  folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged, id => { processes.revokeFolder(id); chat?.revokeFolder(id) })
   spaces = workspaces(database, folders, processes.invalidateWorkspace)
   await importFiles(profile, repo)
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)

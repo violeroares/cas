@@ -3,12 +3,12 @@ import { ContextMeter } from './Context'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { BRANCHES, PERMS, PLUGINS, SLASH } from '../data'
-import { getState, openMenu, openModal, set, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
-import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
+import { getState, openMenu, openModal, set, setPref, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
+import { chatPermissionMode, looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
   unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
 import { toggleEnvPin, savedEnvs, THIS_COMPUTER, type SavedEnv } from './EnvParts'
-import { folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, resolveWorkspaceSelection, workspaceOperation } from '../environment'
+import { authorizeLocalFolders, folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, resolveWorkspaceSelection, workspaceOperation } from '../environment'
 import type { Conv, Kind, MenuItem } from '../types'
 import type { WorkspaceSelection } from '../environment-contract'
 
@@ -114,10 +114,11 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   }
   const pickFiles = () => picker.current?.click()
   const src: any = conv ?? (kind === 'code' ? { ...defs, ...local } : local) ?? defs
-  const selectedFolderId = !piChat && typeof src.folderId === 'string' ? src.folderId : undefined
+  const chatSessionId = piChat ? conv?.id ?? local?.id : undefined
+  const selectedFolderId = typeof src.folderId === 'string' ? src.folderId : undefined
   const workspaceList = useS(s => s.prefs.envs as SavedEnv[] | undefined)
   const selectedWorkspace = !piChat ? workspaceList?.find(env => env.id === src.workspaceId) : undefined
-  const selectedIds: string[] = selectedWorkspace ? Object.values(selectedWorkspace.folderIds) : !piChat && Array.isArray(src.folderIds) ? src.folderIds : selectedFolderId ? [selectedFolderId] : []
+  const selectedIds: string[] = selectedWorkspace ? Object.values(selectedWorkspace.folderIds) : Array.isArray(src.folderIds) ? src.folderIds : selectedFolderId ? [selectedFolderId] : []
   const selectionKey = selectedIds.join(',')
   const [folderWarning, setFolderWarning] = useState<string>()
   useEffect(() => {
@@ -129,7 +130,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     let generation = 0
     const inspect = () => {
       const request = ++generation
-      void folderRegistry().then(items => {
+      void folderRegistry(chatSessionId).then(items => {
         if (!current || request !== generation) return
         const unauthorized = references.flatMap(ref => {
           const status = items.find(item => item.folderId === ref.folderId && (!ref.path || item.path === ref.path))?.status
@@ -141,7 +142,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     inspect()
     const unsubscribe = onFolderTrustInvalidated(inspect)
     return () => { current = false; unsubscribe?.() }
-  }, [selectionKey, selectedWorkspace, src.folder])
+  }, [selectionKey, selectedWorkspace, src.folder, chatSessionId])
   const put = (p: any) => conv ? updateConv(conv.id, p) : setLocal ? setLocal(p) : set({ defaults: { ...defs, ...p } })
   useEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px' } }, [draft])
   const setDraft = (v: string) => set(s => ({ drafts: { ...s.drafts, [draftKey]: v } }))
@@ -206,7 +207,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     setDraft('')
     setFiles(() => [])
   }
-  const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = src.perm ?? defs.perm
+  const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = piChat ? chatPermissionMode(src.perm ?? defs.perm) : src.perm ?? defs.perm
   const col = !home && files.length > 0
   const slash = draft.startsWith('/') && !draft.includes(' ') && kind === 'code'
   const permItem: MenuItem = { icon: 'lock', label: 'Modo de permisos', trail: perm, items: PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })) }
@@ -216,8 +217,18 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     if (!selected) return
     put({ workspaceId: selected.workspaceId, folderId: selected.folderId, folderIds: selected.folderIds, folder: selected.folder, env: selected.env, where: 'Local' })
   }
-  const chooseFolders = (ids: string[]) => chooseWorkspace({ folderIds: ids })
-  const attach = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, [{ icon: 'paperclip', label: 'Agregar archivos o fotos', kbd: 'Ctrl+U', onClick: pickFiles }, ...pending(kind === 'code' ? [
+  const chooseFolders = async (ids: string[]) => {
+    if (!piChat) return chooseWorkspace({ folderIds: ids })
+    if (!chatSessionId || busy) return
+    const selected = await authorizeLocalFolders(ids, chatSessionId)
+    if (!selected) return
+    put({ workspaceId: undefined, folderId: selected[0]?.selection.folderId, folderIds: ids, folder: selected[0]?.path })
+  }
+  const attach = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    const anchor = e.currentTarget
+    const chatFolders = piChat ? await chatFolderItems() : []
+    if (!anchor.isConnected) return
+    openMenu(anchor, [{ icon: 'paperclip', label: 'Agregar archivos o fotos', kbd: 'Ctrl+U', onClick: pickFiles }, ...pending(kind === 'code' ? [
     { icon: 'folder', label: 'Agregar carpeta', onClick: async () => {
       const selected = await pickLocalFolder()
       if (selected) {
@@ -232,7 +243,8 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     { icon: 'folder', label: 'Agregar a un proyecto', onClick: () => toast('Elige un proyecto en el selector inferior') },
     { icon: 'globe', label: 'Búsqueda web', toggle: getState().prefs.webSearch, keep: true, onToggle: v => set(s => ({ prefs: { ...s.prefs, webSearch: v } })) },
     { icon: 'plugin', label: 'Plugins', items: plugins.map(p => ({ label: p.name, checked: p.on, onClick: () => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: !x.on } : x) })) })) },
-  ])], 280)
+  ])].map(item => piChat && item.label === 'Agregar a un proyecto' ? { ...item, disabled: !!busy, items: chatFolders, onClick: undefined } : item), 280)
+  }
   const micMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, pending([{ header: 'Micrófono' }, { label: 'Predeterminado del sistema', checked: true }, { label: 'Realtek Audio' }, { sep: true }, { label: 'Configuración de voz', onClick: () => openModal({ k: 'settings', s: 'desktop' }) }]), 240)
   const mic = <><button className="ib" data-tip="Dictar" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Dictado simulado')}><Icon n="mic" s={16} /></button></>
   const chev = <button className="ib" style={{ width: 16 }} aria-label="Opciones de dictado" onClick={micMenu}><Icon n="chevD" s={10} /></button>
@@ -266,10 +278,26 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', title: 'Permisos de tu usuario del sistema operativo. Las herramientas siguen pendientes.', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
     { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'terminal', label: 'Otras máquinas', items: [{ label: 'devbox (dev@devbox.internal)', disabled: true }, { label: 'WSL · Ubuntu', disabled: true }] },
     { sep: true }, { icon: 'branch', label: 'Rama', trail: Object.values(selectedWorkspace?.worktrees ?? {})[0] ?? src.branch ?? 'Predeterminada', items: [{ label: 'Selección de rama', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, sub: 'Prototipo', keep: true, onToggle: v => put({ worktree: v }) }] }], 300, true)
-  const projMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, pending([{ search: true, label: 'Buscar' },
-    ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, checked: src.projectId === p.id, onClick: () => put({ projectId: p.id }) })),
-    { sep: true }, { icon: 'plus', label: 'Nuevo proyecto', onClick: () => openModal({ k: 'newProject' }) },
-    { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) } }]), 254)
+  async function chatFolderItems(): Promise<MenuItem[]> {
+    const folders = await folderRegistry(chatSessionId).catch(() => [])
+    const visible = folders.filter(item => !item.removed || selectedIds.includes(item.folderId))
+    const folderItem = (f: typeof folders[number]): MenuItem => ({ icon: 'folder', label: f.path.split(/[\\/]/).pop() || f.path, sub: f.path, title: f.path, find: true, checked: selectedIds.includes(f.folderId),
+      onClick: () => void chooseFolders(selectedIds.includes(f.folderId) && folderIsTrusted(f.status) ? selectedIds.filter(id => id !== f.folderId) : [...new Set([...selectedIds, f.folderId])]),
+      actions: [{ icon: 'star', label: 'Establecer como predeterminado', activeLabel: 'Quitar predeterminado', toggle: true, active: getState().prefs.chatDefaultFolderId === f.folderId,
+        isActive: () => getState().prefs.chatDefaultFolderId === f.folderId, onClick: () => setPref('chatDefaultFolderId', getState().prefs.chatDefaultFolderId === f.folderId ? null : f.folderId) }] })
+    return [{ search: true, label: 'Buscar proyectos' }, ...visible.map(folderItem), ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, disabled: true })), { sep: true },
+      { icon: 'plus', label: 'Nuevo proyecto', disabled: true }, { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(true); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) } }]
+  }
+  const projMenu = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    const anchor = e.currentTarget
+    if (piChat) {
+      if (busy) return
+      const items = await chatFolderItems()
+      if (anchor.isConnected) trig(anchor, items, 330)
+      return
+    }
+    trig(anchor, [{ search: true, label: 'Buscar' }, ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, checked: src.projectId === p.id, onClick: () => put({ projectId: p.id }) })), { sep: true }, { icon: 'plus', label: 'Nuevo proyecto', onClick: () => openModal({ k: 'newProject' }) }, { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) } }], 254)
+  }
   return <>
     <div className={'composer' + (col ? ' col' : '')}
       onKeyDown={event => {
@@ -326,8 +354,8 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : 'laptop'} s={16} />{src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
       <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} /></div>
       : <div className="selrow">
-        <button className="sel plain" onClick={projMenu} title={folderWarning}>{proj ?? (selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? src.folder.split('\\').pop() : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
+        <button className="sel plain" onClick={projMenu} title={folderWarning}>{proj ?? (piChat && selectedIds.length ? `${src.folder?.split(/[\\/]/).pop() ?? 'Carpeta'}${selectedIds.length > 1 ? ' +' + (selectedIds.length - 1) : ''}` : selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? src.folder.split('\\').pop() : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
         <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />
-        <button className="sel plain" onClick={e => openMenu(e.currentTarget, pending(PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) }))), 300)}>{perm}</button></div>)}
+        <button className="sel plain" onClick={e => openMenu(e.currentTarget, (piChat ? PERMS.filter(p => p.id === 'Manual' || p.id === 'Automático') : PERMS).map(p => ({ label: p.id, sub: piChat ? (p.id === 'Manual' ? 'Pregunta antes de utilizar una nueva herramienta' : 'Usa herramientas autorizadas automáticamente') : p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })), 300)}>{perm}</button></div>)}
   </>
 }

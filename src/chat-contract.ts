@@ -13,23 +13,30 @@ export interface ChatMessage {
   attachments?: ChatAttachment[]
 }
 
+export type ChatPermissionMode = 'Manual' | 'Automático'
+export interface ChatScope { folderIds: string[]; mode: ChatPermissionMode }
+export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string }
+export const chatPermissionMode = (mode: unknown): ChatPermissionMode => mode === 'Manual' ? 'Manual' : 'Automático'
+
 export type ChatRequest =
   | { action: 'read'; id: string }
   | { action: 'stop'; id: string }
+  | { action: 'approve'; id: string; token: string; accept: boolean }
   | { action: 'select'; id: string; response: string; target: string }
-  | ({ action: 'retry'; id: string; response: string } & InferenceSelection)
-  | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[] } & InferenceSelection)
+  | ({ action: 'retry'; id: string; response: string; scope?: ChatScope } & InferenceSelection)
+  | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: ChatScope } & InferenceSelection)
 
 export interface ChatReply {
   messages?: ChatMessage[]
   error?: string
   cancelled?: boolean
 }
-export type ActiveExecutionPhase = 'initializing' | 'connecting' | 'waiting' | 'reasoning' | 'responding' | 'tools'
+export type ActiveExecutionPhase = 'initializing' | 'connecting' | 'waiting' | 'authorization' | 'reasoning' | 'responding' | 'tools'
 export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'
 export type ChatDelta = { id: string } & (
   | { kind: 'phase'; phase: ActiveExecutionPhase }
   | { kind: 'assistant' }
+  | { kind: 'approval'; approval: ChatApproval | null }
   | { kind: 'text' | 'reasoning'; index: number; text: string }
   | { kind: 'reasoning-paused'; index: number; durationMs: number }
   | { kind: 'block-end'; block: AssistantBlock }
