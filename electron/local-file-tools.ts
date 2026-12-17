@@ -4,6 +4,7 @@ import { createEditTool, createFindTool, createLsTool, createReadTool, createWri
 import { folderIdentity } from './folder-identity'
 import { scopedPathComponents } from './restricted-file-tools'
 import type { WorkspaceFolderScope } from './workspaces'
+import { redactText, redactToolResult, type ExecutionProtection } from './execution-protection'
 
 const unsafe = () => new Error('Ruta no admitida: enlace, identidad modificada o tipo de archivo no permitido.')
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
@@ -27,7 +28,7 @@ function inspectPath(scope: WorkspaceFolderScope, target: string, allowMissing =
 }
 
 /** Main-only factory. No IPC endpoint or agent registration is added at this stage. */
-export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[]) {
+export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], protection: ExecutionProtection) {
   if (!scopes.length) throw new Error('No hay carpetas autorizadas.')
   const cwd = scopes[0].root.path
   const roots = [...scopes].sort((a, b) => b.root.path.length - a.root.path.length)
@@ -41,7 +42,14 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[]) {
     if (!scope) throw new Error('Ruta fuera de las carpetas autorizadas.')
     const target = path.join(scope.root.path, ...scopedPathComponents(scope.root.path, normalized))
     if (rewrittenSpaces.test(target)) throw unsafe()
+    protection.assertPath(target)
     return { scope, target }
+  }
+
+  async function protectedResult<T>(execute: () => Promise<T>): Promise<T> {
+    const secrets = await protection.secrets().catch(() => { throw new Error('No se pudo preparar la protección de credenciales.') })
+    try { return redactToolResult(await execute(), secrets) }
+    catch (error) { throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets)) }
   }
 
   function operations(signal?: AbortSignal) {
@@ -107,7 +115,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[]) {
     const readdir = async (input: string) => {
       const { target, stats } = await check(input)
       if (!stats?.isDirectory()) throw unsafe()
-      return readdirSync(target)
+      return readdirSync(target).filter(name => !protection.protectedPath(path.join(target, name)))
     }
     const detectImageMimeType = async (input: string) => {
       const { scope, target, stats } = await check(input)
@@ -149,36 +157,46 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[]) {
   const read = createReadTool(cwd), write = createWriteTool(cwd), edit = createEditTool(cwd), ls = createLsTool(cwd), find = createFindTool(cwd)
   return { cwd, tools: [
     { ...read, async execute(id: string, args: Parameters<typeof read.execute>[1], signal?: AbortSignal) {
-      const ops = operations(signal)
-      const { target } = await ops.check(args.path)
-      await ops.read.access(target)
-      const result = await createReadTool(cwd, { operations: ops.read }).execute(id, { ...args, path: target }, signal)
-      await ops.check(target)
-      return result
+      return protectedResult(async () => {
+        const ops = operations(signal)
+        const { target } = await ops.check(args.path)
+        await ops.read.access(target)
+        const result = await createReadTool(cwd, { operations: ops.read }).execute(id, { ...args, path: target }, signal)
+        await ops.check(target)
+        return result
+      })
     } },
     { ...write, async execute(id: string, args: Parameters<typeof write.execute>[1], signal?: AbortSignal) {
-      const ops = operations(signal)
-      const { target } = await ops.check(args.path, true)
-      return createWriteTool(cwd, { operations: ops.write }).execute(id, { ...args, path: target }, signal)
+      return protectedResult(async () => {
+        const ops = operations(signal)
+        const { target } = await ops.check(args.path, true)
+        return createWriteTool(cwd, { operations: ops.write }).execute(id, { ...args, path: target }, signal)
+      })
     } },
     { ...edit, async execute(id: string, args: Parameters<typeof edit.execute>[1], signal?: AbortSignal) {
-      const ops = operations(signal)
-      const { target } = await ops.check(args.path)
-      return createEditTool(cwd, { operations: ops.edit }).execute(id, { ...args, path: target }, signal)
+      return protectedResult(async () => {
+        const ops = operations(signal)
+        const { target } = await ops.check(args.path)
+        return createEditTool(cwd, { operations: ops.edit }).execute(id, { ...args, path: target }, signal)
+      })
     } },
     { ...ls, async execute(id: string, args: Parameters<typeof ls.execute>[1], signal?: AbortSignal) {
-      const ops = operations(signal)
-      const { target } = await ops.check(args.path ?? '.')
-      const result = await createLsTool(cwd, { operations: ops.ls }).execute(id, { ...args, path: target }, signal)
-      await ops.check(target)
-      return result
+      return protectedResult(async () => {
+        const ops = operations(signal)
+        const { target } = await ops.check(args.path ?? '.')
+        const result = await createLsTool(cwd, { operations: ops.ls }).execute(id, { ...args, path: target }, signal)
+        await ops.check(target)
+        return result
+      })
     } },
     { ...find, description: 'Search files by glob in the selected folder. Skips links, .git and node_modules.', async execute(id: string, args: Parameters<typeof find.execute>[1], signal?: AbortSignal) {
-      const ops = operations(signal)
-      const { target } = await ops.check(args.path ?? '.')
-      const result = await createFindTool(cwd, { operations: ops.find }).execute(id, { ...args, path: target }, signal)
-      await ops.check(target)
-      return result
+      return protectedResult(async () => {
+        const ops = operations(signal)
+        const { target } = await ops.check(args.path ?? '.')
+        const result = await createFindTool(cwd, { operations: ops.find }).execute(id, { ...args, path: target }, signal)
+        await ops.check(target)
+        return result
+      })
     } },
   ] as const }
 }

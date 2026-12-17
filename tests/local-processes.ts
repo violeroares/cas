@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -7,6 +7,7 @@ import { openDatabase } from '../electron/database'
 import { localFolders } from '../electron/local-folders'
 import { localProcessSupervisor } from '../electron/local-process-tools'
 import { workspaces } from '../electron/workspaces'
+import { executionProtection, outputRedactor, toolEnvironment } from '../electron/execution-protection'
 
 if (process.platform !== 'win32') {
   console.log('E3.5.4: PowerShell nativo requiere Windows.')
@@ -14,8 +15,11 @@ if (process.platform !== 'win32') {
 }
 
 const profile = await mkdtemp(path.join(tmpdir(), 'cas-local-processes-test-'))
-const db = openDatabase(profile)
-const supervisor = localProcessSupervisor()
+const privateProfile = path.join(profile, 'cas-private-profile')
+await mkdir(privateProfile)
+const db = openDatabase(privateProfile)
+const protection = executionProtection(privateProfile)
+const supervisor = localProcessSupervisor(protection)
 const folders = localFolders(db, undefined, undefined, supervisor.revokeFolder)
 const spaces = workspaces(db, folders, supervisor.invalidateWorkspace)
 const quote = (value: string) => `'${value.replace(/'/g, "''")}'`
@@ -50,9 +54,33 @@ try {
   assert.equal((await shell.execute('failed', { command: 'exit 7' })).isError, true)
   process.env.CAS_TEST_PRIVATE_TOKEN = 'fictional-test-secret'
   try {
-    const env = await shell.execute('env', { command: 'if ($env:CAS_TEST_PRIVATE_TOKEN -or $env:PI_SESSION_FILE) { exit 9 }; Write-Output clean' })
+    const env = await shell.execute('env', { command: 'if ($env:CAS_TEST_PRIVATE_TOKEN -or $env:PI_SESSION_FILE) { exit 9 }; node -e "if(process.env.CAS_TEST_PRIVATE_TOKEN||process.env.PI_SESSION_FILE||process.env.ELECTRON_RUN_AS_NODE)process.exit(9)"; if($LASTEXITCODE -ne 0){exit 9}; Write-Output clean' })
     assert.match(JSON.stringify(env.content), /clean/)
     assert(!env.isError)
+    const filtered = toolEnvironment({ Path: `relative;${privateProfile};${process.env.PATH}`, PI_SESSION_FILE: 'fixture', CAS_TEST_PRIVATE_TOKEN: 'fixture' }, protection)
+    assert(!filtered.PI_SESSION_FILE && !filtered.CAS_TEST_PRIVATE_TOKEN)
+    assert(!filtered.Path?.split(';').includes('relative') && !filtered.Path?.includes(privateProfile))
+    const chunks: Buffer[] = []
+    const redactor = outputRedactor(['fictional-test-secret', 'fictional-test'], data => chunks.push(data))
+    redactor.append(Buffer.from('normal '))
+    assert.equal(Buffer.concat(chunks).toString(), 'normal ')
+    redactor.append(Buffer.from('fictional-test-'))
+    assert.equal(Buffer.concat(chunks).toString(), 'normal ')
+    redactor.append(Buffer.from('secret end')); redactor.finish()
+    assert.equal(Buffer.concat(chunks).toString(), 'normal [REDACTADO] end')
+    const updates: unknown[] = []
+    const redacted = await shell.execute('redact', { command: "[Console]::Write('fictional-test-'); Start-Sleep -Milliseconds 250; [Console]::WriteLine('secret'); Write-Output ('x'*100000)" }, undefined, update => updates.push(update))
+    const visible = JSON.stringify([updates, redacted])
+    assert.doesNotMatch(visible, /fictional-test-secret|fictional-test-/)
+    const outputPath = redacted.details?.fullOutputPath
+    assert(typeof outputPath === 'string')
+    const saved = await readFile(outputPath, 'utf8')
+    assert.match(saved, /\[REDACTADO\]/)
+    assert.doesNotMatch(saved, /fictional-test-secret/)
+    const internal = await folders.select(async () => privateProfile, async () => true)
+    assert('folder' in internal)
+    const internalScopes = await spaces.bindLocalFileScopes({ folderId: internal.folder.selection.folderId })
+    assert.throws(() => supervisor.createTool('private', internalScopes), /internos/)
   } finally { delete process.env.CAS_TEST_PRIVATE_TOKEN }
 
   let partial = false

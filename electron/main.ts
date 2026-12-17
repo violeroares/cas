@@ -16,6 +16,8 @@ import { localFolders } from './local-folders'
 import { workspaces } from './workspaces'
 import { folderConfirmation } from './folder-confirmation'
 import { localProcessSupervisor } from './local-process-tools'
+import { encryptedCredentials } from './credentials'
+import { executionProtection } from './execution-protection'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -36,7 +38,18 @@ let savingAttachment = false
 let tokenSequence = 0
 let win: BrowserWindow | null = null
 const trustConfirmation = folderConfirmation()
-const processes = localProcessSupervisor()
+const profilePath = path.join(app.getPath('appData'), 'Chris Agent Studio CAS')
+let credentialStore: ReturnType<typeof encryptedCredentials> | undefined
+const getCredentials = () => {
+  if (!credentialStore) {
+    const store = encryptedCredentials(path.join(profilePath, 'pi-cas-v1', 'credentials.bin'))
+    credentialStore = store
+    void store.list().catch(() => { if (credentialStore === store) credentialStore = undefined })
+  }
+  return credentialStore
+}
+const protection = executionProtection(profilePath, getCredentials)
+const processes = localProcessSupervisor(protection)
 let folderSelectionGeneration = 0
 function cancelFolderSelection() {
   folderSelectionGeneration++
@@ -153,11 +166,11 @@ ipcMain.handle('environment:request', (event, value: unknown) => {
 function getCatalog(repositories: NonNullable<typeof repo>) {
   catalog ??= createCatalog(reply => {
     if (win && !win.isDestroyed()) win.webContents.send('catalog:update', reply)
-  }, repositories).catch(error => { catalog = undefined; throw error })
+  }, repositories, getCredentials()).catch(error => { catalog = undefined; throw error })
   return catalog
 }
 ipcMain.handle('catalog:request', async (event, value: unknown) => {
-  if (!trusted(event) || !repo || !validCatalogRequest(value)) return { error: 'Solicitud de catálogo inválida.' }
+  if (closing || !trusted(event) || !repo || !validCatalogRequest(value)) return { error: 'Solicitud de catálogo inválida.' }
   try {
     return await (await getCatalog(repo)).request(value)
   } catch {
@@ -175,7 +188,7 @@ ipcMain.handle('chat:request', async (event, value: unknown) => {
   catch { return { error: 'No se pudo completar la operación de Chat.' } }
 })
 let closed = false
-app.setPath('userData', path.join(app.getPath('appData'), 'Chris Agent Studio CAS'))
+app.setPath('userData', profilePath)
 if (!app.requestSingleInstanceLock()) app.quit()
 else void app.whenReady().then(async () => {
   const profile = app.getPath('userData')
@@ -218,6 +231,7 @@ app.on('before-quit', event => {
   if (closing) return
   closing = true
   cancelFolderSelection()
+  void cancelCatalogLogin()
   void Promise.all([drainRenderer(), processes.shutdown()]).then(async () => {
     await chat?.stop()
     const service = await catalog?.catch(() => undefined)

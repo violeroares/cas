@@ -8,6 +8,7 @@ import { openDatabase } from '../electron/database'
 import { localFolders } from '../electron/local-folders'
 import { workspaces } from '../electron/workspaces'
 import { localProcessSupervisor } from '../electron/local-process-tools'
+import { executionProtection } from '../electron/execution-protection'
 
 const exists = async (file: string) => {
   try { await stat(file); return true } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error }
@@ -22,11 +23,12 @@ const quote = (value: string) => `'${value.replace(/'/g, "''")}'`
 async function owner(profile: string) {
   await writeFile(path.join(profile, 'owner.started'), 'started')
   const { app } = await import('electron')
-  assert.equal(path.resolve(app.getPath('userData')), path.resolve(profile))
+  const privateProfile = path.join(profile, 'cas-private-profile')
+  assert.equal(path.resolve(app.getPath('userData')), path.resolve(privateProfile))
   await app.whenReady()
   await writeFile(path.join(profile, 'owner.started'), 'electron-ready')
-  const db = openDatabase(profile)
-  const supervisor = localProcessSupervisor()
+  const db = openDatabase(privateProfile)
+  const supervisor = localProcessSupervisor(executionProtection(privateProfile))
   const folders = localFolders(db, undefined, undefined, supervisor.revokeFolder)
   const spaces = workspaces(db, folders, supervisor.invalidateWorkspace)
   const accepted = await folders.select(async () => profile, async () => true)
@@ -68,7 +70,7 @@ async function test() {
     const temp = path.resolve(tmpdir())
     const profile = await mkdtemp(path.join(temp, 'cas-job-electron-test-'))
     await writeFile(path.join(profile, 'parent.cjs'), `const {spawn}=require('node:child_process');const p=process.argv[2];spawn(process.execPath,['-e',"const fs=require('node:fs'),path=require('node:path'),dir=process.argv[1];fs.writeFileSync(path.join(dir,'child.ready'),String(process.pid));setTimeout(()=>fs.writeFileSync(path.join(dir,'late'),'survived'),6000)",p],{detached:true,stdio:'ignore',windowsHide:true}).unref()`)
-    const child = spawn(electron, [`--user-data-dir=${profile}`, '--disable-gpu', import.meta.filename, '--job-owner', profile], { windowsHide: true, stdio: 'inherit' })
+    const child = spawn(electron, [`--user-data-dir=${path.join(profile, 'cas-private-profile')}`, '--disable-gpu', import.meta.filename, '--job-owner', profile], { windowsHide: true, stdio: 'inherit' })
     const exit = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve) })
     try {
       await waitFile(path.join(profile, 'owner.ready'))

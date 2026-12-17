@@ -14,6 +14,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { validCatalogRequest } from '../electron/catalog-ipc'
 import { createCatalog } from '../electron/catalog'
 import { encryptedCredentials } from '../electron/credentials'
+import { executionProtection, redactText } from '../electron/execution-protection'
 import type { CatalogReply } from '../src/catalog-contract'
 
 async function main() {
@@ -63,6 +64,9 @@ async function main() {
     assert.equal(validCatalogRequest({ action: 'login', id: 'openai', method: 'password' }), false)
     assert.equal(validCatalogRequest({ action: 'enable', id: 'openai', enabled: 'yes' }), false)
     assert.equal(validCatalogRequest({ action: 'answer', prompt: 1, value: fakeKey }), true)
+    assert.equal(validCatalogRequest({ action: 'snapshot', path: 'fixture' }), false)
+    assert.equal(validCatalogRequest({ action: 'login', id: 'openai', method: 'api_key', key: fakeKey }), false)
+    assert.equal(validCatalogRequest({ action: 'read-credentials' }), false)
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const address = server.address()
@@ -134,7 +138,12 @@ async function main() {
     assert.equal(db.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok')
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
 
-    service = await createCatalog(reply => updates.push(reply), repo)
+    const sharedCredentials = encryptedCredentials(legacyCredentialsFile)
+    const protection = executionProtection(profile, () => sharedCredentials)
+    process.env.PI_OAUTH_CALLBACK_HOST = '0.0.0.0'
+    service = await createCatalog(reply => updates.push(reply), repo, sharedCredentials)
+    assert.equal(process.env.PI_OAUTH_CALLBACK_HOST, '127.0.0.1')
+    assert((await protection.secrets()).includes(fakeKey))
     const initial = (await service.request({ action: 'snapshot' })).catalog!
     assert(initial.providers.some(p => p.id === 'openai-codex' && p.oauth))
     assert(initial.providers.some(p => p.id === 'anthropic' && p.apiKey))
@@ -284,6 +293,7 @@ async function main() {
       await new Promise(resolve => setTimeout(resolve, 20))
     }
     assert(updates.some(r => r.catalog?.providers.some(p => p.id === provider.id && p.authenticated)))
+    assert.equal(redactText(`before ${fakeKey} after`, await protection.secrets()), 'before [REDACTADO] after')
     assert(!JSON.stringify(updates).includes(fakeKey))
     assert(!(await readFile(path.join(profile, 'pi-cas-v1', 'credentials.bin'))).includes(Buffer.from(fakeKey)))
 
@@ -296,7 +306,23 @@ async function main() {
     const updated = (await service.request({ action: 'refresh' })).catalog!
     assert.equal(updated.models.find(m => m.id === model.id)?.retired, true)
     assert(updated.models.some(m => m.modelId === 'new-model' && m.available))
+    const pendingLogin = await service.request({ action: 'login', id: provider.id, method: 'api_key' })
+    assert(pendingLogin.login?.prompt)
+    await service.request({ action: 'cancel' })
+    for (let i = 0; i < 100 && (await service.request({ action: 'status' })).login?.active; i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert(updates.some(reply => reply.error === 'Autenticación cancelada.'))
+    // Native OpenRouter OAuth binds an ephemeral callback port. Never open the browser or submit a code.
+    await service.request({ action: 'login', id: 'openrouter', method: 'oauth' })
+    let callback: string | undefined
+    for (let i = 0; i < 100 && !callback; i++) {
+      callback = (await service.request({ action: 'status' })).login?.prompt?.placeholder
+      if (!callback) await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    assert(callback?.startsWith('http://127.0.0.1:'))
+    const invalidCallback = new URL('/not-a-callback', callback)
+    assert.equal((await fetch(invalidCallback)).status, 404)
     await service.close()
+    await assert.rejects(fetch(invalidCallback, { signal: AbortSignal.timeout(1000) }))
     db.close()
     db = openDatabase(profile)
     repo = repositories(db)
