@@ -17,6 +17,8 @@ import { openDatabase } from '../electron/database'
 import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
 import { environmentRequest } from '../electron/environment-ipc'
+import { localFolders } from '../electron/local-folders'
+import { folderConfirmation } from '../electron/folder-confirmation'
 import type { ChatDelta } from '../src/chat-contract'
 
 async function main() {
@@ -261,7 +263,17 @@ async function main() {
 
     ipcMain.handle('catalog:request', (_event, request) => catalog!.request(request))
     ipcMain.handle('persistence:request', (_event, request) => persistenceRequest(repo, request))
-    ipcMain.handle('environment:request', (_event, request) => environmentRequest(request))
+    const folderRegistry = localFolders(db)
+    const folderConfirm = folderConfirmation()
+    let folderPrompts = 0
+    ipcMain.handle('environment:request', (_event, request) => environmentRequest(request, folderRegistry, {
+      pick: async () => profile,
+      confirm: canonical => folderConfirm.request(canonical, challenge => {
+        folderPrompts++
+        window!.webContents.send('environment:trust-challenge', challenge)
+      }),
+    }))
+    ipcMain.handle('environment:trust-decision', (_event, decision) => folderConfirm.respond(decision))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('theme:set', () => false)
     ipcMain.handle('win:zoom', () => {})
@@ -316,6 +328,35 @@ async function main() {
       executable: 'unavailable', rejected: true, requireDisabled: true,
     })
     assert.equal(requests.length, requestsBeforeEnvironment)
+    const trustFlow = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      const originalTheme = document.documentElement.dataset.theme
+      for (const theme of ['light', 'dark']) {
+        document.documentElement.dataset.theme = theme
+        const selection = desktop.environment({ action: 'select-folder' })
+        const modal = await until(() => document.querySelector('dialog.folder-trust[open]'))
+        if (!modal) return 'missing confirmation modal'
+        if (modal.querySelector('.folder-trust-path').textContent.toLowerCase() !== ${JSON.stringify(profile.toLowerCase())}) return 'incorrect folder path'
+        const buttons = Array.from(modal.querySelectorAll('button'))
+        if (buttons.map(button => button.textContent).join('|') !== 'Cancelar|Confiar') return 'unexpected confirmation actions'
+        if (theme === 'light' && document.activeElement !== buttons[0]) return 'unsafe initial focus'
+        buttons[theme === 'light' ? 0 : 1].click()
+        const result = await selection
+        if (theme === 'light' ? !result.cancelled : !result.folder) return 'incorrect confirmation result'
+        if (!await until(() => !document.querySelector('dialog.folder-trust'))) return 'confirmation not dismissed'
+      }
+      document.documentElement.dataset.theme = originalTheme
+      const repeated = await desktop.environment({ action: 'select-folder' })
+      return !!repeated.folder && !document.querySelector('dialog.folder-trust')
+    })()`)
+    assert.equal(trustFlow, true)
+    assert.equal(folderPrompts, 2)
     const png = await window.webContents.executeJavaScript(`(() => {
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = 4

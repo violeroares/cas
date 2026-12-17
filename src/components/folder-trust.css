@@ -1,0 +1,4 @@
+.folder-trust{color:var(--fg);border:1px solid var(--bd);margin:auto;max-width:calc(100% - 40px);max-height:calc(100% - 40px);overflow:auto}
+.folder-trust::backdrop{background:var(--dim)}
+.folder-trust-path{padding:10px 12px;border:1px solid var(--bd);border-radius:8px;overflow-wrap:anywhere;user-select:text}
+@media(prefers-reduced-motion:reduce){.folder-trust{animation:none}}

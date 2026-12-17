@@ -12,6 +12,8 @@ import { validChatRequest } from './chat-ipc'
 import { validCatalogRequest } from './catalog-ipc'
 import { saveAttachmentCopy, validAttachmentCopy } from './attachment-copy'
 import { environmentRequest } from './environment-ipc'
+import { localFolders } from './local-folders'
+import { folderConfirmation } from './folder-confirmation'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -23,12 +25,19 @@ let chat: ReturnType<typeof chatService> | undefined
 const MIN_W = 598, MIN_H = 393
 let database: ReturnType<typeof openDatabase> | undefined
 let repo: ReturnType<typeof repositories> | undefined
+let folders: ReturnType<typeof localFolders> | undefined
 let starting = true
 let rendererReady = false
 let closing = false
 let savingAttachment = false
 let tokenSequence = 0
 let win: BrowserWindow | null = null
+const trustConfirmation = folderConfirmation()
+let folderSelectionGeneration = 0
+function cancelFolderSelection() {
+  folderSelectionGeneration++
+  trustConfirmation.cancel()
+}
 const symbol = () => (nativeTheme.shouldUseDarkColors ? '#e8e8e8' : '#1f1f1f')
 const bg = () => (nativeTheme.shouldUseDarkColors ? '#191919' : '#fdfdfd')
 
@@ -63,10 +72,10 @@ function create() {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  win.on('closed', cancelCatalogLogin)
-  win.webContents.on('render-process-gone', () => void chat?.stop())
+  win.on('closed', () => { cancelFolderSelection(); cancelCatalogLogin() })
+  win.webContents.on('render-process-gone', () => { cancelFolderSelection(); void chat?.stop() })
   win.webContents.on('did-start-navigation', event => {
-    if (event.isMainFrame && !event.isSameDocument) void chat?.stop()
+    if (event.isMainFrame && !event.isSameDocument) { cancelFolderSelection(); void chat?.stop() }
   })
   if (devPage) void win.loadURL(devPage)
   else void win.loadFile(appPage)
@@ -77,10 +86,30 @@ ipcMain.handle('theme:set', (event, t: unknown) => {
   win?.setTitleBarOverlay?.({ color: '#00000000', symbolColor: symbol(), height: 44 }); win?.setBackgroundColor(bg())
   return nativeTheme.shouldUseDarkColors
 })
+function folderDialogs(owner: BrowserWindow) {
+  const generation = folderSelectionGeneration
+  const active = () => !closing && !owner.isDestroyed() && owner === win && generation === folderSelectionGeneration
+  return {
+    active,
+    pick: async () => {
+      const result = await dialog.showOpenDialog(owner, { properties: ['openDirectory'] })
+      return result.canceled || !active() ? null : result.filePaths[0] ?? null
+    },
+    confirm: async (canonical: string) => {
+      if (!active()) return false
+      const accepted = await trustConfirmation.request(canonical, challenge => owner.webContents.send('environment:trust-challenge', challenge))
+      return accepted && active()
+    },
+  }
+}
+ipcMain.handle('environment:trust-decision', (event, value: unknown) =>
+  !closing && trusted(event) && trustConfirmation.respond(value))
 ipcMain.handle('dialog:folder', async event => {
-  if (!trusted(event) || !win) return null
-  const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
-  return result.canceled ? null : result.filePaths[0]
+  if (closing || !trusted(event) || !win || !folders) return null
+  const actions = folderDialogs(win)
+  const result = await folders.select(actions.pick, actions.confirm, actions.active)
+  if ('error' in result && !closing && win && !win.isDestroyed()) await dialog.showMessageBox(win, { type: 'warning', message: result.error })
+  return 'folder' in result ? result.folder.path : null
 })
 ipcMain.handle('attachment:save', async (event, value: unknown) => {
   if (closing || savingAttachment || !trusted(event) || !win || !validAttachmentCopy(value)) return 'error'
@@ -106,8 +135,8 @@ ipcMain.handle('persistence:request', (event, input: unknown) => {
   return persistenceRequest(repo, input)
 })
 ipcMain.handle('environment:request', (event, value: unknown) => {
-  if (closing || !trusted(event) || !repo) return { error: 'Solicitud de entorno inválida.' }
-  return environmentRequest(value)
+  if (closing || !trusted(event) || !repo || !folders || !win) return { error: 'Solicitud de entorno inválida.' }
+  return environmentRequest(value, folders, folderDialogs(win))
 })
 function getCatalog(repositories: NonNullable<typeof repo>) {
   catalog ??= createCatalog(reply => {
@@ -140,6 +169,7 @@ else void app.whenReady().then(async () => {
   const profile = app.getPath('userData')
   database = openDatabase(profile)
   repo = repositories(database)
+  folders = localFolders(database)
   await importFiles(profile, repo)
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)
   starting = false
@@ -174,6 +204,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   if (closing) return
   closing = true
+  cancelFolderSelection()
   void drainRenderer().then(async () => {
     await chat?.stop()
     const service = await catalog?.catch(() => undefined)

@@ -30,7 +30,7 @@ export interface ExecutionSelection {
 
 export type FolderTrust = 'unknown' | 'not-granted' | 'granted' | 'revoked'
 export type ExecutionCapability = 'filesystem.read' | 'filesystem.write' | 'process.execute'
-export type UnavailabilityReason = 'not-implemented' | 'not-verified' | 'environment-unavailable' | 'not-authorized' | 'revoked'
+export type UnavailabilityReason = 'not-implemented' | 'not-verified' | 'environment-unavailable' | 'not-authorized' | 'revoked' | 'folder-unavailable' | 'folder-changed'
 export type Availability =
   | { status: 'available' }
   | { status: 'unavailable' | 'unknown'; reason: UnavailabilityReason }
@@ -48,6 +48,7 @@ export type FolderGrant = FolderGrantFields & (
 
 export type FolderStatus = {
   selection: FolderSelection
+  availability?: Availability
 } & (
   | { trust: 'granted'; authorizedCapabilities: readonly ExecutionCapability[] }
   | { trust: Exclude<FolderTrust, 'granted'>; authorizedCapabilities: readonly [] }
@@ -70,15 +71,25 @@ export interface EnvironmentInspection {
   effectiveCapabilities: Readonly<Record<ExecutionCapability, Availability>>
 }
 
-// Both operations are read-only. Inspecting references cannot select files, grant trust,
-// activate a runner, or change a conversation's model.
+export interface SelectedFolder {
+  selection: FolderSelection
+  path: string
+}
+
+// Inspection is read-only. Main owns folder selection and issues one-use confirmation challenges.
+export interface FolderTrustChallenge { token: string; path: string }
+export interface FolderTrustDecision { token: string; accept: boolean }
+
 export type EnvironmentRequest =
   | { action: 'snapshot' }
   | { action: 'inspect'; execution: ExecutionSelection; inference?: InferenceSelection }
+  | { action: 'select-folder' }
 
 export type EnvironmentReply =
   | { environments: EnvironmentDescription[] }
   | { inspection: EnvironmentInspection }
+  | { folder: SelectedFolder }
+  | { cancelled: true }
   | { error: string }
 
 export type EnvironmentBridge = (request: EnvironmentRequest) => Promise<EnvironmentReply>

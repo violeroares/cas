@@ -7,6 +7,7 @@ import { getState, openMenu, openModal, set, stop, toast, updateConv, useS, type
 import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
   unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
+import { inspectLocalFolder, pickLocalFolder } from '../environment'
 import type { Conv, Kind, MenuItem } from '../types'
 
 const thumb = (file: File) => new Promise<string>((resolve, reject) => {
@@ -111,6 +112,17 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   }
   const pickFiles = () => picker.current?.click()
   const src: any = conv ?? local ?? defs
+  const selectedFolderId = !piChat && typeof src.folderId === 'string' ? src.folderId : undefined
+  useEffect(() => {
+    if (!selectedFolderId) return
+    let current = true
+    void inspectLocalFolder(selectedFolderId).then(status => {
+      if (current && (status?.trust !== 'granted' || status.availability?.status !== 'available')) {
+        toast('La carpeta seleccionada no está disponible o cambió. Elegila nuevamente para verificarla.')
+      }
+    })
+    return () => { current = false }
+  }, [selectedFolderId])
   const put = (p: any) => conv ? updateConv(conv.id, p) : setLocal ? setLocal(p) : set({ defaults: { ...defs, ...p } })
   useEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px' } }, [draft])
   const setDraft = (v: string) => set(s => ({ drafts: { ...s.drafts, [draftKey]: v } }))
@@ -180,7 +192,13 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const slash = draft.startsWith('/') && !draft.includes(' ') && kind === 'code'
   const permItem: MenuItem = { icon: 'lock', label: 'Modo de permisos', trail: perm, items: PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })) }
   const attach = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, [{ icon: 'paperclip', label: 'Agregar archivos o fotos', kbd: 'Ctrl+U', onClick: pickFiles }, ...pending(kind === 'code' ? [
-    { icon: 'folder', label: 'Agregar carpeta', onClick: async () => { const p = await (window as any).desktop?.pickFolder(); if (p) toast('Carpeta agregada') } },
+    { icon: 'folder', label: 'Agregar carpeta', onClick: async () => {
+      const selected = await pickLocalFolder()
+      if (selected) {
+        put({ folder: selected.path, folderId: selected.selection.folderId, env: selected.path.split(/[\\/]/).pop() || selected.path })
+        toast('Carpeta agregada. Las herramientas siguen pendientes.')
+      }
+    } },
     { icon: 'github', label: 'Importar incidencia de GitHub', onClick: () => toast('Conecta GitHub primero') },
     { icon: 'slash', label: 'Comandos de barra', onClick: () => setDraft('/') },
     { icon: 'plugin', label: 'Plugins', items: plugins.map(p => ({ label: p.name, checked: p.on, keep: true, onClick: () => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: !x.on } : x) })) })) }, permItem,
@@ -196,9 +214,9 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const proj = (src.projectId && getState().projects.find(p => p.id === src.projectId)?.name) || null
   const envLabel = src.env ?? defs.env
   const envs: string[] = [...((getState().prefs.envs ?? []) as { name: string }[]).map(e => e.name), ...ENVIRONMENTS]
-  const envItem = (x: string): MenuItem => ({ icon: 'cube', label: x, find: true, checked: x === envLabel, onClick: () => put({ env: x }) })
-  const envMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e, [{ search: true, label: 'Buscar' }, { icon: 'edit', label: 'Empezar desde cero', onClick: () => put({ env: 'Sin proyecto' }) }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: async () => { const p = await (window as any).desktop?.pickFolder(); if (p) put({ env: p.split(/[\\/]/).pop() }) } },
-    ...envs.slice(0, 2).map(envItem), { sep: true }, { icon: 'folder', label: 'Carpetas', items: FOLDERS.map(f => ({ label: f, onClick: () => put({ env: f.split('\\').pop() }) })) }, { icon: 'github', label: 'Conectar GitHub', onClick: () => toast('GitHub conectado (simulado)') }, { icon: 'cube', label: 'Entornos', items: [...envs.slice(0, 3).map(envItem), ...(envs.length > 3 ? [{ icon: 'chevD', label: 'Mostrar ' + (envs.length - 3) + ' más', expand: envs.slice(3).map(envItem) }] : []),
+  const envItem = (x: string): MenuItem => ({ icon: 'cube', label: x, find: true, checked: x === envLabel, onClick: () => put({ env: x, folder: undefined, folderId: undefined }) })
+  const envMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e, [{ search: true, label: 'Buscar' }, { icon: 'edit', label: 'Empezar desde cero', onClick: () => put({ env: 'Sin proyecto', folder: undefined, folderId: undefined }) }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) put({ env: selected.path.split(/[\\/]/).pop() || selected.path, folder: selected.path, folderId: selected.selection.folderId }) } },
+    ...envs.slice(0, 2).map(envItem), { sep: true }, { icon: 'folder', label: 'Carpetas', items: FOLDERS.map(f => ({ label: f, onClick: () => put({ env: f.split('\\').pop(), folder: undefined, folderId: undefined }) })) }, { icon: 'github', label: 'Conectar GitHub', onClick: () => toast('GitHub conectado (simulado)') }, { icon: 'cube', label: 'Entornos', items: [...envs.slice(0, 3).map(envItem), ...(envs.length > 3 ? [{ icon: 'chevD', label: 'Mostrar ' + (envs.length - 3) + ' más', expand: envs.slice(3).map(envItem) }] : []),
       { icon: 'plus', label: 'Nuevo entorno', sub: 'Guarda carpetas y una rama para volver a usarlas', onClick: () => openModal({ k: 'newEnv', onCreate: (env, where) => put({ env, where }) }) },
       { sep: true }, { header: 'Otras máquinas' }, { icon: 'terminal', label: 'Ubuntu', onClick: () => put({ where: 'Ubuntu' }) }, { icon: 'desktop', label: 'CHRIS-PC', onClick: () => put({ where: 'CHRIS-PC' }) },
       { icon: 'plus', label: 'Agregar conexión SSH', onClick: () => openModal({ k: 'ssh' }) }, { icon: 'plus', label: 'Agregar una computadora', onClick: () => openModal({ k: 'newEnv' }) }] }], 300)
@@ -208,7 +226,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const projMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e, pending([{ search: true, label: 'Buscar' },
     ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, checked: src.projectId === p.id, onClick: () => put({ projectId: p.id }) })),
     { sep: true }, { icon: 'plus', label: 'Nuevo proyecto', onClick: () => openModal({ k: 'newProject' }) },
-    { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const p = await (window as any).desktop?.pickFolder(); if (p) put({ folder: p }) } }]), 254)
+    { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) put({ folder: selected.path, folderId: selected.selection.folderId }) } }]), 254)
   return <>
     <div className={'composer' + (col ? ' col' : '')}
       onKeyDown={event => {

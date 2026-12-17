@@ -63,6 +63,15 @@ const migrations = [
     filename TEXT NOT NULL UNIQUE
   ) STRICT;
   `,
+  `
+  CREATE TABLE local_folders (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    file_identity TEXT NOT NULL,
+    trusted_at INTEGER CHECK (trusted_at IS NULL OR trusted_at >= 0),
+    UNIQUE (path, file_identity)
+  ) STRICT;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

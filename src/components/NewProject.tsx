@@ -1,26 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Icon } from '../icons'
-import { closeMenu, closeModal, createProject, getState, openMenu, set, toast, uid, useS } from '../store'
+import { closeMenu, closeModal, createProject, getState, openMenu, set, uid, useS } from '../store'
 import type { MenuItem, PFile } from '../types'
 import { Overlay } from './ui'
+import { pickLocalFolder } from '../environment'
 import './new-project.css'
 
 // Modal "Nuevo proyecto" con el menú Contexto del botón + (referencia: Claude Desktop).
 //
-// Seguridad: "Vincular carpeta local" solo usa el diálogo nativo existente (dialog:folder) y guarda la ruta elegida en el
-// entorno del proyecto, igual que Configuración del proyecto > Entorno. No se agregan permisos ni lecturas del sistema de
-// archivos. Los archivos y carpetas subidos se registran por nombre y tamaño; su contenido no se lee ni se copia.
+// Vincular una carpeta usa la selección y confirmación nativas de Main. El proyecto sigue
+// siendo un prototipo: sus archivos importados solo registran metadatos y no hay herramientas activas.
 
 type CtxKind = 'repo' | 'file' | 'folder' | 'local' | 'artifact'
 interface CtxItem { id: string; kind: CtxKind; name: string; sub: string; value: string }
-type Layer = null | 'folder' | 'artifacts'
+type Layer = null | 'artifacts'
 
 const ICON: Record<CtxKind, string> = { repo: 'fork', file: 'file', folder: 'folder', local: 'folderLink', artifact: 'copy' }
 const MENU_W = 214
 const REPO_W = 292
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 const LINK = /^https?:\/\/\S+$/i
-const desktop = () => (window as Window & { desktop?: { pickFolder?: () => Promise<string | null> } }).desktop
 
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
@@ -85,12 +84,9 @@ export function NewProject() {
   }
 
   const pickLocal = async () => {
-    setLayer(null)
-    const pick = desktop()?.pickFolder
-    if (!pick) { toast('Vincular una carpeta local requiere la app de escritorio de CAS.'); backToPlus(); return }
-    const path = await pick().catch(() => null)
+    const selected = await pickLocalFolder()
     backToPlus()
-    if (path) add([{ kind: 'local', name: basename(path), sub: path, value: path }])
+    if (selected) add([{ kind: 'local', name: basename(selected.path), sub: selected.path, value: selected.path }])
   }
 
   const menu = () => {
@@ -100,7 +96,7 @@ export function NewProject() {
       { icon: 'fork', label: 'Agregar repositorio', onClick: () => setRepoOpen(true) },
       { icon: 'file', label: 'Subir archivos', onClick: () => filesInput.current?.click() },
       { icon: 'folder', label: 'Subir carpeta', onClick: () => dirInput.current?.click() },
-      { icon: 'folderLink', label: 'Vincular carpeta local', onClick: () => setLayer('folder') },
+      { icon: 'folderLink', label: 'Vincular carpeta local', onClick: pickLocal },
       { icon: 'copy', label: 'Agregar artefacto', onClick: () => setLayer('artifacts') },
     ]
     openMenu(el, items, MENU_W)
@@ -131,7 +127,6 @@ export function NewProject() {
     {repoOpen && plus.current && <RepoPicker anchor={plus.current} added={items.filter(x => x.kind === 'repo').map(x => x.value)}
       onPick={repo => { add([{ kind: 'repo', name: repo, sub: 'Repositorio de GitHub', value: repo }]); setRepoOpen(false); backToPlus() }}
       onClose={() => setRepoOpen(false)} />}
-    {layer === 'folder' && <Layer onClose={closeLayer}><FolderConfirm onCancel={closeLayer} onConfirm={pickLocal} /></Layer>}
     {layer === 'artifacts' && <Layer onClose={closeLayer}><ArtifactPicker added={items.filter(x => x.kind === 'artifact').map(x => x.value)} onCancel={closeLayer}
       onAdd={list => { add(list.map(a => ({ kind: 'artifact', name: a.title, sub: a.link ? 'Enlace' : 'Artefacto', value: a.key }))); closeLayer() }} /></Layer>}
   </Overlay>
@@ -142,13 +137,6 @@ function Layer({ children, onClose }: { children: React.ReactNode; onClose: () =
   return <div className="overlay np-layer" onMouseDown={e => e.target === e.currentTarget && onClose()}>{children}</div>
 }
 
-function FolderConfirm({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
-  return <div className="modal mdl np-confirm" role="alertdialog" aria-modal="true" aria-labelledby="np-confirm-t" aria-describedby="np-confirm-d">
-    <h2 id="np-confirm-t">¿Elegir una carpeta que Claude pueda usar sin preguntar?</h2>
-    <p id="np-confirm-d">En cualquier hilo de este proyecto, Claude podrá ejecutar comandos y modificar archivos en la carpeta que elijas, sin pedirte permiso cada vez. Puedes quitarla cuando quieras desde Configuración del proyecto, en Entorno.</p>
-    <div className="acts3"><button className="btn" autoFocus onClick={onCancel}>Cancelar</button><button className="btn dark" onClick={onConfirm}>Elegir carpeta</button></div>
-  </div>
-}
 
 // Repositorios ya usados en los entornos de los proyectos de CAS. CAS todavía no está conectado a GitHub, así que la
 // lista no se completa desde allí: se puede escribir propietario/repositorio para agregarlo.

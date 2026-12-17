@@ -1,0 +1,46 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FolderTrustChallenge, FolderTrustDecision } from '../environment-contract'
+import { toast } from '../store'
+import './folder-trust.css'
+
+type TrustBridge = {
+  onFolderTrust: (listener: (challenge: FolderTrustChallenge) => void) => () => void
+  decideFolderTrust: (decision: FolderTrustDecision) => Promise<boolean>
+}
+
+export function FolderTrustHost() {
+  const [challenge, setChallenge] = useState<FolderTrustChallenge>()
+  const modal = useRef<HTMLDialogElement>(null)
+  const busy = useRef(false)
+  const desktop = (window as Window & { desktop?: TrustBridge }).desktop
+
+  useEffect(() => desktop?.onFolderTrust?.(setChallenge), [desktop])
+  useEffect(() => {
+    if (challenge && !modal.current?.open) modal.current?.showModal()
+  }, [challenge])
+
+  const decide = async (accept: boolean) => {
+    if (!challenge || busy.current) return
+    busy.current = true
+    try {
+      if (!await desktop?.decideFolderTrust({ token: challenge.token, accept })) toast('La confirmación de carpeta ya no está disponible.')
+    } catch { toast('No se pudo confirmar la carpeta.') }
+    finally {
+      modal.current?.close()
+      setChallenge(undefined)
+      busy.current = false
+    }
+  }
+
+  if (!challenge) return null
+  return <dialog ref={modal} className="modal mdl np-confirm folder-trust" aria-labelledby="folder-trust-title" aria-describedby="folder-trust-detail"
+    onCancel={event => { event.preventDefault(); void decide(false) }} onKeyDown={event => event.stopPropagation()}>
+    <h2 id="folder-trust-title">¿Confiás en esta carpeta?</h2>
+    <div className="folder-trust-path">{challenge.path}</div>
+    <p id="folder-trust-detail">CAS recordará tu confianza en esta carpeta. Las herramientas todavía no están disponibles. Compartir contenido con proveedores externos requiere una autorización independiente.</p>
+    <div className="acts3">
+      <button className="btn" autoFocus onClick={() => void decide(false)}>Cancelar</button>
+      <button className="btn dark" onClick={() => void decide(true)}>Confiar</button>
+    </div>
+  </dialog>
+}

@@ -11,7 +11,7 @@ export type Block =
 export interface Msg { id: string; role: 'user' | 'assistant'; blocks: Block[]; liked?: boolean; images?: string[] }
 export interface Conv {
   id: string; kind: Kind; title: string; msgs: Msg[]; updated: number; pinned?: boolean; archived?: boolean
-  projectId?: string; env?: string; where?: string; branch?: string; worktree?: boolean; folder?: string
+  projectId?: string; env?: string; where?: string; branch?: string; worktree?: boolean; folder?: string; folderId?: string
   runtime?: 'pi' | 'prototype'
   model?: string; effort?: string; perm?: string; warn?: boolean; status?: 'merged' | 'failed'
 }

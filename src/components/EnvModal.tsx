@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { closeModal, getState, openMenu, setPref, toast } from '../store'
+import { pickLocalFolder } from '../environment'
 
 type Tab = 'Local' | 'Nube' | 'SSH' | 'Remote Control'
 const TABS: Tab[] = ['Local', 'Nube', 'SSH', 'Remote Control']
@@ -20,7 +21,7 @@ export function EnvModal({ onCreate }: { onCreate?: (name: string, where: string
   const [vars, setVars] = useState(''); const [net, setNet] = useState('Limitado'); const [domains, setDomains] = useState(''); const [pkgs, setPkgs] = useState(true)
   const [secrets, setSecrets] = useState(''); const [script, setScript] = useState('')
   const count = (t: string) => t.split('\n').filter(l => l.trim()).length
-  const addFolder = async () => { const p = await (window as any).desktop?.pickFolder(); if (p) setFolders(f => [...f, p]) }
+  const addFolder = async () => { const selected = await pickLocalFolder(); if (selected) setFolders(f => f.includes(selected.path) ? f : [...f, selected.path]) }
   const ok = name.trim() && (tab !== 'SSH' || host.trim())
   const create = () => {
     const env = { name: name.trim(), kind: tab, machine, folders, repos, host }

@@ -14,12 +14,12 @@ La inferencia usa `InferenceSelection` (model y effort), con la misma identidad 
 
 ## Frontera IPC
 
-El preload expone `desktop.environment` como puente tipado al canal `environment:request`. Electron Main usa la misma comprobación de origen y frame que Chat y el catálogo. La API admite dos consultas de solo lectura:
+El preload expone `desktop.environment` como puente tipado al canal `environment:request`. Electron Main usa la misma comprobación de origen y frame que Chat y el catálogo. En E3.1 la API admitía dos consultas de solo lectura:
 
 - `{ action: 'snapshot' }` devuelve el entorno local y sus disponibilidades.
 - `{ action: 'inspect', execution: { environmentId: 'local', folderId?: UUID }, inference?: { model, effort } }` valida referencias y devuelve una inspección conservadora. Los IDs de entornos aún inexistentes son rechazados.
 
-El validador rechaza operaciones desconocidas y campos extra, entre ellos rutas, afirmaciones de confianza, permisos, comandos y ubicaciones de inferencia suministradas por el renderer. No llama al selector de carpetas, no abre rutas, no resuelve credenciales ni invoca Pi. Las respuestas no contienen rutas ni secretos. El contrato de consulta no crea un entorno operativo. El selector actual del prototipo mantiene sus consumidores y todavía no concede acceso. Los contratos y el runtime de Chat conservan sus formatos IPC, sus sesiones y sus controles aprobados.
+El validador de E3.1 rechaza operaciones desconocidas y campos extra, entre ellos rutas, afirmaciones de confianza, permisos, comandos y ubicaciones de inferencia suministradas por el renderer. No llama al selector de carpetas, no abre rutas, no resuelve credenciales ni invoca Pi. Las respuestas no contienen rutas ni secretos. El contrato de consulta no crea un entorno operativo. El selector del prototipo mantiene sus consumidores; E3.2 incorpora la selección real descrita abajo. Los contratos y el runtime de Chat conservan sus formatos IPC, sus sesiones y sus controles aprobados.
 
 ## Pi FIRST y siguientes fronteras
 
@@ -30,3 +30,17 @@ En E3.1 se reserva la forma de los datos; SQLite y las migraciones de concesione
 ## Comprobación
 
 La prueba específica `tests/environment.ts` verifica identidad estable, dos destinos de inferencia con la misma selección de ejecución, rechazo de referencias y campos inválidos, confianza desconocida, ausencia de capacidades autorizadas y no disponibilidad de operaciones pendientes. También comprueba compatibilidad de las solicitudes existentes de Chat. La integración IPC con el preload aislado se cubre en `tests/chat.ts`, junto con las regresiones de sesiones, modelos, razonamiento y adjuntos. El comando habitual `npm test` incluye ambas pruebas y el build.
+
+## E3.2 — Selección y confianza persistente
+
+Estado: aprobada por el usuario tras las pruebas automatizadas completas en Windows, incluyendo junctions reales, revisión documental y validación manual en temas claro y oscuro. Code, Duet y Proyectos conservan su condición de prototipos visuales. Chat real sigue usando su runtime y sesiones existentes.
+
+- Main abre el selector nativo y resuelve la ruta absoluta mediante `realpath`. Comprueba identidad del directorio (dispositivo, inode y fecha de creación), accesibilidad y estabilidad de la ruta antes de registrar confianza. Una carpeta movida, sustituida o inaccesible queda indisponible hasta una nueva selección válida.
+- La migración SQLite 3 crea `local_folders`, con UUID asignado por Main, ruta canónica e identidad únicas y fecha de confianza nullable. Las rutas heredadas no se importan como concesiones. Los alias de una misma ruta canónica reutilizan el registro. Cancelar el selector no crea registros; rechazar la confirmación deja un registro sin confianza y no cambia la selección de la interfaz.
+- `environment:request` admite `select-folder` sin parámetros; Main selecciona la carpeta con el diálogo nativo y presenta «¿Confiás en esta carpeta?» mediante un modal compartido de CAS. La decisión responde a un token aleatorio de un solo uso, asociado exclusivamente a la selección pendiente; Main comprueba nuevamente la carpeta antes de persistirla y cancela la solicitud al recargar o cerrar la ventana. La inspección consulta la identidad y el estado actuales. El renderer no puede proporcionar rutas, decisiones de confianza ni capacidades mediante IPC. El selector anterior comparte la misma validación.
+- La elección y la confianza persisten independientemente de sesiones, proveedores y modelos. Las capacidades autorizadas permanecen vacías y las operaciones de herramientas indisponibles. La confianza local no permite enviar archivos a proveedores externos.
+- Pi 1.10.0 expone `cwd`, `resourceLoader`, `tools` y `ProjectTrustStore`; su confianza de proyecto controla la carga de recursos y puede heredarse de carpetas superiores. CAS conserva su decisión explícita por carpeta en SQLite y todavía no activa recursos, extensiones, skills ni MCP. No modifica la persistencia de confianza de Pi. El uso restringido de herramientas corresponde a E3.4.
+
+Pruebas: migración desde v2, cancelación y rechazo, concesión y persistencia tras reapertura, alias y duplicados, rutas inválidas y sustituidas, inspección con distintos destinos de inferencia, rechazo de campos IPC y ausencia de capacidades operativas. La regresión de Chat conserva las sesiones, modelos, razonamiento y adjuntos. La integración visual completa y la revocación quedan para E3.6 y E3.3 respectivamente.
+
+En Windows la prueba de alias intenta crear una junction. Si el entorno rechaza específicamente su creación con `EPERM`, informa el error y ejecuta las mismas verificaciones mediante un enlace simbólico real de directorio, incluyendo el rechazo del alias cuando su destino desaparece. Si tampoco puede crear ese enlace, la prueba falla. Para exigir la junction en una terminal normal, ejecutar `node dist-electron/environment-test.mjs --require-junction` después de `npm test`.

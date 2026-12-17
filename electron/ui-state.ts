@@ -36,6 +36,8 @@ function conversations(value: unknown) {
     if (seed && !messages.length && seed.title === c.title && !modelIdentity(c.model)) return []
     return [{
       ...copyText(c, ['id', 'title', 'kind', 'projectId', 'env', 'where', 'branch', 'folder', 'perm']),
+      ...(c.kind !== 'chat' && text(c.folderId, 36) &&
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.folderId) ? { folderId: c.folderId } : {}),
       ...copyBool(c, ['pinned', 'archived', 'worktree']),
       ...(c.runtime === 'pi' || c.runtime === 'prototype' ? { runtime: c.runtime } : {}),
       model: modelIdentity(c.model) ? c.model : '', effort: text(c.effort, 100) ? c.effort : '',
