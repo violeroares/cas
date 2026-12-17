@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createPowerShellTool } from '@earendil-works/pi-coding-agent'
 import type { WorkspaceFolderScope } from './workspaces'
 import { jobPowerShellOperations } from './windows-job-execution'
+import { outputRedactor, redactText, toolEnvironment, type ExecutionProtection } from './execution-protection'
 
 type PowerShellTool = ReturnType<typeof createPowerShellTool>
 type Command = Parameters<PowerShellTool['execute']>[1]
@@ -16,14 +17,8 @@ interface RunningCommand {
   done: Promise<unknown>
 }
 
-// Only normal OS/tool discovery variables; never forward CAS/Pi session or provider metadata.
-function shellEnvironment(env: NodeJS.ProcessEnv) {
-  return Object.fromEntries(Object.entries(env).filter(([key]) =>
-    /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|TEMP|TMP|APPDATA|LOCALAPPDATA|USERPROFILE|HOMEDRIVE|HOMEPATH|USERNAME|OS|COMSPEC|PROGRAMFILES(?:\(X86\))?|PROGRAMW6432|PSMODULEPATH|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE)$/i.test(key)))
-}
-
 /** Main-only supervision of Pi's native Windows PowerShell backend. No agent or IPC registration. */
-export function localProcessSupervisor() {
+export function localProcessSupervisor(protection: ExecutionProtection) {
   const running = new Map<string, RunningCommand>()
   const outputFiles = new Map<string, Set<string>>()
   const sessionTools = new Map<string, symbol>()
@@ -55,9 +50,10 @@ export function localProcessSupervisor() {
   function createTool(sessionId: string, scopes: readonly WorkspaceFolderScope[]): PowerShellTool {
     if (process.platform !== 'win32' || !scopes.length) throw new Error('PowerShell local no disponible sin carpetas autorizadas.')
     if (shuttingDown || running.has(sessionId)) throw new Error('Ya hay una ejecución activa o el supervisor está cerrando.')
+    const bound = Object.freeze([...scopes])
+    for (const scope of bound) protection.assertPath(scope.root.path)
     const token = Symbol(sessionId)
     sessionTools.set(sessionId, token)
-    const bound = Object.freeze([...scopes])
     const cwd = bound[0].root.path
     const tool = createPowerShellTool(cwd, { exposeSessionEnvironment: false })
     return { ...tool, async execute(id: string, args: Command, signal?: AbortSignal, onUpdate?: Update): Promise<Result> {
@@ -69,14 +65,16 @@ export function localProcessSupervisor() {
       const verify = async () => {
         controller.signal.throwIfAborted()
         await Promise.all(bound.map(scope => scope.verify()))
+        for (const scope of bound) protection.assertPath(scope.root.path)
         controller.signal.throwIfAborted()
       }
       signal?.addEventListener('abort', abort, { once: true })
       let timer: ReturnType<typeof setInterval> | undefined
       let checking: Promise<void> | undefined
+      let secrets: readonly string[] = []
       const execution = createPowerShellTool(cwd, {
         exposeSessionEnvironment: false,
-        spawnHook: context => ({ ...context, cwd, env: shellEnvironment(context.env) }),
+        spawnHook: context => ({ ...context, cwd, env: toolEnvironment(process.env, protection) }),
         operations: { async exec(command, directory, options) {
           await verify()
           // Recheck the bound identities periodically while Pi owns the process. Explicit revocation also aborts synchronously.
@@ -85,11 +83,16 @@ export function localProcessSupervisor() {
               controller.abort(new Error('El alcance de confianza dejó de estar vigente.'))
             }).finally(() => { checking = undefined })
           }, 500)
-          return jobPowerShellOperations.exec(command, directory, options)
+          const output = outputRedactor(secrets, options.onData)
+          try { return await jobPowerShellOperations.exec(command, directory, { ...options, onData: output.append }) }
+          catch (error) { throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets)) }
+          finally { if (!controller.signal.aborted) output.finish() }
         } },
       })
       const done = (async () => {
         try {
+          secrets = await protection.secrets().catch(() => { throw new Error('No se pudo preparar la protección de credenciales.') })
+          controller.signal.throwIfAborted()
           const result = await execution.execute(id, { ...args, timeout: args.timeout ?? 120 }, controller.signal, update => {
             rememberOutput(sessionId, update.details)
             if (!controller.signal.aborted) onUpdate?.(update)
@@ -99,7 +102,7 @@ export function localProcessSupervisor() {
           return result
         } catch (error) {
           if (controller.signal.aborted) throw controller.signal.reason
-          throw error
+          throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets))
         } finally {
           clearInterval(timer)
           await checking

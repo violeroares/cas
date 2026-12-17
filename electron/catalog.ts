@@ -11,7 +11,7 @@ import { encryptedCredentials } from './credentials'
 import type { Repositories, Endpoint } from './repositories'
 import type { Catalog, CatalogModel, CatalogReply, CatalogRequest, LoginView } from '../src/catalog-contract'
 
-type ActiveLogin = { controller: AbortController; view: LoginView; url?: string; answer?: (value: string) => void }
+type ActiveLogin = { controller: AbortController; view: LoginView; url?: string; answer?: (value: string) => void; completion?: Promise<void> }
 let login: ActiveLogin | undefined
 let promptId = 0
 
@@ -22,7 +22,7 @@ function startLogin(run: (interaction: AuthInteraction) => Promise<unknown>, don
   login = active
   const signal = controller.signal
   const timeout = setTimeout(() => controller.abort(), 10 * 60_000)
-  void run({
+  active.completion = run({
     signal,
     prompt: request => new Promise((resolve, reject) => {
       const prompt = { id: ++promptId, message: request.message, type: request.type,
@@ -52,10 +52,14 @@ function startLogin(run: (interaction: AuthInteraction) => Promise<unknown>, don
         if (event.type === 'device_code') active.view.deviceCode = event.userCode
       }
     },
-  }).catch(() => done({ error: signal.aborted ? 'Autenticación cancelada.' : 'No se pudo completar la autenticación.' }))
+  }).then(() => {}, () => done({ error: signal.aborted ? 'Autenticación cancelada.' : 'No se pudo completar la autenticación.' }))
     .finally(() => { clearTimeout(timeout); login = undefined; done({ login: {} }) })
 }
-export function cancelCatalogLogin() { login?.controller.abort() }
+export function cancelCatalogLogin() {
+  const active = login
+  active?.controller.abort()
+  return active?.completion
+}
 
 function endpointUrl(value: string) {
   const url = new URL(value)
@@ -151,11 +155,13 @@ const keyChecks = new Map<string, { url: string; headers: (key: string) => Recor
   ['deepseek', { url: 'https://api.deepseek.com/models', headers: key => ({ Authorization: 'Bearer ' + key }) }],
 ])
 
-export async function createCatalog(send: (reply: CatalogReply) => void, repo: Repositories) {
+export async function createCatalog(send: (reply: CatalogReply) => void, repo: Repositories, sharedCredentials?: CredentialStore) {
+  // Pi's OAuth callback host is configurable. CAS is a local desktop host and always binds loopback.
+  process.env.PI_OAUTH_CALLBACK_HOST = '127.0.0.1'
   const dir = path.join(app.getPath('userData'), 'pi-cas-v1')
   await mkdir(dir, { recursive: true })
   let settings = repo.catalog()
-  const credentials = encryptedCredentials(path.join(dir, 'credentials.bin'))
+  const credentials = sharedCredentials ?? encryptedCredentials(path.join(dir, 'credentials.bin'))
   await credentials.list()
   const runtime = await ModelRuntime.create({
     credentials, refreshOnCreate: false, modelsPath: path.join(dir, 'pi-models-config.json'), modelsStorePath: path.join(dir, 'pi-models.json'),
@@ -263,14 +269,16 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
     return { providers, models: [...models.values()] }
   }
 
+  let closing = false
   const report = async () => send({ catalog: await snapshot() })
-  const background = () => void enqueue(async () => { await refresh(); await report() })
+  const background = () => void enqueue(async () => { if (!closing) { await refresh(); await report() } })
     .catch(() => send({ error: 'No se pudo actualizar el catálogo de Pi.' }))
   const timer = setInterval(background, 30 * 60_000)
   timer.unref()
   background()
 
   const request = async (req: CatalogRequest): Promise<CatalogReply> => {
+    if (closing) throw new Error('Catalog is closing')
     if (req.action === 'status') return { login: login?.view ?? {} }
     if (req.action === 'cancel') { cancelCatalogLogin(); return {} }
     if (req.action === 'answer') {
@@ -285,6 +293,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
       return {}
     }
     return enqueue(async () => {
+      if (closing) throw new Error('Catalog is closing')
       const id = 'id' in req ? req.id : undefined
       const endpoint = settings.endpoints.find(p => p.id === id)
       const provider = id ? runtime.getProvider(id) : undefined
@@ -295,11 +304,12 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
           startLogin(async interaction => {
             if (endpoint) {
               const key = await interaction.prompt({ type: 'secret', message: 'Clave de API' })
-              await credentials.modify(req.id, async () => ({ type: 'api_key', key }))
+              await credentials.modify(req.id, async () => ({ type: 'api_key', key }), { signal: interaction.signal })
             } else {
               await runtime.login(req.id, req.method, interaction)
             }
-            await enqueue(async () => { await refresh(req.id, true); await report() })
+            interaction.signal?.throwIfAborted()
+            await enqueue(async () => { if (!closing) { await refresh(req.id, true); await report() } })
           }, send)
           break
         case 'logout':
@@ -373,5 +383,5 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
     return { model, runtime, level: clampThinkingLevel(model, (effort || levels[0] || 'off') as ModelThinkingLevel) }
   }
 
-  return { request, chatModel, close: async () => { clearInterval(timer); cancelCatalogLogin(); await chain; await runtime.settleCredentialWrites() } }
+  return { request, chatModel, close: async () => { closing = true; clearInterval(timer); await cancelCatalogLogin(); await chain; await runtime.settleCredentialWrites() } }
 }
