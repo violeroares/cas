@@ -1,6 +1,7 @@
 import { DefaultModelSetting, ProvidersSettings } from './CatalogSettings'
 import { EnvModal } from './EnvModal'
 import { EnvEditor } from './EnvEditor'
+import { FolderSettings } from './FolderSettings'
 import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
@@ -37,7 +38,7 @@ export function SearchModal({ tab }: { tab: string }) {
   </div></Overlay>
 }
 
-const NAV: (string | [string, string])[][] = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Bienestar', 'heart']], [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
+const NAV: (string | [string, string])[][] = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Carpetas confiables', 'folder'], ['Bienestar', 'heart']], [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
 const Row = ({ t, d, children }: { t: string; d?: ReactNode; children?: ReactNode }) => <div className="setrow"><div className="tx">{t}{d && <small>{d}</small>}</div>{children}</div>
 const Dd = ({ value, opts, on }: { value: string; opts: string[]; on: (v: string) => void }) => <button className="dd" onClick={e => openMenu(e.currentTarget, opts.map(o => ({ label: o, checked: o === value, onClick: () => on(o) })), 230)}>{value}<Icon n="chevD" s={12} /></button>
 
@@ -78,6 +79,7 @@ export function SettingsModal({ section }: { section: string }) {
     Capacidades: <><h3>Capacidades</h3><T k="webSearch" t="Búsqueda web" /><T k="artifacts" t="Artefactos" d="Crea contenido interactivo junto al chat" /><T k="thinking" t="Pensamiento extendido" />
     </>,
     Proveedores: <ProvidersSettings />,
+    'Carpetas confiables': <FolderSettings />,
     General: <><h3>General</h3><DefaultModelSetting /></>,
     Notificaciones: <><h3>Notificaciones</h3><T k="notif" t="Notificaciones de escritorio" d="Avisar cuando una respuesta termine" /><T k="sound" t="Sonidos" /><Row t="Probar notificación"><button className="btn" onClick={() => (window as any).desktop?.notify('CAS', 'Notificación de prueba')}>Enviar prueba</button></Row></>,
     Privacidad: <><h3>Privacidad</h3><T k="trainData" t="Ayudar a mejorar Chris Agent Studio" d="Permitir el uso de tus chats para entrenamiento" /><T k="location" t="Metadatos de ubicación" /><Row t="Exportar datos"><button className="btn" onClick={() => toast('Exportación solicitada')}>Exportar</button></Row><Row t="Eliminar todos los chats"><button className="btn danger" onClick={() => { set(s => ({ convs: s.convs.filter(c => c.kind !== 'chat') })); toast('Chats eliminados') }}>Eliminar</button></Row></>,
@@ -116,7 +118,7 @@ export function ModalHost() {
     case 'delete': return <Info title={m.what === 'conv' ? '¿Eliminar conversación?' : '¿Eliminar proyecto?'} ok="Eliminar" onOk={() => m.what === 'conv' ? deleteConv(m.id) : (set(x => ({ projects: x.projects.filter(p => p.id !== m.id) })), go({ n: 'projects' }))}><div style={{ color: 'var(--muted)' }}>Esta acción no se puede deshacer.</div></Info>
     case 'shortcuts': return <Info title="Atajos de teclado">{[['Crear', 'Ctrl+N'], ['Buscar', 'Ctrl+K'], ['Barra lateral', 'Ctrl+B'], ['Panel lateral', 'Ctrl+.'], ['Configuración', 'Ctrl+,'], ['Cambios', 'Ctrl+Mayús+D'], ['Navegador', 'Ctrl+Mayús+B'], ['Archivos', 'Ctrl+Mayús+F'], ['Terminal', 'Ctrl+|'], ['Agregar archivos', 'Ctrl+U'], ['Atrás / Adelante', 'Alt+← / Alt+→']].map(([a, b]) => <div key={a} className="setrow" style={{ minHeight: 34, padding: '4px 0' }}><span className="tx">{a}</span><span style={{ color: 'var(--muted)' }}>{b}</span></div>)}</Info>
     case 'share': return <Info title="Compartir" ok="Copiar enlace" onOk={() => { navigator.clipboard?.writeText('https://claude.ai/share/' + m.id); toast('Enlace copiado') }}><div style={{ color: 'var(--muted)' }}>Cualquiera con el enlace podrá ver una copia de solo lectura.</div><input className="input" readOnly value={'https://claude.ai/share/' + m.id} /></Info>
-    case 'editEnv': return <EnvEditor key={m.name} name={m.name} onRename={m.onRename} onDelete={m.onDelete} />
+    case 'editEnv': return <EnvEditor key={m.workspaceId} workspaceId={m.workspaceId} />
     case 'newEnv': return <EnvModal onCreate={m.onCreate} />
     case 'ssh': return <Form title="Agregar conexión SSH" fields={[{ l: 'Host', ph: 'usuario@servidor' }, { l: 'Puerto', ph: '22', v: '22' }]} ok="Conectar" onOk={() => toast('Conexión SSH agregada (simulado)')} />
     case 'connect': return <Info title={m.name}><div style={{ color: 'var(--muted)' }}>Conector simulado.</div></Info>

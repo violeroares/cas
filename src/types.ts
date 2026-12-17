@@ -11,7 +11,7 @@ export type Block =
 export interface Msg { id: string; role: 'user' | 'assistant'; blocks: Block[]; liked?: boolean; images?: string[] }
 export interface Conv {
   id: string; kind: Kind; title: string; msgs: Msg[]; updated: number; pinned?: boolean; archived?: boolean
-  projectId?: string; env?: string; where?: string; branch?: string; worktree?: boolean; folder?: string; folderId?: string
+  projectId?: string; env?: string; where?: string; branch?: string; worktree?: boolean; folder?: string; folderId?: string; workspaceId?: string
   runtime?: 'pi' | 'prototype'
   model?: string; effort?: string; perm?: string; warn?: boolean; status?: 'merged' | 'failed'
 }
@@ -33,8 +33,8 @@ export interface MenuState { x: number; y: number; w: number; items: MenuItem[];
 export type Modal =
   | { k: 'settings'; s: string } | { k: 'search'; tab: string } | { k: 'newProject' } | { k: 'rename'; id: string; value: string }
   | { k: 'delete'; id: string; what: 'conv' | 'project' } | { k: 'shortcuts' } | { k: 'share'; id: string } | { k: 'projectEdit'; id: string; s?: string }
-  | { k: 'connect'; name: string } | { k: 'ssh' } | { k: 'newEnv'; onCreate?: (name: string, where: string) => void }
-  | { k: 'editEnv'; name: string; onRename?: (from: string, to: string) => void; onDelete?: (name: string, remaining: string[]) => void } | { k: 'upgrade' } | { k: 'feedback' } | { k: 'whatsnew' } | { k: 'newSchedule' }
+  | { k: 'connect'; name: string } | { k: 'ssh' } | { k: 'newEnv'; onCreate?: (id: string) => void }
+  | { k: 'editEnv'; workspaceId: string } | { k: 'upgrade' } | { k: 'feedback' } | { k: 'whatsnew' } | { k: 'newSchedule' }
 
 export interface PChat { id: string; role: 'user' | 'assistant'; text: string; suggest?: { items: string[]; started?: boolean }; after?: string; ref?: string; date?: number }
 export interface PThread { id: string; title: string; sub: string; status: 'running' | 'idle' | 'resolved'; at: number; thumbs: number; age: string }

@@ -21,6 +21,15 @@ contextBridge.exposeInMainWorld('desktop', {
     return () => ipcRenderer.removeListener('environment:trust-challenge', receive)
   },
   decideFolderTrust: (decision: FolderTrustDecision) => ipcRenderer.invoke('environment:trust-decision', decision) as Promise<boolean>,
+  onFolderTrustCancelled: (listener: () => void) => {
+    ipcRenderer.on('environment:trust-cancelled', listener)
+    return () => ipcRenderer.removeListener('environment:trust-cancelled', listener)
+  },
+  onFolderTrustChanged: (listener: () => void) => {
+    const receive = () => listener()
+    ipcRenderer.on('environment:trust-changed', receive)
+    return () => ipcRenderer.removeListener('environment:trust-changed', receive)
+  },
   chat: ((request) => ipcRenderer.invoke('chat:request', request)) satisfies ChatBridge,
   onChatDelta: (listener: (delta: ChatDelta) => void) => {
     const receive = (_event: unknown, delta: ChatDelta) => listener(delta)

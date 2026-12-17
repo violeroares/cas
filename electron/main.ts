@@ -13,6 +13,7 @@ import { validCatalogRequest } from './catalog-ipc'
 import { saveAttachmentCopy, validAttachmentCopy } from './attachment-copy'
 import { environmentRequest } from './environment-ipc'
 import { localFolders } from './local-folders'
+import { workspaces } from './workspaces'
 import { folderConfirmation } from './folder-confirmation'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
@@ -26,6 +27,7 @@ const MIN_W = 598, MIN_H = 393
 let database: ReturnType<typeof openDatabase> | undefined
 let repo: ReturnType<typeof repositories> | undefined
 let folders: ReturnType<typeof localFolders> | undefined
+let spaces: ReturnType<typeof workspaces> | undefined
 let starting = true
 let rendererReady = false
 let closing = false
@@ -37,6 +39,14 @@ let folderSelectionGeneration = 0
 function cancelFolderSelection() {
   folderSelectionGeneration++
   trustConfirmation.cancel()
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+    try { win.webContents.send('environment:trust-cancelled') } catch { /* Renderer no longer available. */ }
+  }
+}
+function notifyFolderTrustChanged() {
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+    try { win.webContents.send('environment:trust-changed') } catch { /* Renderer no longer available. */ }
+  }
 }
 const symbol = () => (nativeTheme.shouldUseDarkColors ? '#e8e8e8' : '#1f1f1f')
 const bg = () => (nativeTheme.shouldUseDarkColors ? '#191919' : '#fdfdfd')
@@ -136,7 +146,7 @@ ipcMain.handle('persistence:request', (event, input: unknown) => {
 })
 ipcMain.handle('environment:request', (event, value: unknown) => {
   if (closing || !trusted(event) || !repo || !folders || !win) return { error: 'Solicitud de entorno inválida.' }
-  return environmentRequest(value, folders, folderDialogs(win))
+  return environmentRequest(value, folders, folderDialogs(win), spaces)
 })
 function getCatalog(repositories: NonNullable<typeof repo>) {
   catalog ??= createCatalog(reply => {
@@ -169,7 +179,8 @@ else void app.whenReady().then(async () => {
   const profile = app.getPath('userData')
   database = openDatabase(profile)
   repo = repositories(database)
-  folders = localFolders(database)
+  folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged)
+  spaces = workspaces(database, folders)
   await importFiles(profile, repo)
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)
   starting = false

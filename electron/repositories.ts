@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { transaction } from './database'
 import { modelIdentity, record, type WindowState } from '../src/persistence-contract'
 import type { CatalogModel } from '../src/catalog-contract'
+import { workspaceState } from './workspaces'
 
 export type Endpoint = { id: string; name: string; url: string; kind: 'ollama' | 'lm-studio' | 'compatible' }
 
@@ -104,7 +105,7 @@ export function repositories(db: DatabaseSync) {
       if (identity) registerModel(identity)
       ;(importing ? importDefault : putDefault).run(identity?.[0] ?? null, identity?.[1] ?? null, String(defaults.effort ?? ''))
     }
-    for (const key of ['perm', 'where', 'env']) {
+    for (const key of ['perm', 'where']) {
       if (Object.hasOwn(defaults, key)) pref.run('default.' + key, JSON.stringify(defaults[key]))
     }
     if (Array.isArray(prefs.addedProviders)) {
@@ -127,7 +128,7 @@ export function repositories(db: DatabaseSync) {
       }
     }
     for (const [key, value] of Object.entries(prefs)) {
-      if (key !== 'modelEfforts' && key !== 'addedProviders') pref.run('pref.' + key, JSON.stringify(value))
+      if (!['modelEfforts', 'addedProviders', 'envs', 'envPins'].includes(key)) pref.run('pref.' + key, JSON.stringify(value))
     }
   }
   const getChatFile = statement('SELECT filename FROM chat_sessions WHERE conversation_id = ?')
@@ -192,6 +193,10 @@ export function repositories(db: DatabaseSync) {
         const target = key.startsWith('pref.') ? prefs : key.startsWith('default.') ? defaults : state
         target[key.slice(split + 1)] = value
       }
+      const environments = workspaceState(db)
+      prefs.envs = environments.workspaces
+      prefs.envPins = environments.workspaces.filter(env => env.favorite).map(env => env.name)
+      Object.assign(defaults, environments.selection)
       return { ...state, prefs, defaults }
     },
   }

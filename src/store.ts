@@ -17,7 +17,7 @@ export interface State {
   running: Record<string, boolean>; drafts: Record<string, string>
   chatDraftFiles: Record<string, ChatDraftFile[]>
   collapsed: Record<string, boolean>
-  defaults: { model: string; effort: string; perm: string; where: string; env: string; folder?: string; folderId?: string }
+  defaults: { model: string; effort: string; perm: string; where: string; env: string; folder?: string; folderId?: string; workspaceId?: string }
   prefs: Record<string, any>
   scheduled: { id: string; name: string; when: string; on: boolean }[]
   unread: boolean; panelFull: boolean
@@ -139,7 +139,7 @@ export function createConv(kind: Kind, init: Partial<Conv> = {}) {
   const runtime = init.runtime ?? (kind === 'chat' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
   const id = runtime === 'pi' ? crypto.randomUUID() : uid()
   const c: Conv = { id, kind, title: 'Nueva conversación', runtime, msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
-    ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, folder: s.defaults.folder, folderId: s.defaults.folderId, branch: 'main' } : {}), ...init }
+    ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, folder: s.defaults.folder, folderId: s.defaults.folderId, workspaceId: s.defaults.workspaceId, branch: 'main' } : {}), ...init }
   set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
 }
 export function deleteConv(id: string) {

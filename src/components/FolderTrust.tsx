@@ -6,15 +6,18 @@ import './folder-trust.css'
 type TrustBridge = {
   onFolderTrust: (listener: (challenge: FolderTrustChallenge) => void) => () => void
   decideFolderTrust: (decision: FolderTrustDecision) => Promise<boolean>
+  onFolderTrustCancelled: (listener: () => void) => () => void
 }
 
 export function FolderTrustHost() {
   const [challenge, setChallenge] = useState<FolderTrustChallenge>()
   const modal = useRef<HTMLDialogElement>(null)
   const busy = useRef(false)
+  const currentToken = useRef<string | undefined>(undefined)
   const desktop = (window as Window & { desktop?: TrustBridge }).desktop
 
-  useEffect(() => desktop?.onFolderTrust?.(setChallenge), [desktop])
+  useEffect(() => desktop?.onFolderTrust?.(value => { currentToken.current = value.token; busy.current = false; setChallenge(value) }), [desktop])
+  useEffect(() => desktop?.onFolderTrustCancelled?.(() => { currentToken.current = undefined; busy.current = false; modal.current?.close(); setChallenge(undefined) }), [desktop])
   useEffect(() => {
     if (challenge && !modal.current?.open) modal.current?.showModal()
   }, [challenge])
@@ -26,9 +29,12 @@ export function FolderTrustHost() {
       if (!await desktop?.decideFolderTrust({ token: challenge.token, accept })) toast('La confirmación de carpeta ya no está disponible.')
     } catch { toast('No se pudo confirmar la carpeta.') }
     finally {
-      modal.current?.close()
-      setChallenge(undefined)
-      busy.current = false
+      if (currentToken.current === challenge.token) {
+        currentToken.current = undefined
+        modal.current?.close()
+        setChallenge(undefined)
+        busy.current = false
+      }
     }
   }
 

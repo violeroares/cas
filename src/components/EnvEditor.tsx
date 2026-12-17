@@ -1,48 +1,49 @@
 import { useState } from 'react'
-import { closeModal, getState, set, setPref, toast } from '../store'
+import { closeModal, getState, set, toast } from '../store'
+import { workspaceOperation } from '../environment'
 import { Overlay } from './ui'
-import { EnvCard, FolderSection, MemoryView, NameField, RunInSelect, SubHeader, THIS_COMPUTER, VarsView, folderFields, rowsFrom, savedEnvs, varsSub, type FolderRow, type SavedEnv } from './EnvParts'
+import { EnvCard, FolderSection, MemoryView, NameField, RunInSelect, SubHeader, THIS_COMPUTER, VarsView, folderFields, rowsFrom, savedEnvs, varsSub, type FolderRow } from './EnvParts'
 
 // Modal "Editar entorno" (referencia: Claude Desktop). Comparte carpetas, «Ejecutar en», Memoria y Variables con Nuevo entorno.
-// Lo real: el nombre, la computadora y las carpetas se guardan en los entornos de CAS (prefs.envs), igual que "Nuevo entorno".
+// Los cambios se guardan en el registro de entornos de Main, igual que Nuevo entorno.
 
 export { toggleEnvPin } from './EnvParts'
 type View = 'main' | 'memory' | 'vars'
 const envNames = () => savedEnvs().map(e => e.name)
 
-export function EnvEditor({ name, onRename, onDelete }: { name: string; onRename?: (from: string, to: string) => void; onDelete?: (name: string, remaining: string[]) => void }) {
-  const saved = savedEnvs().find(e => e.name === name)
+export function EnvEditor({ workspaceId }: { workspaceId: string }) {
+  const saved = savedEnvs().find(e => e.id === workspaceId)
+  const name = saved?.name ?? ''
   const [envName, setEnvName] = useState(name)
   const [machine, setMachine] = useState(saved?.machine || THIS_COMPUTER)
   const [rows, setRows] = useState<FolderRow[]>(() => rowsFrom(saved))
   const [vars, setVars] = useState('')
   const [view, setView] = useState<View>('main')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   const trimmed = envName.trim()
   const duplicate = trimmed !== name && (trimmed === 'Sin proyecto' || envNames().includes(trimmed))
 
-  const save = () => {
-    if (!trimmed || trimmed.length > 200 || duplicate || !saved) return
-    const env: SavedEnv = { ...(saved ?? { kind: 'Local', repos: [], host: '' }), name: trimmed, machine, ...folderFields(rows) }
-    const list = savedEnvs()
-    setPref('envs', list.some(e => e.name === name) ? list.map(e => e.name === name ? env : e) : [env, ...list])
+  const save = async () => {
+    if (!trimmed || trimmed.length > 200 || duplicate || !saved || saving) return
+    setSaving(true)
+    const result = await workspaceOperation({ action: 'update-workspace', workspaceId, draft: { name: trimmed, folders: folderFields(rows), ...(machine === THIS_COMPUTER ? { machine: THIS_COMPUTER } : {}) } })
+    setSaving(false)
+    if (!result) return
     if (trimmed !== name) {
-      const pins: string[] = getState().prefs.envPins ?? []
-      if (pins.includes(name)) setPref('envPins', pins.map(x => x === name ? trimmed : x))
-      set(s => ({ defaults: s.defaults.env === name ? { ...s.defaults, env: trimmed } : s.defaults,
-        convs: s.convs.map(c => c.kind === 'code' && c.env === name && !c.folderId ? { ...c, env: trimmed } : c) }))
-      onRename?.(name, trimmed)
+      set(s => ({ convs: s.convs.map(c => c.workspaceId === workspaceId ? { ...c, env: trimmed } : c) }))
     }
     toast('Entorno guardado')
     closeModal()
   }
-  const remove = () => {
-    setPref('envs', savedEnvs().filter(e => e.name !== name))
-    setPref('envPins', (getState().prefs.envPins ?? []).filter((x: string) => x !== name))
-    set(s => ({ defaults: s.defaults.env === name && !s.defaults.folderId ? { ...s.defaults, env: 'Sin proyecto', folder: undefined, folderId: undefined } : s.defaults,
-      convs: s.convs.map(c => c.kind === 'code' && c.env === name && !c.folderId ? { ...c, env: 'Sin proyecto' } : c) }))
-    onDelete?.(name, envNames())
+  const remove = async () => {
+    if (saving) return
+    setSaving(true)
+    const result = await workspaceOperation({ action: 'delete-workspace', workspaceId })
+    setSaving(false)
+    if (!result) return
+    set(s => ({ convs: s.convs.map(c => c.workspaceId === workspaceId ? { ...c, workspaceId: undefined, env: 'Sin proyecto' } : c) }))
     toast('Entorno eliminado')
     closeModal()
   }
@@ -69,9 +70,9 @@ export function EnvEditor({ name, onRename, onDelete }: { name: string; onRename
       <EnvCard title="Variables de entorno" sub={varsSub(vars, 'Ninguna para este entorno')} onClick={() => setView('vars')} />
       {confirmDelete
         ? <div className="ee-foot ee-confirm" role="alertdialog" aria-label="Eliminar entorno"><span className="ee-ctext">¿Eliminar «{name}»? Las carpetas siguen confiadas en CAS.</span>
-          <button className="btn" autoFocus onClick={() => setConfirmDelete(false)}>Cancelar</button><button className="btn ee-delc" onClick={remove}>Eliminar</button></div>
+          <button className="btn" autoFocus onClick={() => setConfirmDelete(false)}>Cancelar</button><button className="btn ee-delc" disabled={saving} onClick={remove}>Eliminar</button></div>
         : <div className="ee-foot"><button type="button" className="ee-del" disabled={!saved} title={saved ? undefined : 'Los entornos de ejemplo del prototipo no se pueden eliminar.'} onClick={() => setConfirmDelete(true)}>Eliminar entorno</button>
-          <span className="sp" /><button className="btn" onClick={closeModal}>Cancelar</button><button className="btn dark" disabled={!saved || !trimmed || trimmed.length > 200 || duplicate} onClick={save}>Guardar</button></div>}
+          <span className="sp" /><button className="btn" onClick={closeModal}>Cancelar</button><button className="btn dark" disabled={!saved || !trimmed || trimmed.length > 200 || duplicate || saving} onClick={save}>Guardar</button></div>}
     </div>}
   </Overlay>
 }

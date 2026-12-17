@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { environmentRequest, validEnvironmentRequest } from '../electron/environment-ipc'
 import { openDatabase } from '../electron/database'
 import { repositories } from '../electron/repositories'
+import { workspaces } from '../electron/workspaces'
+import { repairWorkspaceFolderLinks } from '../electron/workspace-migration'
 import { persistenceRequest } from '../electron/persistence-ipc'
 import { localFolders } from '../electron/local-folders'
 import { folderConfirmation } from '../electron/folder-confirmation'
@@ -87,10 +90,10 @@ const profile = await mkdtemp(path.join(temp, 'cas-folders-test-'))
 let db = openDatabase(profile)
 try {
   // Reopen with the exact previous schema and confirm the numbered migration preserves existing state.
-  db.exec("DROP TABLE local_folders; PRAGMA user_version = 2; INSERT INTO chat_sessions VALUES ('legacy', 'session.jsonl');")
+  db.exec("DROP TABLE workspace_selection; DROP TABLE workspace_folders; DROP TABLE workspaces; DROP TABLE local_folders; PRAGMA user_version = 2; INSERT INTO chat_sessions VALUES ('legacy', 'session.jsonl');")
   db.close()
   db = openDatabase(profile)
-  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 3)
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 5)
   assert.equal(db.prepare("SELECT filename FROM chat_sessions WHERE conversation_id = 'legacy'").get()?.filename, 'session.jsonl')
   let folders = localFolders(db)
   const workspace = path.join(profile, 'workspace')
@@ -156,9 +159,13 @@ try {
   assert.equal(trusted.availability?.status, 'available')
   assert.deepEqual(await environmentRequest({ action: 'trusted-folders' }, folders), { folders: [accepted.folder] })
   assert('error' in await environmentRequest({ action: 'trusted-folders', path: legacyPath }, folders))
-  const savedEnv = { name: 'Mi entorno', kind: 'Local', machine: 'Esta computadora', host: '', folders: [accepted.folder.path], repos: [], folderIds: { [accepted.folder.path]: pendingId }, worktrees: { [accepted.folder.path]: 'feature/test' } }
+  const savedEnv = { name: 'Mi entorno', kind: 'Local', machine: 'Esta computadora', host: '', folders: [accepted.folder.path, legacyPath], repos: [], folderIds: { [accepted.folder.path]: pendingId }, worktrees: { [accepted.folder.path]: 'feature/test' } }
   const selection = { env: savedEnv.name, where: 'Local', model: '', effort: '' }
-  assert.deepEqual(persistenceRequest(repositories(db), { action: 'save', changes: { prefs: { envs: [savedEnv], envPins: [savedEnv.name] }, defaults: selection } }), {})
+  const oldPref = db.prepare('INSERT INTO preferences VALUES (?, ?, 1)')
+  // Real E3.2 profiles can retain the linked path but lack folderIds. Trust is already in local_folders.
+  const pathOnlyEnv = { ...savedEnv, folderIds: {} }
+  const conflictingEnv = { ...savedEnv, name: 'Referencia conflictiva', folders: [accepted.folder.path], folderIds: { [accepted.folder.path]: otherId } }
+  oldPref.run('pref.envs', JSON.stringify([pathOnlyEnv, conflictingEnv])); oldPref.run('pref.envPins', JSON.stringify([savedEnv.name])); oldPref.run('default.env', JSON.stringify(savedEnv.name))
   const alias = path.join(profile, 'alias')
   if (process.platform === 'win32') {
     try {
@@ -179,13 +186,70 @@ try {
   assert.equal(count(), 1)
   assert.equal(prompts, 2)
 
+  db.exec('DROP TABLE workspace_selection; DROP TABLE workspace_folders; DROP TABLE workspaces; ALTER TABLE local_folders DROP COLUMN revoked_at; ALTER TABLE local_folders DROP COLUMN trust_revision; PRAGMA user_version = 3;')
   db.close()
   db = openDatabase(profile)
   folders = localFolders(db)
-  const persisted = persistenceRequest(repositories(db), { action: 'load' }).state as { prefs: { envs: unknown[]; envPins: string[] }; defaults: unknown }
-  assert.deepEqual(persisted.prefs.envs, [savedEnv])
+  const persisted = persistenceRequest(repositories(db), { action: 'load' }).state as { prefs: { envs: (typeof savedEnv & { id: string; favorite: boolean })[]; envPins: string[] }; defaults: { env: string; workspaceId: string } }
+  const migratedId = persisted.prefs.envs[0].id
+  assert.deepEqual(persisted.prefs.envs[0], { ...savedEnv, id: migratedId, favorite: true })
+  const conflict = persisted.prefs.envs.find(env => env.name === conflictingEnv.name)!
+  assert.deepEqual(conflict.folderIds, {}, 'An explicit conflicting UUID must not be replaced')
+  assert.equal(db.prepare('SELECT legacy_folder_id FROM workspace_folders WHERE workspace_id = ?').get(conflict.id)?.legacy_folder_id, otherId)
+  db.prepare('DELETE FROM workspaces WHERE id = ?').run(conflict.id)
   assert.deepEqual(persisted.prefs.envPins, [savedEnv.name])
-  assert.deepEqual(persisted.defaults, selection)
+  assert.equal(persisted.defaults.env, selection.env)
+  assert.equal(persisted.defaults.workspaceId, migratedId)
+  assert.equal(count(), 1)
+  assert.equal(db.prepare("SELECT count(*) AS n FROM preferences WHERE key IN ('pref.envs','pref.envPins','default.env')").get()?.n, 0)
+  const originalTrust = { ...db.prepare('SELECT * FROM local_folders WHERE id = ?').get(pendingId) }
+  // Reproduce the already-migrated v4 profile, including the original schema and the missing link.
+  db.prepare('UPDATE workspace_folders SET folder_id = NULL, legacy_path = ? WHERE workspace_id = ? AND folder_id = ?').run(accepted.folder.path, migratedId, pendingId)
+  db.exec('ALTER TABLE workspace_folders DROP COLUMN legacy_folder_id; PRAGMA user_version = 4;')
+  db.close()
+  db = openDatabase(profile)
+  folders = localFolders(db)
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 5)
+  assert.deepEqual({ ...db.prepare('SELECT * FROM local_folders WHERE id = ?').get(pendingId) }, originalTrust)
+  const recovered = workspaces(db, folders).state()
+  assert.deepEqual(recovered.workspaces, [{ ...savedEnv, id: migratedId, favorite: true }])
+  assert.equal(recovered.selection.workspaceId, migratedId)
+  assert.equal((await folders.registry()).find(folder => folder.folderId === pendingId)?.workspaces[0]?.id, migratedId)
+  assert.equal((await folders.inspect(pendingId)).trust, 'granted')
+  assert.equal(db.prepare('SELECT count(*) AS n FROM workspace_folders WHERE folder_id IS NULL').get()?.n, 1, 'Unregistered legacy path must stay unresolved')
+  db.close()
+  db = openDatabase(profile)
+  folders = localFolders(db)
+  assert.deepEqual(workspaces(db, folders).state(), recovered, 'Repair is idempotent after reopening')
+  let spaces = workspaces(db, folders)
+  const request = (value: unknown) => environmentRequest(value, folders, undefined, spaces)
+  const second = await request({ action: 'create-workspace', draft: { name: 'Segundo', folders: [{ folderId: pendingId, branch: 'main' }] } })
+  assert('workspaceState' in second && second.workspaceId)
+  const secondId = second.workspaceId
+  assert.equal(count(), 1)
+  assert('error' in await request({ action: 'create-workspace', draft: { name: 'Falso', folders: [{ legacyPath }] } }))
+  for (const forged of [
+    { action: 'create-workspace', draft: { name: 'Falso', folders: [{ folderId: pendingId, trust: true }] } },
+    { action: 'create-workspace', draft: { name: 'Falso', folders: [{ folderId: pendingId }, { folderId: pendingId }] } },
+    { action: 'select-workspace', selection: { workspaceId: migratedId, folderId: pendingId } },
+    { action: 'favorite-workspace', workspaceId: migratedId, favorite: 'true' },
+    { action: 'update-workspace', workspaceId: migratedId, draft: { name: 'Falso', folders: [], machine: 'SSH' } },
+  ]) assert('error' in await request(forged))
+  assert.deepEqual(persistenceRequest(repositories(db), { action: 'save', changes: { prefs: { envs: [], envPins: [] }, defaults: { env: 'Falso' } } }), {})
+  assert.equal(spaces.state().selection.workspaceId, migratedId)
+  assert.equal(spaces.state().workspaces.length, 2)
+  assert('error' in await request({ action: 'update-workspace', workspaceId: migratedId, draft: { name: 'Falso', folders: [{ folderId: otherId }] } }))
+  const renamed = await request({ action: 'update-workspace', workspaceId: migratedId, draft: { name: 'Renombrado', folders: [{ folderId: pendingId, branch: 'feature/test' }, { legacyPath }] } })
+  assert('workspaceState' in renamed && renamed.workspaceId === migratedId && renamed.workspaceState.selection.env === 'Renombrado')
+  assert.equal(renamed.workspaceState.workspaces.find(w => w.id === migratedId)?.favorite, true)
+  assert('error' in await request({ action: 'inspect', execution: { environmentId: local, workspaceId: secondId, folderId: otherId } }))
+  const linked = await request({ action: 'inspect', execution: { environmentId: local, workspaceId: secondId, folderId: pendingId } })
+  assert('inspection' in linked && linked.inspection.folder?.trust === 'granted')
+  assert('workspaceState' in await request({ action: 'delete-workspace', workspaceId: secondId }))
+  assert.equal((await folders.inspect(pendingId)).trust, 'granted')
+  assert.equal(await realpath(workspace), accepted.folder.path)
+  assert('workspaceState' in await request({ action: 'favorite-workspace', workspaceId: migratedId, favorite: false }))
+  assert('workspaceState' in await request({ action: 'select-workspace', selection: { workspaceId: migratedId } }))
   assert.deepEqual(await environmentRequest({ action: 'trusted-folders' }, folders), { folders: [accepted.folder] })
   assert.equal((await folders.inspect(pendingId)).trust, 'granted')
   assert.deepEqual(await select(workspace, false), accepted)
@@ -221,12 +285,130 @@ try {
   const replacement = await folders.inspect(pendingId)
   assert.equal(replacement.trust, 'unknown')
   assert.deepEqual(replacement.availability, { status: 'unavailable', reason: 'folder-changed' })
+  let unexpectedPrompts = 0
+  const noPrompt = async () => { unexpectedPrompts++; return true }
+  assert('error' in await folders.reauthorize(pendingId, noPrompt))
+  assert.equal(count(), 1)
+  assert(folders.revoke(pendingId))
+  const revokedReplacement = await folders.inspect(pendingId)
+  assert.equal(revokedReplacement.trust, 'revoked')
+  assert.deepEqual(revokedReplacement.availability, { status: 'unavailable', reason: 'folder-changed' })
+  assert('error' in await folders.reauthorize(pendingId, noPrompt))
+  assert.equal(unexpectedPrompts, 0)
   const newSelection = await select(workspace, true)
   assert('folder' in newSelection && newSelection.folder.selection.folderId !== pendingId)
   assert.equal(prompts, 3)
   assert.equal(count(), 2)
+  const replacementId = newSelection.folder.selection.folderId
+  let trustChanges = 0
+  folders = localFolders(db, confirmation.cancel, () => { trustChanges++ })
+  spaces = workspaces(db, folders)
+  const firstShared = await request({ action: 'update-workspace', workspaceId: migratedId, draft: { name: 'Renombrado', folders: [{ folderId: replacementId }] } })
+  assert('workspaceState' in firstShared)
+  const otherShared = await request({ action: 'create-workspace', draft: { name: 'Otro', folders: [{ folderId: replacementId }] } })
+  assert('workspaceState' in otherShared && otherShared.workspaceId)
+  const otherSharedId = otherShared.workspaceId
+  const registryBefore = await request({ action: 'folder-registry' })
+  assert('folderRegistry' in registryBefore)
+  assert.equal(registryBefore.folderRegistry.find(item => item.folderId === replacementId)?.workspaces.length, 2)
+  assert.deepEqual(await request({ action: 'revoke-folder', folderId: replacementId }), { revoked: true })
+  const registryAfter = await request({ action: 'folder-registry' })
+  assert('folderRegistry' in registryAfter)
+  const revokedEntry = registryAfter.folderRegistry.find(item => item.folderId === replacementId)
+  assert.equal(revokedEntry?.status.trust, 'revoked')
+  assert.deepEqual(revokedEntry?.status.availability, { status: 'unavailable', reason: 'revoked' })
+  assert.equal(revokedEntry?.canRevoke, false)
+  assert.equal(revokedEntry?.workspaces.length, 2)
+  for (const workspaceId of [migratedId, otherSharedId]) {
+    const inspected = await request({ action: 'inspect', execution: { environmentId: local, workspaceId, folderId: replacementId } })
+    assert('inspection' in inspected && inspected.inspection.folder?.trust === 'revoked')
+    assert.deepEqual(inspected.inspection.folder.authorizedCapabilities, [])
+  }
+  assert.deepEqual(await request({ action: 'trusted-folders' }), { folders: [] })
+  assert('error' in await request({ action: 'select-workspace', selection: { folderId: replacementId } }))
+  assert('error' in await request({ action: 'revoke-folder', folderId: otherId, path: workspace }))
+  let promptReady!: () => void
+  const ready = new Promise<void>(resolve => { promptReady = resolve })
+  const pendingReauth = folders.reauthorize(replacementId, canonical => {
+    const answer = waitForChallenge(canonical)
+    promptReady()
+    return answer
+  })
+  await ready
+  const revokedToken = challenge!.token
+  assert.deepEqual(await request({ action: 'revoke-folder', folderId: replacementId }), { revoked: true })
+  assert.equal(confirmation.respond({ token: revokedToken, accept: true }), false)
+  assert.deepEqual(await pendingReauth, { cancelled: true })
+  db.close()
+  db = openDatabase(profile)
+  folders = localFolders(db, confirmation.cancel, () => { trustChanges++ })
+  spaces = workspaces(db, folders)
+  assert.equal(spaces.state().selection.workspaceId, migratedId)
+  assert.equal(spaces.state().workspaces.find(w => w.id === otherSharedId)?.folderIds[accepted.folder.path], replacementId)
+  assert.equal((await folders.inspect(replacementId)).trust, 'revoked')
+  const linkedBefore = spaces.state().workspaces
+  const noPicker = async () => { assert.fail('Reauthorization must not ask to select a folder'); return null }
+  assert('error' in await environmentRequest({ action: 'reauthorize-folder', folderId: replacementId, path: workspace }, folders, { pick: noPicker, confirm: noPrompt }))
+  assert.deepEqual(await environmentRequest({ action: 'reauthorize-folder', folderId: replacementId }, folders, { pick: noPicker, confirm: async () => false }), { cancelled: true })
+  assert.equal((await folders.inspect(replacementId)).trust, 'revoked')
+  const beforeRestore = trustChanges
+  const reauthorized = await environmentRequest({ action: 'reauthorize-folder', folderId: replacementId }, folders, { pick: noPicker, confirm: async canonical => { assert.equal(canonical, await realpath(workspace)); return true } })
+  assert.deepEqual(reauthorized, newSelection)
+  assert.equal(trustChanges, beforeRestore + 1)
+  assert.deepEqual(spaces.state().workspaces, linkedBefore)
+  assert.equal((await folders.inspect(replacementId)).trust, 'granted')
+  // A real Windows directory ACL denies enumeration for this fixture only, then is restored.
+  if (process.platform === 'win32') {
+    const account = spawnSync('whoami.exe', [], { encoding: 'utf8' })
+    assert.equal(account.status, 0, account.stderr)
+    const denied = path.join(profile, 'access-denied')
+    await mkdir(denied)
+    const allowed = await folders.select(async () => denied, async () => true)
+    assert('folder' in allowed)
+    const principal = account.stdout.trim()
+    const acl = (args: string[]) => spawnSync('icacls.exe', [denied, ...args], { encoding: 'utf8' })
+    const change = acl(['/deny', principal + ':(RD)'])
+    assert.equal(change.status, 0, change.stderr || change.stdout)
+    try {
+      const inaccessible = await folders.inspect(allowed.folder.selection.folderId)
+      assert.equal(inaccessible.trust, 'unknown')
+      assert.equal(inaccessible.availability?.status, 'unavailable')
+      assert('error' in await folders.reauthorize(allowed.folder.selection.folderId, noPrompt))
+      assert.equal(unexpectedPrompts, 0)
+      assert('error' in await folders.select(async () => denied, async () => true))
+    } finally {
+      const restored = acl(['/remove:d', principal])
+      assert.equal(restored.status, 0, restored.stderr || restored.stdout)
+    }
+    assert.equal((await folders.inspect(allowed.folder.selection.folderId)).trust, 'granted')
+  }
+  assert('workspaceState' in await request({ action: 'update-workspace', workspaceId: migratedId, draft: { name: 'Renombrado', folders: [] } }))
+  assert('workspaceState' in await request({ action: 'delete-workspace', workspaceId: otherSharedId }))
+  assert.equal((await folders.inspect(replacementId)).trust, 'granted')
+  assert('workspaceState' in await request({ action: 'delete-workspace', workspaceId: migratedId }))
+  assert.equal(spaces.state().selection.env, 'Sin proyecto')
+  const recoveryProbe = await spaces.save({ name: 'Prueba de recuperación segura', folders: [] })
+  const revokedPath = path.join(profile, 'revoked-legacy')
+  await mkdir(revokedPath)
+  const revokedSelection = await folders.select(async () => revokedPath, async () => true)
+  assert('folder' in revokedSelection)
+  const revokedId = revokedSelection.folder.selection.folderId
+  assert(folders.revoke(revokedId))
+  const noInference = [workspace, alias, legacyPath, path.join(profile, 'missing')]
+  const insertLegacy = db.prepare('INSERT INTO workspace_folders (workspace_id, position, legacy_path) VALUES (?, ?, ?)')
+  noInference.forEach((candidate, position) => insertLegacy.run(recoveryProbe, position, candidate))
+  insertLegacy.run(recoveryProbe, noInference.length, revokedSelection.folder.path)
+  const beforeRecovery = db.prepare('SELECT * FROM local_folders ORDER BY id').all()
+  repairWorkspaceFolderLinks(db)
+  assert.deepEqual(db.prepare('SELECT * FROM local_folders ORDER BY id').all(), beforeRecovery, 'Recovery must never alter trust records')
+  const probe = spaces.state().workspaces.find(w => w.id === recoveryProbe)!
+  assert.deepEqual(probe.folderIds, { [revokedSelection.folder.path]: revokedId }, 'Ambiguous identities, aliases and unknown paths must not be inferred')
+  assert.equal((await folders.inspect(revokedId)).trust, 'revoked')
+  console.log('E3.3: preferencia sin UUID, reparación v4, reapertura y recuperación conservadora OK')
   assert.equal(db.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok')
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
   console.log('E3.2: migración, cancelación, confianza, reinicio, alias, sustitución de carpeta e IPC OK')
+  console.log('E3.3: migración de entornos, identidad, vínculos compartidos, revocación y nueva autorización OK')
 } finally {
   db.close()
   if (path.dirname(profile) === temp && path.basename(profile).startsWith('cas-folders-test-')) {

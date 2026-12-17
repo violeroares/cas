@@ -18,6 +18,7 @@ import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
 import { environmentRequest } from '../electron/environment-ipc'
 import { localFolders } from '../electron/local-folders'
+import { workspaces } from '../electron/workspaces'
 import { folderConfirmation } from '../electron/folder-confirmation'
 import type { ChatDelta } from '../src/chat-contract'
 
@@ -263,8 +264,9 @@ async function main() {
 
     ipcMain.handle('catalog:request', (_event, request) => catalog!.request(request))
     ipcMain.handle('persistence:request', (_event, request) => persistenceRequest(repo, request))
-    const folderRegistry = localFolders(db)
     const folderConfirm = folderConfirmation()
+    const folderRegistry = localFolders(db, folderConfirm.cancel, () => window?.webContents.send('environment:trust-changed'))
+    const workspaceRegistry = workspaces(db, folderRegistry)
     let folderPrompts = 0
     ipcMain.handle('environment:request', (_event, request) => environmentRequest(request, folderRegistry, {
       pick: async () => profile,
@@ -272,7 +274,7 @@ async function main() {
         folderPrompts++
         window!.webContents.send('environment:trust-challenge', challenge)
       }),
-    }))
+    }, workspaceRegistry))
     ipcMain.handle('environment:trust-decision', (_event, decision) => folderConfirm.respond(decision))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('theme:set', () => false)
@@ -960,6 +962,92 @@ async function main() {
       return false
     })()`)
     assert.equal(restoredEnvironment, true)
+    const revocation = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))
+      const nav = await until(() => Array.from(document.querySelectorAll('.snav .row')).find(button => button.textContent === 'Carpetas confiables'))
+      if (!nav) return 'missing global folder settings'
+      nav.click()
+      const row = await until(() => document.querySelector('[data-folder-id]'))
+      if (!row || !row.textContent.includes('Entorno de prueba') || !row.textContent.includes('Confiable')) return 'missing linked workspace or trust state'
+      const id = row.dataset.folderId
+      const button = () => Array.from(row.querySelectorAll('button')).find(item => item.textContent === 'Revocar confianza')
+      button().click()
+      const confirmation = await until(() => row.querySelector('[role=alertdialog]'))
+      if (!confirmation?.textContent.includes('todos los entornos y modos de trabajo')) return 'missing global revocation warning'
+      const cancel = Array.from(confirmation.querySelectorAll('button')).find(item => item.textContent === 'Cancelar')
+      cancel.click()
+      if (!await until(button)) return 'revocation cancellation did not restore action'
+      const before = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: id } })
+      if (before.inspection?.folder?.trust !== 'granted') return 'cancellation revoked trust'
+      const theme = document.documentElement.dataset.theme
+      document.documentElement.dataset.theme = 'dark'
+      button().click()
+      const confirmed = await until(() => Array.from(row.querySelectorAll('button')).find(item => item.textContent === 'Confirmar revocación'))
+      confirmed.click()
+      if (!await until(() => row.textContent.includes('Confianza revocada'))) return 'revocation not displayed'
+      if (!row.textContent.includes('Entorno de prueba') || button()) return 'link lost or revoke action duplicated'
+      const linkedPath = row.querySelector('.tx small').textContent
+      document.documentElement.dataset.theme = theme
+      document.querySelector('.setm .hd [aria-label=Cerrar]').click()
+      const selector = await until(() => document.querySelector('.selrow .sel'))
+      if (!await until(() => selector.querySelector('[data-folder-warning]')?.title.includes('Confianza revocada'))) return 'selected environment did not show revocation warning'
+      selector.click()
+      const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
+      scratch.click()
+      if (!await until(() => selector.textContent === 'Empezar desde cero' && !selector.querySelector('[data-folder-warning]'))) return 'warning persisted after changing selection'
+      selector.click()
+      const chooseEnvironment = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Entorno de prueba'))
+      chooseEnvironment.click()
+      if (!await until(() => selector.textContent.includes('Entorno de prueba') && selector.querySelector('[data-folder-warning]')?.title.includes('Confianza revocada'))) return 'warning missing after selecting revoked environment'
+      selector.click()
+      const edit = await until(() => document.querySelector('.menu [aria-label="Editar entorno Entorno de prueba"]'))
+      edit.click()
+      const folderRow = await until(() => document.querySelector('.env-edit .ee-folder'))
+      if (!await until(() => folderRow?.textContent.includes('Confianza revocada'))) return 'editor did not display revoked trust'
+      if (folderRow.querySelector('.ee-fs')?.textContent !== linkedPath) return 'editor did not retain folder path'
+      const restore = () => Array.from(folderRow.querySelectorAll('button')).find(item => item.textContent === 'Volver a confiar')
+      restore().click()
+      const prompt = await until(() => document.querySelector('dialog.folder-trust[open]'))
+      if (!prompt) return 'revoked folder did not require new trust'
+      Array.from(prompt.querySelectorAll('button')).find(item => item.textContent === 'Cancelar').click()
+      if (!await until(() => !document.querySelector('dialog.folder-trust') && restore() && !restore().disabled)) return 'cancellation did not leave restore available'
+      if (!folderRow.textContent.includes('Confianza revocada') || !selector.querySelector('[data-folder-warning]')) return 'cancel unexpectedly changed trust'
+      restore().click()
+      const secondPrompt = await until(() => document.querySelector('dialog.folder-trust[open]'))
+      const trust = Array.from(secondPrompt.querySelectorAll('button')).find(item => item.textContent === 'Confiar')
+      trust.click()
+      if (!await until(() => folderRow.querySelector('.ee-status')?.textContent === 'Confiable' && !selector.querySelector('[data-folder-warning]'))) return 'editor or selected environment did not refresh after reauthorization'
+      if (folderRow.querySelector('.ee-fs')?.textContent !== linkedPath || restore()) return 'editor lost link or retained pending action'
+      const editorCancel = Array.from(document.querySelectorAll('.env-edit button')).find(item => item.textContent === 'Cancelar')
+      editorCancel.click()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))
+      const globalNav = await until(() => Array.from(document.querySelectorAll('.snav .row')).find(item => item.textContent === 'Carpetas confiables'))
+      globalNav.click()
+      const restoredRow = await until(() => document.querySelector('[data-folder-id="' + id + '"]'))
+      if (!restoredRow?.textContent.includes('Confiable')) return 'global registry did not reflect editor recovery'
+      const revokeAgain = Array.from(restoredRow.querySelectorAll('button')).find(item => item.textContent === 'Revocar confianza')
+      revokeAgain.click()
+      const confirmAgain = await until(() => Array.from(restoredRow.querySelectorAll('button')).find(item => item.textContent === 'Confirmar revocación'))
+      confirmAgain.click()
+      const globalRestore = await until(() => Array.from(restoredRow.querySelectorAll('button')).find(item => item.textContent === 'Volver a confiar'))
+      globalRestore.click()
+      const globalPrompt = await until(() => document.querySelector('dialog.folder-trust[open]'))
+      const confirmTrust = Array.from(globalPrompt.querySelectorAll('button')).find(item => item.textContent === 'Confiar')
+      confirmTrust.click()
+      if (!await until(() => restoredRow.textContent.includes('Confiable') && !selector.querySelector('[data-folder-warning]'))) return 'global recovery did not refresh all affected views'
+      const after = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: id } })
+      return after.inspection?.folder?.trust === 'granted' && restoredRow.textContent.includes('Entorno de prueba')
+    })().catch(error => 'revocation flow: ' + error.stack)`)
+    assert.equal(revocation, true)
+    assert.equal(folderPrompts, 5)
+    console.log('E3.3: administración global, confirmación, cancelación, revocación y nueva confianza en Electron OK')
     console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')
     process.exitCode = 0
   } finally {

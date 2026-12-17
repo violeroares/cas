@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
-import { closeModal, getState, openMenu, setPref, toast } from '../store'
+import { closeModal, getState, openMenu, toast } from '../store'
+import { workspaceOperation } from '../environment'
 import { Overlay } from './ui'
 import { EnvCard, FolderSection, MemoryView, NameField, ProtoNote, RunInSelect, SubHeader, THIS_COMPUTER, VarsView, folderFields, savedEnvs, varsSub, type FolderRow } from './EnvParts'
 
@@ -17,7 +18,7 @@ const NET = [
 ]
 const SCRIPT_PLACEHOLDER = '#!/bin/bash\nif [ -d mi-repo ]; then\n  (cd mi-repo && npm install)\nfi'
 
-export function EnvModal({ onCreate }: { onCreate?: (name: string, where: string) => void }) {
+export function EnvModal({ onCreate }: { onCreate?: (id: string) => void }) {
   const [tab, setTab] = useState<Tab>('Local')
   const [view, setView] = useState<View>('main')
   const [name, setName] = useState(''); const [machine, setMachine] = useState(THIS_COMPUTER)
@@ -27,14 +28,17 @@ export function EnvModal({ onCreate }: { onCreate?: (name: string, where: string
   const [vars, setVars] = useState(''); const [net, setNet] = useState('Limitado'); const [domains, setDomains] = useState(''); const [pkgs, setPkgs] = useState(true)
   const [secrets, setSecrets] = useState(''); const [script, setScript] = useState('')
   const netButton = useRef<HTMLButtonElement>(null)
+  const [saving, setSaving] = useState(false)
   const count = (t: string) => t.split('\n').filter(l => l.trim()).length
   const duplicate = name.trim() === 'Sin proyecto' || savedEnvs().some(e => e.name === name.trim())
   const ok = !!name.trim() && name.trim().length <= 200 && !duplicate && tab === 'Local' && machine === THIS_COMPUTER
-  const create = () => {
-    if (!ok) return
-    const env = { name: name.trim(), kind: tab, machine, repos: [], host: '', ...folderFields(rows) }
-    setPref('envs', [env, ...(getState().prefs.envs ?? []).filter((e: any) => e.name !== env.name)])
-    onCreate?.(env.name, 'Local')
+  const create = async () => {
+    if (!ok || saving) return
+    setSaving(true)
+    const result = await workspaceOperation({ action: 'create-workspace', draft: { name: name.trim(), folders: folderFields(rows) } })
+    setSaving(false)
+    if (!result?.workspaceId) return
+    onCreate?.(result.workspaceId)
     toast('Entorno creado'); closeModal()
   }
 
@@ -99,7 +103,7 @@ export function EnvModal({ onCreate }: { onCreate?: (name: string, where: string
         <p className="enote">Remote Control todavía no está disponible en CAS. <button type="button" className="eul" disabled>Más información</button></p></>}
       <div className="acts3">{tab === 'Nube' && <button type="button" className="eclaude" disabled><Icon n="chat" s={15} />Configurar con Claude</button>}
         <button className="btn" onClick={closeModal}>Cancelar</button>
-        {tab !== 'Remote Control' && <button className="btn dark" disabled={!ok} onClick={create}>{tab === 'Nube' ? 'Agregar entorno' : 'Crear entorno'}</button>}</div>
+        {tab !== 'Remote Control' && <button className="btn dark" disabled={!ok || saving} onClick={create}>{tab === 'Nube' ? 'Agregar entorno' : 'Crear entorno'}</button>}</div>
     </div>}
   </Overlay>
 }

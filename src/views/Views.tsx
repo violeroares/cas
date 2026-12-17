@@ -33,7 +33,6 @@ function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: str
     <div className="greet">{greet}</div>
     <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => {
       setLoc((previous: any) => ({ ...previous, ...p }))
-      if (kind === 'code' && Object.hasOwn(p, 'env')) set(s => ({ defaults: { ...s.defaults, env: p.env, where: p.where ?? s.defaults.where, folder: p.folder, folderId: p.folderId } }))
     }}
       onAttachmentSubmit={kind === 'chat' ? (text, uploads, attachments, restore) => {
         const model = loc.model ?? getState().defaults.model

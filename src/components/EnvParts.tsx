@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
-import { getState, openMenu, setPref, toast } from '../store'
-import { pickLocalFolder, trustedLocalFolders } from '../environment'
+import { getState, openMenu, toast } from '../store'
+import { canRestoreFolderTrust, folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, restoreFolderTrust, trustedLocalFolders, workspaceOperation } from '../environment'
+import type { FolderStatus, WorkspaceRecord, WorkspaceFolderInput } from '../environment-contract'
 import './env-editor.css'
 
 // Piezas compartidas por Nuevo entorno y Editar entorno (referencia: Claude Desktop).
@@ -12,15 +13,8 @@ import './env-editor.css'
 // revoca su confianza (la revocación corresponde a E3.3).
 // Prototipo: otras máquinas, worktrees y ramas, memoria por entorno y variables de entorno.
 
-export interface SavedEnv {
-  name: string; kind?: string; machine?: string; host?: string; folders?: string[]; repos?: string[]
-  /** Referencia de Main (UUID) de cada ruta elegida con el selector nativo. */
-  folderIds?: Record<string, string>
-  /** Rama desde la que se iniciaría el worktree de cada carpeta (prototipo). */
-  worktrees?: Record<string, string>
-}
+export type SavedEnv = WorkspaceRecord
 export interface FolderRow { path: string; folderId?: string; worktree: boolean; branch: string }
-type FolderState = 'ok' | 'unavailable'
 
 export const THIS_COMPUTER = 'Esta computadora'
 export const OTHER_MACHINES = ['Ubuntu', 'CHRIS-PC']
@@ -30,9 +24,9 @@ const VARS_PLACEHOLDER = 'NODE_ENV=development\nGIT_AUTHOR_NAME=Tu nombre\n\n# V
 export const basename = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
 export const savedEnvs = (): SavedEnv[] => getState().prefs.envs ?? []
 export const varCount = (text: string) => text.split('\n').filter(line => /^\s*[A-Za-z_][A-Za-z0-9_]*\s*=/.test(line)).length
-export function toggleEnvPin(name: string) {
-  const pins: string[] = getState().prefs.envPins ?? []
-  setPref('envPins', pins.includes(name) ? pins.filter(x => x !== name) : [name, ...pins])
+export function toggleEnvPin(id: string) {
+  const workspace = savedEnvs().find(item => item.id === id)
+  if (workspace) void workspaceOperation({ action: 'favorite-workspace', workspaceId: id, favorite: !workspace.favorite })
 }
 
 /** Filas guardadas de un entorno, listas para FolderSection. */
@@ -40,18 +34,17 @@ export const rowsFrom = (env?: SavedEnv): FolderRow[] => (env?.folders ?? []).ma
   path, folderId: env?.folderIds?.[path], worktree: !!env?.worktrees?.[path], branch: env?.worktrees?.[path] || DEFAULT_BRANCH,
 }))
 /** Campos del entorno que salen de las filas de carpetas. */
-export const folderFields = (rows: FolderRow[]) => ({
-  folders: rows.map(r => r.path),
-  folderIds: Object.fromEntries(rows.flatMap(r => r.folderId ? [[r.path, r.folderId]] : [])),
-  worktrees: Object.fromEntries(rows.filter(r => r.worktree).map(r => [r.path, r.branch])),
-})
+export const folderFields = (rows: FolderRow[]): WorkspaceFolderInput[] => rows.map(r => ({
+  ...(r.folderId ? { folderId: r.folderId } : { legacyPath: r.path }), ...(r.worktree ? { branch: r.branch } : {}),
+}))
 
 // Carpetas ya elegidas con el selector nativo en otros entornos o sesiones. Solo se ofrecen las que tienen referencia de Main.
 // Carpetas del entorno: botón Agregar con su panel, filas con Worktree y rama, y quitar del entorno.
 export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpetas', optional = true }: {
   rows: FolderRow[]; setRows: (update: (rows: FolderRow[]) => FolderRow[]) => void; empty: ReactNode; disabled?: boolean; title?: string; optional?: boolean
 }) {
-  const [status, setStatus] = useState<Record<string, FolderState>>({})
+  const [status, setStatus] = useState<Record<string, FolderStatus | undefined>>({})
+  const [restoring, setRestoring] = useState<string>()
   const [pop, setPop] = useState<null | { kind: 'folders' } | { kind: 'branch'; path: string }>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const branchButtons = useRef<Record<string, HTMLButtonElement | null>>({})
@@ -59,15 +52,25 @@ export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpeta
   // Estado actual de cada carpeta con referencia de Main (solo lectura).
   useEffect(() => {
     let current = true
-    void trustedLocalFolders().then(result => {
-      if (current) setStatus(Object.fromEntries(rows.map(row => [row.path, result.some(item => item.path === row.path && item.selection.folderId === row.folderId) ? 'ok' : 'unavailable'])))
-    }, () => { if (current) setStatus(Object.fromEntries(rows.map(row => [row.path, 'unavailable']))) })
-    return () => { current = false }
+    let generation = 0
+    const refresh = () => {
+      const request = ++generation
+      void folderRegistry().then(result => {
+        if (current && request === generation) setStatus(Object.fromEntries(rows.map(row => [row.path, result.find(item => item.path === row.path && item.folderId === row.folderId)?.status])))
+      }, () => { if (current && request === generation) setStatus({}) })
+    }
+    refresh()
+    const unsubscribe = onFolderTrustInvalidated(refresh)
+    return () => { current = false; unsubscribe?.() }
   }, [rows])
 
   const addRow = (path: string, folderId: string) => {
     setRows(list => list.some(r => r.path === path) ? list.map(r => r.path === path ? { ...r, folderId } : r) : [...list, { path, folderId, worktree: false, branch: DEFAULT_BRANCH }])
-    setStatus(s => ({ ...s, [path]: 'ok' }))
+  }
+  const restore = async (folderId: string) => {
+    if (restoring) return
+    setRestoring(folderId)
+    try { await restoreFolderTrust(folderId) } finally { setRestoring(undefined) }
   }
   const focusAdd = () => requestAnimationFrame(() => addButton.current?.focus())
   const choose = async () => {
@@ -83,17 +86,19 @@ export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpeta
     else toast('La carpeta no está disponible o cambió. Elegila nuevamente con «Elegir…».')
   }
   const patchRow = (path: string, patch: Partial<FolderRow>) => setRows(list => list.map(r => r.path === path ? { ...r, ...patch } : r))
+  const statusForRow = (row: FolderRow) => row.folderId && status[row.path]?.selection.folderId === row.folderId ? status[row.path] : undefined
 
   return <>
     <div className="ee-hd"><span><b>{title}</b>{optional && <> <small>(opcional)</small></>}</span>
       <button ref={addButton} type="button" className={'btn ee-add' + (pop?.kind === 'folders' ? ' on' : '')} disabled={disabled} aria-haspopup="dialog" aria-expanded={pop?.kind === 'folders'}
         onClick={() => setPop(pop?.kind === 'folders' ? null : { kind: 'folders' })}><Icon n="plus" s={15} />Agregar</button></div>
     {rows.length ? <div className="ee-folders">{rows.map(row => {
-      const state = row.folderId ? status[row.path] : 'unavailable'
-      return <div key={row.path} className={'ee-folder' + (state === 'unavailable' ? ' off' : '')}>
+      const state = statusForRow(row)
+      return <div key={row.path} className={'ee-folder' + (!folderIsTrusted(state) ? ' off' : '')}>
         <Icon n="folder" s={17} />
         <span className="ee-ft"><span className="ee-fn" title={row.path}>{basename(row.path)}</span>
-          <span className="ee-fs" title={row.path}>{state === 'unavailable' ? 'No disponible o cambió. Elegila nuevamente.' : row.path}</span></span>
+          <span className="ee-fs" title={row.path}>{row.path}</span><span className="ee-status">{folderStatusLabel(state)}</span></span>
+        {row.folderId && canRestoreFolderTrust(state) && <button type="button" className="btn ee-restore" disabled={disabled || !!restoring} onClick={() => void restore(row.folderId!)}>Volver a confiar</button>}
         {row.worktree && <button ref={el => { branchButtons.current[row.path] = el }} type="button" className="ee-branch" aria-label={'Rama de inicio: ' + row.branch} aria-haspopup="dialog"
           onClick={() => setPop(pop?.kind === 'branch' && pop.path === row.path ? null : { kind: 'branch', path: row.path })}><span>{row.branch}</span><Icon n="chevD" s={11} /></button>}
         <label className="ee-wt" title="Prototipo: CAS todavía no crea worktrees"><input type="checkbox" checked={row.worktree} onChange={e => patchRow(row.path, { worktree: e.target.checked })} />
@@ -103,7 +108,7 @@ export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpeta
       </div>
     })}</div> : <div className="ee-none">{empty}</div>}
     {pop?.kind === 'folders' && addButton.current && <Popover anchor={addButton.current} width={340} label="Agregar carpeta" onClose={() => setPop(null)}>
-      <FolderPicker added={rows.filter(r => r.folderId && status[r.path] === 'ok').map(r => r.path)} onPick={pickKnown} onChoose={choose} /></Popover>}
+      <FolderPicker added={rows.filter(r => folderIsTrusted(statusForRow(r))).map(r => r.path)} onPick={pickKnown} onChoose={choose} /></Popover>}
     {pop?.kind === 'branch' && branchButtons.current[pop.path] && <Popover anchor={branchButtons.current[pop.path]!} width={360} label="Rama del worktree" align="left" onClose={() => setPop(null)}>
       <BranchPicker current={rows.find(r => r.path === pop.path)?.branch ?? DEFAULT_BRANCH}
         onPick={branch => { patchRow(pop.path, { branch }); setPop(null) }} /></Popover>}
@@ -212,9 +217,16 @@ function FolderPicker({ added, onPick, onChoose }: { added: string[]; onPick: (f
   const [loading, setLoading] = useState(true)
   useEffect(() => {
     let active = true
-    void trustedLocalFolders().then(items => { if (active) setKnown(items.map(item => ({ path: item.path, folderId: item.selection.folderId }))) },
-      () => { if (active) setFailed(true) }).finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+    let generation = 0
+    const refresh = () => {
+      const request = ++generation
+      setKnown([]); setFailed(false); setLoading(true)
+      void trustedLocalFolders().then(items => { if (active && request === generation) setKnown(items.map(item => ({ path: item.path, folderId: item.selection.folderId }))) },
+        () => { if (active && request === generation) setFailed(true) }).finally(() => { if (active && request === generation) setLoading(false) })
+    }
+    refresh()
+    const unsubscribe = onFolderTrustInvalidated(refresh)
+    return () => { active = false; unsubscribe?.() }
   }, [])
   const l = q.trim().toLowerCase()
   const list = known.filter(f => !added.includes(f.path) && (basename(f.path).toLowerCase().includes(l) || f.path.toLowerCase().includes(l)))

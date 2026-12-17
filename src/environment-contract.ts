@@ -26,6 +26,7 @@ export interface FolderSelection {
 export interface ExecutionSelection {
   environmentId: EnvironmentId
   folderId?: FolderId
+  workspaceId?: string
 }
 
 export type FolderTrust = 'unknown' | 'not-granted' | 'granted' | 'revoked'
@@ -65,6 +66,7 @@ export interface EnvironmentDescription {
 
 export interface EnvironmentInspection {
   environment: EnvironmentDescription
+  workspaceId?: string
   inference?: InferenceTarget
   folder?: FolderStatus
   /** Intersection of verified host support and authorization for the requested selection. */
@@ -76,6 +78,19 @@ export interface SelectedFolder {
   path: string
 }
 
+/** Named CAS workspace, separate from the execution host and model. */
+export interface WorkspaceFolderInput { folderId?: string; legacyPath?: string; branch?: string }
+export interface WorkspaceDraft { name: string; folders: WorkspaceFolderInput[]; machine?: 'Esta computadora' }
+export interface WorkspaceRecord {
+  id: string; name: string; kind: string; machine: string; host: string; repos: string[]
+  folders: string[]; folderIds: Record<string, string>; worktrees: Record<string, string>; favorite: boolean
+}
+export type WorkspaceSelection = { workspaceId: string; folderId?: never } | { folderId: string; workspaceId?: never } | { workspaceId?: undefined; folderId?: undefined }
+export interface WorkspaceState { workspaces: WorkspaceRecord[]; selection: { workspaceId?: string; folderId?: string; folder?: string; env: string } }
+export interface FolderRegistryItem {
+  folderId: string; path: string; status: FolderStatus; canRevoke: boolean; workspaces: { id: string; name: string }[]
+}
+
 // Inspection is read-only. Main owns folder selection and issues one-use confirmation challenges.
 export interface FolderTrustChallenge { token: string; path: string }
 export interface FolderTrustDecision { token: string; accept: boolean }
@@ -85,12 +100,24 @@ export type EnvironmentRequest =
   | { action: 'inspect'; execution: ExecutionSelection; inference?: InferenceSelection }
   | { action: 'select-folder' }
   | { action: 'trusted-folders' }
+  | { action: 'folder-registry' }
+  | { action: 'revoke-folder'; folderId: string }
+  | { action: 'reauthorize-folder'; folderId: string }
+  | { action: 'workspaces' }
+  | { action: 'create-workspace'; draft: WorkspaceDraft }
+  | { action: 'update-workspace'; workspaceId: string; draft: WorkspaceDraft }
+  | { action: 'delete-workspace'; workspaceId: string }
+  | { action: 'favorite-workspace'; workspaceId: string; favorite: boolean }
+  | { action: 'select-workspace'; selection: WorkspaceSelection }
 
 export type EnvironmentReply =
   | { environments: EnvironmentDescription[] }
   | { inspection: EnvironmentInspection }
   | { folder: SelectedFolder }
   | { folders: SelectedFolder[] }
+  | { folderRegistry: FolderRegistryItem[] }
+  | { workspaceState: WorkspaceState; workspaceId?: string }
+  | { revoked: true }
   | { cancelled: true }
   | { error: string }
 
