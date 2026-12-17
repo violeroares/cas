@@ -523,6 +523,10 @@ try {
   assert(!validEnvironmentRequest({ action: 'select-workspace', selection: { folderIds: [independentId, independentId] } }))
   const multi = { action: 'select-workspace', selection: { folderIds: [keptId, independentId] } }
   const beforeMulti = spaces.state().selection
+  assert(!validEnvironmentRequest({ action: 'resolve-workspace', selection: { workspaceId: workspaceA, folderId: keptId } }))
+  const resolvedDraft = { action: 'resolve-workspace', selection: { folderIds: [keptId, independentId] } }
+  assert.deepEqual(await environmentRequest(resolvedDraft, folders, { pick: noPicker, confirm: async () => false }, spaces), { cancelled: true })
+  assert.deepEqual(spaces.state().selection, beforeMulti)
   assert.deepEqual(await environmentRequest(multi, folders, { pick: noPicker, confirm: async () => false }, spaces), { cancelled: true })
   assert.deepEqual(spaces.state().selection, beforeMulti)
   let multiPrompts = 0
@@ -532,6 +536,11 @@ try {
   assert.equal(selectedMulti.workspaceState.selection.env, '2 carpetas')
   assert.equal(multiPrompts, 1)
   assert('workspaceState' in await environmentRequest(multi, folders, { pick: noPicker, confirm: noPrompt }, spaces))
+  const persistedSelection = spaces.state().selection
+  const resolvedWorkspace = await environmentRequest({ action: 'resolve-workspace', selection: { workspaceId: workspaceA } }, folders, { pick: noPicker, confirm: noPrompt }, spaces)
+  assert('resolvedSelection' in resolvedWorkspace && resolvedWorkspace.resolvedSelection.workspaceId === workspaceA)
+  assert.deepEqual(await environmentRequest({ action: 'resolve-workspace', selection: {} }, folders, undefined, spaces), { resolvedSelection: { env: 'Sin proyecto' } })
+  assert.deepEqual(spaces.state().selection, persistedSelection)
   const directScope = await spaces.bindFolderScope({ environmentId: local, folderId: independentId, folderIds: [keptId, independentId], mode: 'local-trusted' })
   await directScope.verify()
   await assert.rejects(spaces.bindFolderScope({ environmentId: local, folderId: removedId, folderIds: [keptId, independentId], mode: 'local-trusted' }))

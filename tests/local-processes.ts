@@ -8,6 +8,8 @@ import { localFolders } from '../electron/local-folders'
 import { localProcessSupervisor } from '../electron/local-process-tools'
 import { workspaces } from '../electron/workspaces'
 import { executionProtection, outputRedactor, toolEnvironment } from '../electron/execution-protection'
+import { localExecutionService } from '../electron/local-execution'
+import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent'
 
 if (process.platform !== 'win32') {
   console.log('E3.5.4: PowerShell nativo requiere Windows.')
@@ -20,8 +22,9 @@ await mkdir(privateProfile)
 const db = openDatabase(privateProfile)
 const protection = executionProtection(privateProfile)
 const supervisor = localProcessSupervisor(protection)
-const folders = localFolders(db, undefined, undefined, supervisor.revokeFolder)
-const spaces = workspaces(db, folders, supervisor.invalidateWorkspace)
+const executionService = localExecutionService(protection)
+const folders = localFolders(db, undefined, undefined, id => { supervisor.revokeFolder(id); executionService.revokeFolder(id) })
+const spaces = workspaces(db, folders, id => { supervisor.invalidateWorkspace(id); executionService.invalidateWorkspace(id) })
 const quote = (value: string) => `'${value.replace(/'/g, "''")}'`
 const exists = async (file: string) => {
   try { await stat(file); return true } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error }
@@ -39,6 +42,45 @@ try {
   assert('folder' in first && 'folder' in second)
   const one = first.folder.selection.folderId, two = second.folder.selection.folderId
   const workspaceId = await spaces.save({ name: 'Prueba', folders: [{ folderId: one }, { folderId: two }] })
+  const execution = { environmentId: 'local', mode: 'local-trusted' as const }
+  await assert.rejects(executionService.prepare(spaces, 'isolated', { ...execution, mode: 'local-isolated', folderId: one }))
+  await assert.rejects(executionService.prepare(spaces, 'scratch', execution))
+  await assert.rejects(executionService.prepare(spaces, 'ambiguous', { ...execution, workspaceId, folderId: one }))
+  const prepared = await executionService.prepare(spaces, 'prepared-multi', { ...execution, folderIds: [two, one] })
+  const preparedNamed = await executionService.prepare(spaces, 'prepared-named', { ...execution, workspaceId })
+  const preparedSingle = await executionService.prepare(spaces, 'prepared-single', { ...execution, folderId: one })
+  assert.equal(prepared.cwd, second.folder.path)
+  assert.equal(preparedNamed.cwd, first.folder.path)
+  assert.equal(preparedSingle.cwd, first.folder.path)
+  assert(prepared.tools.every(tool => tool.defaultActive === false))
+  assert.deepEqual(prepared.tools.map(tool => tool.name), ['read', 'write', 'edit', 'ls', 'find', 'powershell'])
+  await writeFile(path.join(root, 'prepared.txt'), 'fixture')
+  assert.match(JSON.stringify(await prepared.tools[0].execute('read', { path: path.join(root, 'prepared.txt') })), /fixture/)
+  await assert.rejects(preparedSingle.tools[0].execute('other', { path: path.join(other, 'private.txt') }))
+  const runtime = await ModelRuntime.create({ authPath: path.join(privateProfile, 'fixture-auth.json'), modelsPath: null, modelsStorePath: path.join(privateProfile, 'fixture-models.json'), refreshOnCreate: false })
+  const model = runtime.getModels('anthropic')[0]
+  assert(model)
+  const empty = () => ({ diagnostics: [], skills: [], prompts: [], themes: [] })
+  const { session } = await createAgentSession({ cwd: prepared.cwd, agentDir: privateProfile, modelRuntime: runtime, model,
+    sessionManager: SessionManager.inMemory(prepared.cwd), settingsManager: SettingsManager.inMemory(),
+    noTools: 'all', tools: prepared.tools.map(tool => tool.name), customTools: [...prepared.tools],
+    resourceLoader: { getExtensions: () => ({ extensions: [], errors: [], runtime: createExtensionRuntime() }),
+      getSkills: empty, getPrompts: empty, getThemes: empty, getAgentsFiles: () => ({ agentsFiles: [] }),
+      getSystemPrompt: () => 'Fixture without inference.', getSystemPromptSource: () => undefined,
+      getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [], extendResources: () => {}, reload: async () => {} },
+  })
+  try {
+    assert.deepEqual(session.getActiveToolNames().sort(), prepared.tools.map(tool => tool.name).sort())
+    assert.deepEqual(session.getCallableToolNames().sort(), prepared.tools.map(tool => tool.name).sort())
+    const piRead = session.getToolDefinition('read')!
+    assert.match(JSON.stringify(await piRead.execute('native-read', { path: path.join(root, 'prepared.txt') })), /fixture/)
+    await assert.rejects(piRead.execute('protected', { path: path.join(privateProfile, 'cas.sqlite') }), /internos|fuera/)
+  } finally { session.dispose() }
+  await executionService.closeSession('prepared-multi')
+  await assert.rejects(prepared.tools[0].execute('closed', { path: path.join(root, 'prepared.txt') }), /vigente/)
+  await executionService.closeSession('prepared-named')
+  await executionService.closeSession('prepared-single')
+  console.log('E3.6: preparación Main compartida, definiciones Pi explícitas, alcances individuales/múltiples/entorno y cierre OK (sin inferencia)')
   const single = await spaces.bindLocalFileScopes({ folderId: one })
   const multiple = await spaces.bindLocalFileScopes({ folderIds: [two, one] })
   const named = await spaces.bindLocalFileScopes({ workspaceId })
@@ -181,7 +223,7 @@ try {
   await assert.rejects(closing.execute('closed', { command: 'exit 0' }), /cerrando/)
   console.log('E3.5.4: PowerShell/Git/Node, streaming, timeout, descendientes, revocación, vínculos y cierre con Job Objects OK.')
 } finally {
-  try { await supervisor.shutdown() } finally {
+  try { await Promise.all([supervisor.shutdown(), executionService.shutdown()]) } finally {
     db.close()
     // Allow any bounded probe still alive after a failed assertion to exit before removing its fixtures.
     await delay(4000)

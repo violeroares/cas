@@ -268,8 +268,9 @@ async function main() {
     const folderRegistry = localFolders(db, folderConfirm.cancel, () => window?.webContents.send('environment:trust-changed'))
     const workspaceRegistry = workspaces(db, folderRegistry)
     let folderPrompts = 0
+    let pickedFolder = profile
     ipcMain.handle('environment:request', (_event, request) => environmentRequest(request, folderRegistry, {
-      pick: async () => profile,
+      pick: async () => pickedFolder,
       confirm: canonical => folderConfirm.request(canonical, challenge => {
         folderPrompts++
         window!.webContents.send('environment:trust-challenge', challenge)
@@ -1117,6 +1118,30 @@ async function main() {
       return labels.join('|') === 'Local|Nube|Agregar conexión SSH|Otras máquinas|Rama' && check === 'Local' && retained
     })()`)
     assert.equal(locationMenu, true)
+    // Existing conversation controls must affect that conversation, not the global Code defaults.
+    pickedFolder = secondFolderPath
+    const conversationSelection = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 100; i++) { const result = predicate(); if (result) return result; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      const before = (await desktop.environment({ action: 'workspaces' })).workspaceState.selection
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Fixture de selección')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => document.querySelector('.reply .foot'))) return 'conversation not opened'
+      document.querySelector('.reply [data-tip=Adjuntar]').click()
+      const add = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Agregar carpeta'))
+      if (!add) return 'missing existing conversation folder action'
+      add.click()
+      if (!await until(() => document.querySelector('.reply .foot')?.textContent.includes('2 carpetas'))) return 'conversation scope not updated'
+      const after = (await desktop.environment({ action: 'workspaces' })).workspaceState.selection
+      if (JSON.stringify(before) !== JSON.stringify(after)) return 'conversation changed global defaults'
+      if (document.querySelector('[aria-label=Detener]')) document.querySelector('[aria-label=Detener]').click()
+      document.querySelector('[data-tip=Code]').click()
+      return true
+    })().catch(error => String(error.stack))`)
+    assert.equal(conversationSelection, true)
+    assert.equal(folderPrompts, 6)
+    pickedFolder = profile
     if (process.argv.includes('--show-code-selectors')) {
       await window.webContents.executeJavaScript(`(async () => {
         document.querySelector('.code-selectors > .sel').click()

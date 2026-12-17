@@ -35,7 +35,7 @@ export function workspaceState(db: DatabaseSync): WorkspaceState {
 
 export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFolders>, notifyInvalidated: (workspaceId: string) => void = () => {}) {
   const find = db.prepare('SELECT * FROM workspaces WHERE id = ?')
-  const findFolder = db.prepare('SELECT id, trusted_at, trust_revision FROM local_folders WHERE id = ?')
+  const findFolder = db.prepare('SELECT id, path, trusted_at, trust_revision FROM local_folders WHERE id = ?')
   const updateLinks = db.prepare('INSERT INTO workspace_folders (workspace_id, position, folder_id, legacy_path, branch, legacy_folder_id) VALUES (?, ?, ?, ?, ?, ?)')
   const selection = db.prepare('UPDATE workspace_selection SET workspace_id = ?, folder_id = ?, legacy_label = NULL WHERE singleton = 1')
   const selectFolders = db.prepare('INSERT INTO workspace_selected_folders (folder_id, position) VALUES (?, ?)')
@@ -87,6 +87,32 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
     return Object.freeze(scopes)
   }
 
+  async function resolveSelection(value: WorkspaceSelection) {
+    const workspaceId = value.workspaceId
+    const row = workspaceId ? find.get(workspaceId) : undefined
+    if (workspaceId && (!row || row.kind !== 'Local' || row.machine !== 'Esta computadora')) throw new Error('Workspace unavailable')
+    const before = workspaceId ? revision(workspaceId) : undefined
+    const ids = workspaceId ? links(db, workspaceId).flatMap(link => link.folder_id ? [link.folder_id] : []) : value.folderIds ?? (value.folderId ? [value.folderId] : [])
+    const verified = new Map<string, number>()
+    for (const id of ids) {
+      const prior = findFolder.get(id)
+      const status = await folders.inspect(id)
+      const current = findFolder.get(id)
+      if (!prior || !current || prior.trust_revision !== current.trust_revision || current.trusted_at === null || status.trust !== 'granted' || status.availability?.status !== 'available') throw new Error('Folder unavailable')
+      verified.set(id, Number(current.trust_revision))
+    }
+    const verify = () => {
+      if (workspaceId && before !== revision(workspaceId)) throw new Error('Workspace selection changed')
+      for (const [id, revision] of verified) if (findFolder.get(id)?.trust_revision !== revision) throw new Error('Folder trust changed')
+    }
+    verify()
+    const folder = ids.length ? String(findFolder.get(ids[0])?.path) : undefined
+    const selected: WorkspaceState['selection'] = workspaceId ? { workspaceId, env: String(find.get(workspaceId)?.name) } : folder ? {
+      folderId: ids[0], folder, ...(ids.length > 1 ? { folderIds: ids } : {}), env: ids.length > 1 ? `${ids.length} carpetas` : folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder,
+    } : { env: 'Sin proyecto' }
+    return { selected, ids, verify }
+  }
+
   async function save(draft: WorkspaceDraft, id?: string) {
     const previous = id ? find.get(id) : undefined
     if (id && !previous) throw new Error('Unknown workspace')
@@ -130,6 +156,7 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
     contains: (id: string, folderId: string) => !!linked.get(id, folderId),
     bindFolderScope,
     bindLocalFileScopes,
+    async resolveSelection(value: WorkspaceSelection) { return (await resolveSelection(value)).selected },
     save,
     remove(id: string) {
       transaction(db, () => {
@@ -153,24 +180,12 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
       })
     },
     async select(value: WorkspaceSelection) {
-      if (value.workspaceId) {
-        const row = find.get(value.workspaceId)
-        if (!row || row.kind !== 'Local' || row.machine !== 'Esta computadora') throw new Error('Workspace unavailable')
-      }
-      const ids = value.folderIds ?? (value.folderId ? [value.folderId] : [])
-      const verified = new Map<string, number>()
-      for (const folderId of ids) {
-        const prior = findFolder.get(folderId)
-        const status = await folders.inspect(folderId)
-        const current = findFolder.get(folderId)
-        if (!prior || !current || prior.trust_revision !== current.trust_revision || current.trusted_at === null || status.trust !== 'granted' || status.availability?.status !== 'available') throw new Error('Folder unavailable')
-        verified.set(folderId, Number(current.trust_revision))
-      }
+      const resolved = await resolveSelection(value)
       transaction(db, () => {
-        for (const [folderId, revision] of verified) if (findFolder.get(folderId)?.trust_revision !== revision) throw new Error('Folder trust changed')
+        resolved.verify()
         selection.run(value.workspaceId ?? null, null)
         db.exec('DELETE FROM workspace_selected_folders')
-        ids.forEach((folderId, index) => selectFolders.run(folderId, index))
+        if (!value.workspaceId) resolved.ids.forEach((folderId, index) => selectFolders.run(folderId, index))
       })
     },
   }

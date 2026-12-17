@@ -1,4 +1,4 @@
-import { LOCAL_ENVIRONMENT_ID, type EnvironmentBridge, type EnvironmentRequest, type FolderStatus, type SelectedFolder } from './environment-contract'
+import { LOCAL_ENVIRONMENT_ID, type EnvironmentBridge, type EnvironmentRequest, type FolderStatus, type SelectedFolder, type WorkspaceSelection } from './environment-contract'
 import { set, toast } from './store'
 
 export function onFolderTrustInvalidated(listener: () => void) {
@@ -60,6 +60,15 @@ export async function workspaceOperation(request: EnvironmentRequest) {
       defaults: { ...s.defaults, env: selection.env, workspaceId: selection.workspaceId, folder: selection.folder, folderId: selection.folderId, folderIds: selection.folderIds,
         ...(request.action === 'select-workspace' ? { where: 'Local' } : {}) } }))
     return result
+  } catch { toast('No se pudo guardar o consultar el entorno.') }
+}
+
+export async function resolveWorkspaceSelection(selection: WorkspaceSelection) {
+  const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
+  try {
+    const result = await desktop?.environment({ action: 'resolve-workspace', selection })
+    if (result && 'resolvedSelection' in result) return result.resolvedSelection
+    if (!result || !('cancelled' in result)) toast(result && 'error' in result ? result.error : 'Registro de entornos no disponible.')
   } catch { toast('No se pudo guardar o consultar el entorno.') }
 }
 

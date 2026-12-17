@@ -1,0 +1,65 @@
+import { contextDestination } from './context-destination'
+import { defineTool } from '@earendil-works/pi-coding-agent'
+import { LOCAL_ENVIRONMENT_ID, type ExecutionSelection, type WorkspaceSelection } from '../src/environment-contract'
+import type { ExecutionProtection } from './execution-protection'
+import { createLocalFileTools } from './local-file-tools'
+import { localProcessSupervisor } from './local-process-tools'
+import type { workspaces } from './workspaces'
+
+/** Main-owned preparation and lifecycle only. E4 owns session registration and activation. */
+export function localExecutionService(protection: ExecutionProtection) {
+  const processes = localProcessSupervisor(protection)
+  const sessions = new Map<string, symbol>()
+  const closingSessions = new Set<string>()
+  let closing = false
+
+  return {
+    async prepare(spaces: ReturnType<typeof workspaces>, sessionId: string, execution: ExecutionSelection) {
+      if (execution.environmentId !== LOCAL_ENVIRONMENT_ID || execution.mode !== 'local-trusted') throw new Error('Modalidad de ejecución no disponible.')
+      if (closing || !sessionId || sessions.has(sessionId) || closingSessions.has(sessionId)) throw new Error('La sesión de ejecución no está disponible.')
+      const { workspaceId, folderId, folderIds } = execution
+      if (workspaceId && (folderId || folderIds) || folderIds && folderId && folderIds[0] !== folderId) throw new Error('Selección de ejecución ambigua.')
+      const selection: WorkspaceSelection = workspaceId ? { workspaceId } : folderIds ? { folderIds } : folderId ? { folderId } : {}
+      const token = Symbol(sessionId)
+      sessions.set(sessionId, token)
+      const stillActive = () => { if (closing || sessions.get(sessionId) !== token) throw new Error('La sesión de ejecución dejó de estar vigente.') }
+      try {
+        const bound = await spaces.bindLocalFileScopes(selection)
+        stillActive()
+        const scopes = bound.map(scope => Object.freeze({ ...scope, async verify() {
+          stillActive()
+          await scope.verify()
+          protection.assertPath(scope.root.path)
+          stillActive()
+        } }))
+        await Promise.all(scopes.map(scope => scope.verify()))
+        stillActive()
+        const files = createLocalFileTools(scopes, protection)
+        const shell = processes.createTool(sessionId, scopes)
+        const [read, write, edit, ls, find] = files.tools
+        // Explicitly inactive definitions, suitable for Pi's public customTools API when E4 is approved.
+        const tools = [defineTool({ ...read, defaultActive: false }), defineTool({ ...write, defaultActive: false }),
+          defineTool({ ...edit, defaultActive: false }), defineTool({ ...ls, defaultActive: false }),
+          defineTool({ ...find, defaultActive: false }), defineTool({ ...shell, defaultActive: false })] as const
+        return { cwd: files.cwd, tools, destination: contextDestination(scopes, sessionId, stillActive) }
+      } catch (error) {
+        if (sessions.get(sessionId) === token) sessions.delete(sessionId)
+        throw error
+      }
+    },
+    revokeFolder: processes.revokeFolder,
+    invalidateWorkspace: processes.invalidateWorkspace,
+    async closeSession(sessionId: string) {
+      if (closingSessions.has(sessionId)) throw new Error('La sesión ya está cerrando.')
+      closingSessions.add(sessionId)
+      sessions.delete(sessionId)
+      try { await processes.closeSession(sessionId) }
+      finally { closingSessions.delete(sessionId) }
+    },
+    async shutdown() {
+      closing = true
+      sessions.clear()
+      await processes.shutdown()
+    },
+  }
+}
