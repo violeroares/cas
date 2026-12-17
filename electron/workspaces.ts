@@ -33,7 +33,7 @@ export function workspaceState(db: DatabaseSync): WorkspaceState {
   } : { env: 'Sin proyecto' } }
 }
 
-export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFolders>) {
+export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFolders>, notifyInvalidated: (workspaceId: string) => void = () => {}) {
   const find = db.prepare('SELECT * FROM workspaces WHERE id = ?')
   const findFolder = db.prepare('SELECT id, trusted_at, trust_revision FROM local_folders WHERE id = ?')
   const updateLinks = db.prepare('INSERT INTO workspace_folders (workspace_id, position, folder_id, legacy_path, branch, legacy_folder_id) VALUES (?, ?, ?, ?, ?, ?)')
@@ -42,7 +42,10 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
   const linked = db.prepare('SELECT 1 FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?')
   const revisions = new Map<string, number>()
   const revision = (id: string) => revisions.get(id) ?? 0
-  const invalidate = (id: string) => revisions.set(id, revision(id) + 1)
+  const invalidate = (id: string) => {
+    revisions.set(id, revision(id) + 1)
+    notifyInvalidated(id)
+  }
   const isLinkedLocal = (workspaceId: string, folderId: string) => {
     const row = find.get(workspaceId)
     return !!row && row.kind === 'Local' && row.machine === 'Esta computadora' && !!linked.get(workspaceId, folderId)

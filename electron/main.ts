@@ -15,6 +15,7 @@ import { environmentRequest } from './environment-ipc'
 import { localFolders } from './local-folders'
 import { workspaces } from './workspaces'
 import { folderConfirmation } from './folder-confirmation'
+import { localProcessSupervisor } from './local-process-tools'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -35,6 +36,7 @@ let savingAttachment = false
 let tokenSequence = 0
 let win: BrowserWindow | null = null
 const trustConfirmation = folderConfirmation()
+const processes = localProcessSupervisor()
 let folderSelectionGeneration = 0
 function cancelFolderSelection() {
   folderSelectionGeneration++
@@ -179,8 +181,8 @@ else void app.whenReady().then(async () => {
   const profile = app.getPath('userData')
   database = openDatabase(profile)
   repo = repositories(database)
-  folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged)
-  spaces = workspaces(database, folders)
+  folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged, processes.revokeFolder)
+  spaces = workspaces(database, folders, processes.invalidateWorkspace)
   await importFiles(profile, repo)
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)
   starting = false
@@ -216,7 +218,7 @@ app.on('before-quit', event => {
   if (closing) return
   closing = true
   cancelFolderSelection()
-  void drainRenderer().then(async () => {
+  void Promise.all([drainRenderer(), processes.shutdown()]).then(async () => {
     await chat?.stop()
     const service = await catalog?.catch(() => undefined)
     await service?.close().catch(() => {})
