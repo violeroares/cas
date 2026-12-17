@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, writeFileSync, type BigIntStats } from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { createEditTool, createFindTool, createLsTool, createReadTool, createWriteTool, detectSupportedImageMimeTypeFromFile } from '@earendil-works/pi-coding-agent'
 import { folderIdentity } from './folder-identity'
 import { scopedPathComponents } from './restricted-file-tools'
@@ -10,6 +11,10 @@ const unsafe = () => new Error('Ruta no admitida: enlace, identidad modificada o
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
 const maxReadBytes = 64 * 1024 * 1024
 const rewrittenSpaces = /[\u00a0\u2000-\u200a\u202f\u205f\u3000]/
+// Pi 1.10.0 already ships this matcher for its resource discovery. Its public find adapter
+// delegates globbing entirely to the host, so reuse Pi's installed matcher, without fd or new deps.
+const gitignore = createRequire(import.meta.resolve('@earendil-works/pi-coding-agent'))('ignore') as typeof import('ignore')
+type IgnoreRules = { directory: string; matcher: ReturnType<typeof gitignore> }
 
 /** Preventive checks for Local trusted only. Node path operations are not an OS sandbox. */
 function inspectPath(scope: WorkspaceFolderScope, target: string, allowMissing = false): BigIntStats | undefined {
@@ -129,12 +134,42 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     const glob = async (pattern: string, directory: string, { ignore, limit }: { ignore: string[]; limit: number }) => {
       const normalized = pattern.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
       if (!normalized || normalized.length > 1024 || normalized.startsWith('/') || /[:\x00-\x1f]/.test(normalized) || normalized.split('/').includes('..')) throw unsafe()
-      const { target } = await check(directory)
+      const { target, scope, stats } = await check(directory)
+      if (!stats?.isDirectory()) throw unsafe()
+      const extend = async (dir: string, inherited: readonly IgnoreRules[], names: string[]) => {
+        const rules = names.includes('.git') ? [] : [...inherited]
+        if (names.includes('.gitignore')) {
+          const content = await readFile(path.join(dir, '.gitignore'))
+          rules.push({ directory: dir, matcher: gitignore({ ignorecase: process.platform === 'win32' }).add(content.toString('utf8')) })
+        }
+        return rules
+      }
+      const ignored = (candidate: string, isDirectory: boolean, rules: readonly IgnoreRules[]) => {
+        let excluded = false
+        for (const rule of rules) {
+          const relative = path.relative(rule.directory, candidate).split(path.sep).join('/') + (isDirectory ? '/' : '')
+          const match = rule.matcher.test(relative)
+          if (match.ignored) excluded = true
+          else if (match.unignored) excluded = false
+        }
+        return excluded
+      }
+      // Scope-bound ancestry only; never inspect ignore files above the selected root.
+      let inherited: IgnoreRules[] = []
+      let ancestor = scope.root.path
+      for (const part of scopedPathComponents(scope.root.path, target)) {
+        inherited = await extend(ancestor, inherited, await readdir(ancestor))
+        ancestor = path.join(ancestor, part)
+        if (ignored(ancestor, true, inherited)) return []
+      }
       const results: string[] = []
-      const pending = [target]
+      const pending = [{ directory: target, rules: inherited }]
       while (pending.length && results.length < limit) {
-        const dir = pending.pop()!
-        for (const name of await readdir(dir)) {
+        const entry = pending.pop()!
+        const dir = entry.directory
+        const names = await readdir(dir)
+        const rules = await extend(dir, entry.rules, names)
+        for (const name of names) {
           const candidate = path.join(dir, name)
           const relative = path.relative(target, candidate).split(path.sep).join('/')
           if (name === '.git' || name === 'node_modules' || ignore.some(rule => path.posix.matchesGlob(relative, rule))) continue
@@ -143,9 +178,10 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
           const metadata = lstatSync(candidate, { bigint: true })
           if (metadata.isSymbolicLink() || (metadata.isFile() && metadata.nlink !== 1n)) continue
           const info = await stat(candidate)
+          if (ignored(candidate, info.isDirectory(), rules)) continue
           if (path.posix.matchesGlob(normalized.includes('/') ? relative : name, normalized)) results.push(relative + (info.isDirectory() ? '/' : ''))
           if (results.length >= limit) break
-          if (info.isDirectory()) pending.push(candidate)
+          if (info.isDirectory()) pending.push({ directory: candidate, rules })
         }
       }
       return results
@@ -189,7 +225,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
         return result
       })
     } },
-    { ...find, description: 'Search files by glob in the selected folder. Skips links, .git and node_modules.', async execute(id: string, args: Parameters<typeof find.execute>[1], signal?: AbortSignal) {
+    { ...find, description: 'Search files by glob in the selected folder. Respects .gitignore; skips links, .git and node_modules.', async execute(id: string, args: Parameters<typeof find.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
         const ops = operations(signal)
         const { target } = await ops.check(args.path ?? '.')

@@ -119,6 +119,7 @@ export type EnvironmentRequest =
   | { action: 'delete-workspace'; workspaceId: string }
   | { action: 'favorite-workspace'; workspaceId: string; favorite: boolean }
   | { action: 'select-workspace'; selection: WorkspaceSelection }
+  | { action: 'resolve-workspace'; selection: WorkspaceSelection }
 
 export type EnvironmentReply =
   | { environments: EnvironmentDescription[] }
@@ -127,6 +128,7 @@ export type EnvironmentReply =
   | { folders: SelectedFolder[] }
   | { folderRegistry: FolderRegistryItem[] }
   | { workspaceState: WorkspaceState; workspaceId?: string }
+  | { resolvedSelection: WorkspaceState['selection'] }
   | { revoked: true }
   | { pinned: boolean }
   | { cancelled: true }

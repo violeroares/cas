@@ -41,7 +41,7 @@ export function validEnvironmentRequest(value: unknown): value is EnvironmentReq
   if (request.action === 'update-workspace') return only(request, ['action', 'workspaceId', 'draft']) && uuid(request.workspaceId) && validDraft(request.draft)
   if (request.action === 'delete-workspace') return only(request, ['action', 'workspaceId']) && uuid(request.workspaceId)
   if (request.action === 'favorite-workspace') return only(request, ['action', 'workspaceId', 'favorite']) && uuid(request.workspaceId) && typeof request.favorite === 'boolean'
-  if (request.action === 'select-workspace') {
+  if (request.action === 'select-workspace' || request.action === 'resolve-workspace') {
     const selection = record(request.selection)
     return only(request, ['action', 'selection']) && Object.hasOwn(request, 'selection') && request.selection !== null && typeof request.selection === 'object' && !Array.isArray(request.selection) &&
       only(selection, ['workspaceId', 'folderId', 'folderIds']) && (Object.keys(selection).length === 0 || Object.keys(selection).length === 1 &&
@@ -130,12 +130,13 @@ export async function environmentRequest(value: unknown, folders?: FolderService
       else if (value.action === 'update-workspace') workspaceId = await spaces.save(value.draft, value.workspaceId)
       else if (value.action === 'delete-workspace') spaces.remove(value.workspaceId)
       else if (value.action === 'favorite-workspace') spaces.favorite(value.workspaceId, value.favorite)
-      else if (value.action === 'select-workspace') {
+      else if (value.action === 'select-workspace' || value.action === 'resolve-workspace') {
         const ids = value.selection.folderIds ?? (value.selection.folderId ? [value.selection.folderId] : value.selection.workspaceId ? Object.values(spaces.state().workspaces.find(item => item.id === value.selection.workspaceId)?.folderIds ?? {}) : [])
         if (ids.length && folders && dialogs) {
           const authorized = await authorizeFolders(ids, folders, dialogs)
           if (!('folders' in authorized)) return authorized
         }
+        if (value.action === 'resolve-workspace') return { resolvedSelection: await spaces.resolveSelection(value.selection) }
         await spaces.select(value.selection)
       }
       return { workspaceState: spaces.state(), ...(workspaceId ? { workspaceId } : {}) }

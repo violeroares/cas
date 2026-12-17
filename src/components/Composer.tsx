@@ -8,7 +8,7 @@ import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_B
   unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
 import { toggleEnvPin, savedEnvs, THIS_COMPUTER, type SavedEnv } from './EnvParts'
-import { authorizeLocalFolders, folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, workspaceOperation } from '../environment'
+import { folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, resolveWorkspaceSelection, workspaceOperation } from '../environment'
 import type { Conv, Kind, MenuItem } from '../types'
 import type { WorkspaceSelection } from '../environment-contract'
 
@@ -210,14 +210,13 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const col = !home && files.length > 0
   const slash = draft.startsWith('/') && !draft.includes(' ') && kind === 'code'
   const permItem: MenuItem = { icon: 'lock', label: 'Modo de permisos', trail: perm, items: PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })) }
-  const chooseWorkspace = (selection: WorkspaceSelection) => void workspaceOperation({ action: 'select-workspace', selection })
-  const chooseFolders = async (ids: string[]) => {
-    if (home && !conv && kind === 'code') return workspaceOperation({ action: 'select-workspace', selection: { folderIds: ids } })
-    const selected = await authorizeLocalFolders(ids)
+  const chooseWorkspace = async (selection: WorkspaceSelection) => {
+    if (home && !conv && kind === 'code') return workspaceOperation({ action: 'select-workspace', selection })
+    const selected = await resolveWorkspaceSelection(selection)
     if (!selected) return
-    put({ workspaceId: undefined, folderId: selected[0]?.selection.folderId, folderIds: selected.length > 1 ? ids : undefined, folder: selected[0]?.path,
-      env: selected.length > 1 ? `${selected.length} carpetas` : selected[0]?.path.split(/[\\/]/).pop() || 'Sin proyecto' })
+    put({ workspaceId: selected.workspaceId, folderId: selected.folderId, folderIds: selected.folderIds, folder: selected.folder, env: selected.env, where: 'Local' })
   }
+  const chooseFolders = (ids: string[]) => chooseWorkspace({ folderIds: ids })
   const attach = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, [{ icon: 'paperclip', label: 'Agregar archivos o fotos', kbd: 'Ctrl+U', onClick: pickFiles }, ...pending(kind === 'code' ? [
     { icon: 'folder', label: 'Agregar carpeta', onClick: async () => {
       const selected = await pickLocalFolder()

@@ -15,7 +15,7 @@ import { environmentRequest } from './environment-ipc'
 import { localFolders } from './local-folders'
 import { workspaces } from './workspaces'
 import { folderConfirmation } from './folder-confirmation'
-import { localProcessSupervisor } from './local-process-tools'
+import { localExecutionService } from './local-execution'
 import { encryptedCredentials } from './credentials'
 import { executionProtection } from './execution-protection'
 const __dirname = import.meta.dirname
@@ -49,7 +49,7 @@ const getCredentials = () => {
   return credentialStore
 }
 const protection = executionProtection(profilePath, getCredentials)
-const processes = localProcessSupervisor(protection)
+const processes = localExecutionService(protection)
 let folderSelectionGeneration = 0
 function cancelFolderSelection() {
   folderSelectionGeneration++

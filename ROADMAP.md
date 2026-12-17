@@ -1,6 +1,6 @@
 # Roadmap de Chris Agent Studio
 
-Base del roadmap comprobada en `main` (`6ba01d9`). D1–D7 son decisiones funcionales aprobadas y se consolidan en la [especificación de Proyectos](docs/proyectos.md#6-decisiones-arquitectónicas-aprobadas). El orden E3–E17 está **aprobado**. E3.1 a E3.4 están cerradas y aprobadas en su rama de trabajo. E3.5.1 está cerrada y aprobada; E3.5.2 está implementada, pendiente de aprobación. Las siguientes subetapas y etapas futuras están pendientes de implementación. Cada implementación, cierre de etapa y cambio de alcance requiere autorización.
+Base del roadmap comprobada en `main` (`6ba01d9`). D1–D7 son decisiones funcionales aprobadas y se consolidan en la [especificación de Proyectos](docs/proyectos.md#6-decisiones-arquitectónicas-aprobadas). El orden E3–E17 está **aprobado**. E3.1 a E3.4 y E3.5.1 están aprobadas e integradas; E3.5.2 está implementada, pendiente de validación manual definitiva; E3.5.3 a E3.5.5 están cerradas y aprobadas en `main`. E3.6 está implementada en su alcance autorizado, pendiente de revisión manual. E4 y las etapas siguientes requieren autorización expresa antes de comenzar.
 
 ## Etapas integradas y aprobadas
 
@@ -17,7 +17,7 @@ Los hashes identifican el punto de integración comprobado en el historial local
 
 ## Orden aprobado de implementación
 
-E3.1 a E3.5.1 están aprobadas en la rama de trabajo. E3.5.2 está pendiente de aprobación. Verificar PI FIRST, UI FIRST y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.
+Verificar PI FIRST, UI FIRST, UI LOCK y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.
 
 ### E3 — Infraestructura compartida
 
@@ -30,13 +30,13 @@ Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos,
 | E3.3 — Servicio centralizado de permisos y revocación · Cerrada y aprobada en rama | Entornos nombrados como entidades de SQLite con identificadores propios y vínculos al registro E3.2, migración de preferencias, revocación global desde Configuración y nueva confirmación para recuperar confianza. Validar identidad, relaciones, revocación, IPC y destinos independientes. Ver [E3.3](docs/infraestructura-compartida.md#e33--entornos-permisos-y-revocación). E3.4 prepara los contratos y adaptadores. E3.5 define las modalidades de ejecución. |
 | E3.4 — Integración de operaciones restringidas con Pi · Cerrada y aprobada en rama dentro del alcance ajustado | Contratos de alcance, autorización por operación y adaptadores nativos Pi de denegación. Pruebas de rutas, revocación, identidad y junctions reales, con ejecución final de PowerShell confirmada por el usuario. Las herramientas permanecen indisponibles por falta de aislamiento comprobado. Ver [E3.4](docs/infraestructura-compartida.md#e34--integración-restringida-de-herramientas). |
 | E3.5 — Infraestructura de ejecución local | Priorizar Local confiable, con autorización explícita y controles preventivos. Los comandos usan los permisos del usuario de Windows. Local aislado queda como capacidad futura, sin degradación automática. Ver [E3.5](docs/infraestructura-compartida.md#e35--modalidades-de-ejecución-local). |
-| E3.6 — Integración visual y pruebas de regresión | Conectar los controles existentes y validar selección, revocación, teclado, temas y regresiones de Chat, Code, Duet y Proyectos. |
+| E3.6 — Integración visual y pruebas de regresión · Implementada en el alcance autorizado, pendiente de aprobación | Preparación compartida en Main con definiciones nativas de Pi, corrección funcional de selección por conversación, reglas `.gitignore` y pruebas de regresión sin cambios visuales. Autorización de destino aprobada y guard de envío preparado en Main; pendiente validación manual. Herramientas de agentes deshabilitadas. |
 
 **Desglose aprobado de E3.5**
 
 - **E3.5.1 — Investigación arquitectónica** · Cerrada y aprobada. MXC, Gondolin y otras soluciones quedan como candidatos. El volumen independiente obligatorio se descarta por ahora.
 - **E3.5.2 — Contratos y autorización de ejecución** · Implementada, pendiente de aprobación. Registro independiente de confianza y selección de múltiples carpetas por sesión o entorno; una única confianza al seleccionar para trabajar autoriza Local confiable. Fijar o quitar de Configuración conserva la confianza y vínculos. Migración, revocación explícita y disponibilidad de modalidades; sin herramientas ni terminal.
-- **E3.5.3 — Operaciones nativas de archivos** · Cerrada y aprobada. Adaptadores Pi para Local confiable, selección individual/múltiple y entornos, validaciones preventivas de rutas e identidad y revocación por operación. Activación en agentes reservada para E4; Local aislado indisponible. Pendiente: aplicar las reglas de `.gitignore` en `find`.
+- **E3.5.3 — Operaciones nativas de archivos** · Cerrada y aprobada. Adaptadores Pi para Local confiable, selección individual/múltiple y entornos, validaciones preventivas de rutas e identidad y revocación por operación. Activación en agentes reservada para E4; Local aislado indisponible. Reglas de `.gitignore` en `find` implementadas en E3.6.
 - **E3.5.4 — Comandos y supervisión de procesos** · Cerrada y aprobada. PowerShell, Git y Node con operaciones nativas Pi, supervisión mediante Windows Job Objects, autorización, streaming, cancelación y revocación de descendientes incluso tras finalizar el shell, limpieza y cierre de Electron. Herramientas indisponibles para agentes hasta las etapas correspondientes.
 - **E3.5.5 — Protección y validación integral** · Cerrada y aprobada. Protección preventiva del perfil y credenciales, entorno acotado, redacción de secretos conocidos, cierre de autenticación OAuth e IPC validado. Pruebas de archivos, procesos, servicios locales y regresiones. Local confiable conserva los permisos del usuario; Local aislado sigue indisponible.
 
