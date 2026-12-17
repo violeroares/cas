@@ -11,6 +11,7 @@ import { chatService } from './chat'
 import { validChatRequest } from './chat-ipc'
 import { validCatalogRequest } from './catalog-ipc'
 import { saveAttachmentCopy, validAttachmentCopy } from './attachment-copy'
+import { environmentRequest } from './environment-ipc'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -103,6 +104,10 @@ function trusted(event: IpcMainInvokeEvent) {
 ipcMain.handle('persistence:request', (event, input: unknown) => {
   if (!trusted(event) || !repo) return { error: 'Solicitud de persistencia inválida.' }
   return persistenceRequest(repo, input)
+})
+ipcMain.handle('environment:request', (event, value: unknown) => {
+  if (closing || !trusted(event) || !repo) return { error: 'Solicitud de entorno inválida.' }
+  return environmentRequest(value)
 })
 function getCatalog(repositories: NonNullable<typeof repo>) {
   catalog ??= createCatalog(reply => {

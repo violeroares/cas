@@ -1,6 +1,6 @@
 # Roadmap de Chris Agent Studio
 
-Base comprobada en `main` (`6ba01d9`). D1–D7 son decisiones funcionales aprobadas y se consolidan en la [especificación de Proyectos](docs/proyectos.md#6-decisiones-arquitectónicas-aprobadas). El orden E3–E17 está **aprobado**. Esas etapas y sus subetapas están **pendientes de implementación**. Cada implementación, cierre de etapa y cambio de alcance requiere autorización.
+Base del roadmap comprobada en `main` (`6ba01d9`). D1–D7 son decisiones funcionales aprobadas y se consolidan en la [especificación de Proyectos](docs/proyectos.md#6-decisiones-arquitectónicas-aprobadas). El orden E3–E17 está **aprobado**. E3.1 está aprobada en su rama de trabajo, tras revisión documental y validación manual. Las demás subetapas y etapas futuras están pendientes de implementación. Cada implementación, cierre de etapa y cambio de alcance requiere autorización.
 
 ## Etapas integradas y aprobadas
 
@@ -17,7 +17,7 @@ Los hashes identifican el punto de integración comprobado en el historial local
 
 ## Orden aprobado de implementación
 
-Todas las etapas de esta sección están pendientes de implementación. Verificar PI FIRST, UI FIRST y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.
+E3.1 está aprobada en la rama de trabajo. Las demás subetapas están pendientes de implementación. Verificar PI FIRST, UI FIRST y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.
 
 ### E3 — Infraestructura compartida
 
@@ -25,7 +25,7 @@ Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos,
 
 | Subetapa | Entrega y verificación |
 | --- | --- |
-| E3.1 — Contratos compartidos de entornos y capacidades | Definir IDs, solicitudes IPC, capacidades y destinos de inferencia y ejecución separados. Probar validación, compatibilidad con Chat y capacidades desconocidas. |
+| E3.1 — Contratos compartidos de entornos y capacidades · Aprobada en rama | Contratos e IPC de consulta de solo lectura, identidad local estable, inferencia independiente y capacidades no disponibles. Ver [contrato E3.1](docs/infraestructura-compartida.md). Validación de referencias, compatibilidad con Chat y confianza desconocida. |
 | E3.2 — Selección de carpetas y confianza persistente | Usar selectores nativos y una confirmación persistente por carpeta. Probar cancelación, persistencia y cambio de proveedor sin reiterar la confianza local. |
 | E3.3 — Servicio centralizado de permisos y revocación | Autorizar y revocar por alcance en Main, con política de destino separada. Probar denegación fuera de raíz, revocación activa y controles de IPC. |
 | E3.4 — Integración de operaciones restringidas con Pi | Reusar herramientas con operaciones acotadas. Probar lectura y operaciones permitidas frente a rutas, enlaces y junctions fuera del alcance. |

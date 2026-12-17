@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { AttachmentCopy, ChatBridge, ChatDelta } from '../src/chat-contract'
 import type { PersistenceBridge } from '../src/persistence-contract'
 import type { CatalogBridge, CatalogReply } from '../src/catalog-contract'
+import type { EnvironmentBridge } from '../src/environment-contract'
 
 const persist: PersistenceBridge = request => ipcRenderer.invoke('persistence:request', request)
 const catalog: CatalogBridge = request => ipcRenderer.invoke('catalog:request', request)
@@ -13,6 +14,7 @@ contextBridge.exposeInMainWorld('desktop', {
   setZoom: (f: number) => ipcRenderer.invoke('win:zoom', f),
   catalog,
   persist,
+  environment: ((request) => ipcRenderer.invoke('environment:request', request)) satisfies EnvironmentBridge,
   chat: ((request) => ipcRenderer.invoke('chat:request', request)) satisfies ChatBridge,
   onChatDelta: (listener: (delta: ChatDelta) => void) => {
     const receive = (_event: unknown, delta: ChatDelta) => listener(delta)

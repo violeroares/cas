@@ -52,7 +52,7 @@ Los archivos originales se conservan para recuperación y ya no reciben escritur
 | E2.4 | Aprobada e integrada | Adjuntos reales en Chat, vista previa, copias e historial de Pi. |
 | PR #4 | Mejora de prototipo integrada | Menú de contexto inicial del modal Nuevo proyecto. Selecciona referencias, sin importar contenido ni conceder permisos de ejecución. |
 
-El [roadmap general](ROADMAP.md#orden-aprobado-de-implementación) registra los commits de integración y el orden aprobado E3–E17. La [especificación de Proyectos](docs/proyectos.md) consolida las decisiones funcionales D1–D7 aprobadas y separa las comprobaciones técnicas pendientes. Las etapas futuras están pendientes de implementación y requieren autorización antes de comenzar.
+El [roadmap general](ROADMAP.md#orden-aprobado-de-implementación) registra los commits de integración y el orden aprobado E3–E17. La [especificación de Proyectos](docs/proyectos.md) consolida D1–D7. Los [contratos de infraestructura E3.1](docs/infraestructura-compartida.md) están aprobados en su rama de trabajo. Las siguientes subetapas requieren autorización antes de comenzar.
 
 ## Chat real
 

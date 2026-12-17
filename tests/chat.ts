@@ -16,6 +16,7 @@ import { validChatRequest } from '../electron/chat-ipc'
 import { openDatabase } from '../electron/database'
 import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
+import { environmentRequest } from '../electron/environment-ipc'
 import type { ChatDelta } from '../src/chat-contract'
 
 async function main() {
@@ -260,6 +261,7 @@ async function main() {
 
     ipcMain.handle('catalog:request', (_event, request) => catalog!.request(request))
     ipcMain.handle('persistence:request', (_event, request) => persistenceRequest(repo, request))
+    ipcMain.handle('environment:request', (_event, request) => environmentRequest(request))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('theme:set', () => false)
     ipcMain.handle('win:zoom', () => {})
@@ -288,6 +290,32 @@ async function main() {
       backgroundThrottling: false,
     } })
     await window.loadFile(path.resolve('dist/index.html'))
+    const requestsBeforeEnvironment = requests.length
+    const inspected = await window.webContents.executeJavaScript(`(async () => {
+      const snapshot = await desktop.environment({ action: 'snapshot' })
+      const context = await desktop.environment({
+        action: 'inspect',
+        inference: { model: ${JSON.stringify(model.id)}, effort: 'high' },
+        execution: { environmentId: 'local', folderId: ${JSON.stringify(randomUUID())} },
+      })
+      const forged = await desktop.environment({
+        action: 'inspect', execution: { environmentId: 'local', path: 'C:/private', trust: 'granted' },
+      })
+      return {
+        local: snapshot.environments[0].id,
+        inference: context.inspection.inference.location,
+        trust: context.inspection.folder.trust,
+        authorized: context.inspection.folder.authorizedCapabilities,
+        executable: context.inspection.effectiveCapabilities['process.execute'].status,
+        rejected: !!forged.error,
+        requireDisabled: typeof require === 'undefined',
+      }
+    })()`)
+    assert.deepEqual(inspected, {
+      local: 'local', inference: 'unknown', trust: 'unknown', authorized: [],
+      executable: 'unavailable', rejected: true, requireDisabled: true,
+    })
+    assert.equal(requests.length, requestsBeforeEnvironment)
     const png = await window.webContents.executeJavaScript(`(() => {
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = 4

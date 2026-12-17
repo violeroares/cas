@@ -1,3 +1,5 @@
+import type { InferenceSelection } from './environment-contract'
+
 export type AssistantBlock =
   | { index: number; kind: 'text'; text: string }
   | { index: number; kind: 'reasoning'; text: string; receiving?: boolean; durationMs?: number }
@@ -15,8 +17,8 @@ export type ChatRequest =
   | { action: 'read'; id: string }
   | { action: 'stop'; id: string }
   | { action: 'select'; id: string; response: string; target: string }
-  | { action: 'retry'; id: string; response: string; model: string; effort: string }
-  | { action: 'send'; id: string; model: string; effort: string; text: string; uploads?: ChatUpload[] }
+  | ({ action: 'retry'; id: string; response: string } & InferenceSelection)
+  | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[] } & InferenceSelection)
 
 export interface ChatReply {
   messages?: ChatMessage[]
