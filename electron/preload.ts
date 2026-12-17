@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { AttachmentCopy, ChatBridge, ChatDelta } from '../src/chat-contract'
 import type { PersistenceBridge } from '../src/persistence-contract'
 import type { CatalogBridge, CatalogReply } from '../src/catalog-contract'
+import type { EnvironmentBridge, FolderTrustChallenge, FolderTrustDecision } from '../src/environment-contract'
 
 const persist: PersistenceBridge = request => ipcRenderer.invoke('persistence:request', request)
 const catalog: CatalogBridge = request => ipcRenderer.invoke('catalog:request', request)
@@ -13,6 +14,22 @@ contextBridge.exposeInMainWorld('desktop', {
   setZoom: (f: number) => ipcRenderer.invoke('win:zoom', f),
   catalog,
   persist,
+  environment: ((request) => ipcRenderer.invoke('environment:request', request)) satisfies EnvironmentBridge,
+  onFolderTrust: (listener: (challenge: FolderTrustChallenge) => void) => {
+    const receive = (_event: unknown, challenge: FolderTrustChallenge) => listener(challenge)
+    ipcRenderer.on('environment:trust-challenge', receive)
+    return () => ipcRenderer.removeListener('environment:trust-challenge', receive)
+  },
+  decideFolderTrust: (decision: FolderTrustDecision) => ipcRenderer.invoke('environment:trust-decision', decision) as Promise<boolean>,
+  onFolderTrustCancelled: (listener: () => void) => {
+    ipcRenderer.on('environment:trust-cancelled', listener)
+    return () => ipcRenderer.removeListener('environment:trust-cancelled', listener)
+  },
+  onFolderTrustChanged: (listener: () => void) => {
+    const receive = () => listener()
+    ipcRenderer.on('environment:trust-changed', receive)
+    return () => ipcRenderer.removeListener('environment:trust-changed', receive)
+  },
   chat: ((request) => ipcRenderer.invoke('chat:request', request)) satisfies ChatBridge,
   onChatDelta: (listener: (delta: ChatDelta) => void) => {
     const receive = (_event: unknown, delta: ChatDelta) => listener(delta)

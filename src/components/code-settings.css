@@ -1,0 +1,54 @@
+/* Configuración → Code: filas tomadas de Claude Desktop y bloque de Carpetas. */
+.cs-badge{display:inline-flex;align-items:center;font-size:11.5px;font-weight:400;line-height:18px;background:#f0f0f0;color:var(--fg2);border-radius:6px;padding:0 6px;margin-left:8px;vertical-align:1px}
+[data-theme=dark] .cs-badge{background:#383838}
+.scont h3 .cs-badge{font-size:11.5px}
+.cs-hint{display:inline-flex;color:var(--muted);margin-left:4px;vertical-align:-2px}
+.cs-sel{display:flex;align-items:center;justify-content:space-between;gap:8px;width:220px;height:32px;padding:0 10px 0 12px;border-radius:8px;background:var(--input);color:var(--fg);flex:none}
+.cs-sel svg{color:var(--muted)}
+.cs-seg{display:inline-flex;background:var(--input);border-radius:9px;padding:2px;flex:none}
+.cs-seg button{height:28px;padding:0 10px;border-radius:7px;color:var(--fg)}
+.cs-seg button.on{background:var(--comp);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.08)}
+[data-theme=dark] .cs-seg button.on{background:#4a4a4a}
+.cs-link{display:inline;padding:0;text-align:left;font:inherit;color:var(--blue);text-decoration:underline;text-underline-offset:2px}
+.setrow.cs-sub{padding:6px 0 6px 24px;border-bottom:0;min-height:40px}
+.setrow:has(+ .cs-sub){border-bottom:0}
+/* Controles pendientes: visibles, sin acción ni estados simulados. */
+.cs .tg:disabled{opacity:.5;cursor:default}
+.cs-sel:disabled,.cs-seg:has(button:disabled){opacity:.6;cursor:default}
+.cs-seg button:disabled,.cs-link:disabled{cursor:default}
+
+/* Carpetas: medidas de Claude Desktop (filas de 64px, dos líneas, columnas fijas a la derecha). */
+.cs-folders{border-bottom:1px solid var(--bd2);padding-bottom:16px}
+.cs-fhead{display:flex;align-items:center;gap:16px;padding:16px 0 18px}
+.cs-fhead .tx{flex:1;min-width:0}
+.cs-fhead small{display:block;color:var(--muted);font-size:14px;line-height:20px;margin-top:6px}
+.cs-ftitle{display:inline-flex;align-items:center;gap:5px;line-height:20px}
+.cs-help{width:18px;height:18px;color:var(--muted)}
+.cs-help[data-tip]:hover::after,.cs-help[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);left:0;transform:none;width:320px;white-space:normal;line-height:1.45;background:var(--tipbg);color:var(--tipfg);font-size:12.5px;padding:7px 10px;border-radius:8px;z-index:500;pointer-events:none;box-shadow:var(--shadow);text-align:left}
+.cs-fgrid{display:grid;grid-template-columns:minmax(0,1fr) 88px 124px 53px 66px;column-gap:14px;align-items:center}
+.cs-fgrid>span{display:flex;align-items:center}
+.cs-fgrid>span:nth-child(4),.cs-fgrid>span:nth-child(5){justify-content:flex-end}
+.cs-fth{color:var(--muted);font-size:14px;line-height:20px;border-bottom:1px solid var(--bd2);padding:0 0 8px}
+.cs-fth>span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cs-frow{border-bottom:1px solid var(--bd2);padding:11px 0;min-height:64px}
+.cs-frow .tx{min-width:0}
+.cs-fname{display:flex;align-items:baseline;gap:12px;line-height:20px;min-width:0}
+.cs-fname>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cs-fname em{font-style:normal;color:var(--muted);font-size:13px;flex:none}
+.cs-frow .tx small{display:block;color:var(--muted);font-size:13px;line-height:19px;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cs-frow .tg{width:36px;height:20px}
+.cs-frow .tg::after{top:2px;left:2px;width:16px;height:16px}
+.cs-frow .tg.on::after{transform:translateX(16px)}
+.cs-max{width:100%;height:32px;padding:0 12px;border-radius:8px;background:var(--hover);color:var(--muted);font-size:14px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:clip}
+.ib.cs-pin,.ib.cs-pin:disabled{width:32px;height:32px;border-radius:8px;color:var(--fg)}
+.ib.cs-pin.on,.ib.cs-pin.on:disabled{background:#e4effb;color:var(--blue)}
+.cs-pin.on svg path{fill:currentColor}
+.cs-frow .btn{height:32px;padding:0 12px}
+/* Mismo aspecto que la captura: los controles sin servicio no se atenúan, pero no responden. */
+.cs-frow .tg:disabled,.cs-frow .btn:disabled,.cs-max:disabled,.cs-pin:disabled,.cs-folders+.setrow .tg:disabled{opacity:1;cursor:default;filter:none}
+.cs-more{display:block;color:var(--blue);text-decoration:underline;text-underline-offset:2px;font-size:14px;line-height:20px;margin:14px 0 0;padding:0;border-radius:4px}
+
+/* Oscuro: el fondo del modal coincide con --hover; los controles de esta página usan un tono propio para verse. */
+[data-theme=dark] .cs .btn:not(.dark),[data-theme=dark] .cs-max,[data-theme=dark] .cs-sel,[data-theme=dark] .cs-seg,[data-theme=dark] .cs .input{background:#383838}
+[data-theme=dark] .cs-seg button.on{background:#555}
+[data-theme=dark] .ib.cs-pin.on,[data-theme=dark] .ib.cs-pin.on:disabled{background:rgba(106,168,245,.18)}

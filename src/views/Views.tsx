@@ -31,7 +31,9 @@ function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: str
     const id = createConv(kind, kind === 'duet' ? { folder: loc.folder ?? 'C:\\Users\\chris\\Documents', ...loc } : { ...loc }); setTimeout(() => send(id, t, imgs), 30) }
   return <div className="home"><div className="spacer" /><div className="col">
     <div className="greet">{greet}</div>
-    <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => setLoc({ ...loc, ...p })}
+    <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => {
+      setLoc((previous: any) => ({ ...previous, ...p }))
+    }}
       onAttachmentSubmit={kind === 'chat' ? (text, uploads, attachments, restore) => {
         const model = loc.model ?? getState().defaults.model
         const entry = selectableModels().find(candidate => candidate.id === model)

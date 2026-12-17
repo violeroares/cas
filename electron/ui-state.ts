@@ -36,6 +36,10 @@ function conversations(value: unknown) {
     if (seed && !messages.length && seed.title === c.title && !modelIdentity(c.model)) return []
     return [{
       ...copyText(c, ['id', 'title', 'kind', 'projectId', 'env', 'where', 'branch', 'folder', 'perm']),
+      ...(c.kind !== 'chat' && text(c.folderId, 36) &&
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.folderId) ? { folderId: c.folderId } : {}),
+      ...(c.kind !== 'chat' && Array.isArray(c.folderIds) && c.folderIds.length <= 1000 && c.folderIds.every(v => typeof v === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)) ? { folderIds: [...new Set(c.folderIds)] } : {}),
+      ...(c.kind !== 'chat' && text(c.workspaceId, 36) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.workspaceId) ? { workspaceId: c.workspaceId } : {}),
       ...copyBool(c, ['pinned', 'archived', 'worktree']),
       ...(c.runtime === 'pi' || c.runtime === 'prototype' ? { runtime: c.runtime } : {}),
       model: modelIdentity(c.model) ? c.model : '', effort: text(c.effort, 100) ? c.effort : '',
@@ -106,9 +110,14 @@ export function cleanUi(input: unknown, importing = false) {
         .filter(([model, effort]) => !!modelIdentity(model) && text(effort, 100))) } : {}),
       ...(num(prefs.ctxLimit) ? { ctxLimit: prefs.ctxLimit } : {}),
       ...Object.fromEntries(['actHidden', 'actCollapsed'].filter(k => Array.isArray(prefs[k])).map(k => [k, strings(prefs[k])])),
+      ...(Array.isArray(prefs.envPins) ? { envPins: [...new Set(strings(prefs.envPins))] } : {}),
       ...(Array.isArray(prefs.envs) ? { envs: list(prefs.envs).flatMap(raw => {
         const env = record(raw)
-        return text(env.name, 200) ? [{ ...copyText(env, ['name', 'kind', 'machine', 'host']), folders: strings(env.folders), repos: strings(env.repos) }] : []
+        const folders = strings(env.folders)
+        const folderIds = record(env.folderIds), worktrees = record(env.worktrees)
+        return text(env.name, 200) ? [{ ...copyText(env, ['name', 'kind', 'machine', 'host']), folders, repos: strings(env.repos),
+          folderIds: Object.fromEntries(folders.flatMap(path => typeof folderIds[path] === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(folderIds[path]) ? [[path, folderIds[path]]] : [])),
+          worktrees: Object.fromEntries(folders.flatMap(path => typeof worktrees[path] === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(worktrees[path]) ? [[path, worktrees[path]]] : [])) }] : []
       }) } : {}),
     }
   }
@@ -116,7 +125,8 @@ export function cleanUi(input: unknown, importing = false) {
     const defaults = record(source.defaults)
     const valid = modelIdentity(defaults.model)
     clean.defaults = {
-      ...copyText(defaults, ['perm', 'where', 'env']),
+      ...copyText(defaults, ['perm', 'where', 'env', 'folder']),
+      ...(text(defaults.folderId, 36) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(defaults.folderId) ? { folderId: defaults.folderId } : {}),
       ...(valid || !importing && defaults.model === '' ? { model: defaults.model, effort: text(defaults.effort, 100) ? defaults.effort : '' } : {}),
     }
   }

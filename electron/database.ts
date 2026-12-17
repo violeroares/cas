@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
+import { migrateWorkspaces, repairWorkspaceFolderLinks } from './workspace-migration'
 
 const migrations = [
   `
@@ -63,6 +64,62 @@ const migrations = [
     filename TEXT NOT NULL UNIQUE
   ) STRICT;
   `,
+  `
+  CREATE TABLE local_folders (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    file_identity TEXT NOT NULL,
+    trusted_at INTEGER CHECK (trusted_at IS NULL OR trusted_at >= 0),
+    UNIQUE (path, file_identity)
+  ) STRICT;
+  `,
+  `
+  ALTER TABLE local_folders ADD COLUMN revoked_at INTEGER CHECK (revoked_at IS NULL OR (revoked_at >= 0 AND trusted_at IS NULL));
+  ALTER TABLE local_folders ADD COLUMN trust_revision INTEGER NOT NULL DEFAULT 0 CHECK (trust_revision >= 0);
+  CREATE TABLE workspaces (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, machine TEXT NOT NULL,
+    host TEXT NOT NULL, repos TEXT NOT NULL CHECK(json_valid(repos)), position INTEGER NOT NULL,
+    favorite INTEGER CHECK(favorite IS NULL OR favorite >= 0)
+  ) STRICT;
+  CREATE TABLE workspace_folders (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, folder_id TEXT REFERENCES local_folders(id), legacy_path TEXT,
+    branch TEXT, legacy_folder_id TEXT, PRIMARY KEY(workspace_id, position), UNIQUE(workspace_id, folder_id),
+    CHECK((folder_id IS NULL) <> (legacy_path IS NULL))
+  ) STRICT;
+  CREATE TABLE workspace_selection (
+    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+    workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
+    folder_id TEXT REFERENCES local_folders(id),
+    legacy_label TEXT,
+    CHECK(workspace_id IS NULL OR folder_id IS NULL)
+  ) STRICT;
+  INSERT INTO workspace_selection VALUES (1, NULL, NULL, NULL);
+  `,
+  // Migration 5 repairs pre-existing folder relationships in upgraded E3.3 profiles.
+  '',
+  `ALTER TABLE local_folders ADD COLUMN local_execution_at INTEGER CHECK (local_execution_at IS NULL OR (local_execution_at >= 0 AND trusted_at IS NOT NULL AND revoked_at IS NULL));`,
+  // The approved single-consent flow derives execution authorization from trusted_at.
+  // Upgrade development profiles that already ran migration 6 without changing folder trust.
+  `ALTER TABLE local_folders DROP COLUMN local_execution_at;`,
+  `
+  ALTER TABLE local_folders ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1));
+  ALTER TABLE local_folders ADD COLUMN removed INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1) AND (removed = 0 OR (trusted_at IS NULL AND revoked_at IS NOT NULL AND pinned = 0)));
+  `,
+  `
+  CREATE TABLE workspace_selected_folders (
+    folder_id TEXT PRIMARY KEY REFERENCES local_folders(id),
+    position INTEGER NOT NULL UNIQUE CHECK (position >= 0)
+  ) STRICT;
+  INSERT INTO workspace_selected_folders SELECT folder_id, 0 FROM workspace_selection WHERE folder_id IS NOT NULL;
+  UPDATE workspace_selection SET folder_id = NULL;
+  `,
+  `
+  ALTER TABLE local_folders RENAME COLUMN removed TO previously_removed;
+  ALTER TABLE local_folders ADD COLUMN removed INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1));
+  UPDATE local_folders SET removed = previously_removed;
+  ALTER TABLE local_folders DROP COLUMN previously_removed;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
@@ -86,6 +143,8 @@ export function openDatabase(profile: string) {
     for (let index = version; index < migrations.length; index++) {
       transaction(db, () => {
         db.exec(migrations[index])
+        if (index === 3) migrateWorkspaces(db)
+        if (index === 4) repairWorkspaceFolderLinks(db)
         db.exec('PRAGMA user_version = ' + (index + 1))
       })
     }

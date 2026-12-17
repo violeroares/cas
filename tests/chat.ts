@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,6 +16,10 @@ import { validChatRequest } from '../electron/chat-ipc'
 import { openDatabase } from '../electron/database'
 import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
+import { environmentRequest } from '../electron/environment-ipc'
+import { localFolders } from '../electron/local-folders'
+import { workspaces } from '../electron/workspaces'
+import { folderConfirmation } from '../electron/folder-confirmation'
 import type { ChatDelta } from '../src/chat-contract'
 
 async function main() {
@@ -260,6 +264,18 @@ async function main() {
 
     ipcMain.handle('catalog:request', (_event, request) => catalog!.request(request))
     ipcMain.handle('persistence:request', (_event, request) => persistenceRequest(repo, request))
+    const folderConfirm = folderConfirmation()
+    const folderRegistry = localFolders(db, folderConfirm.cancel, () => window?.webContents.send('environment:trust-changed'))
+    const workspaceRegistry = workspaces(db, folderRegistry)
+    let folderPrompts = 0
+    ipcMain.handle('environment:request', (_event, request) => environmentRequest(request, folderRegistry, {
+      pick: async () => profile,
+      confirm: canonical => folderConfirm.request(canonical, challenge => {
+        folderPrompts++
+        window!.webContents.send('environment:trust-challenge', challenge)
+      }),
+    }, workspaceRegistry))
+    ipcMain.handle('environment:trust-decision', (_event, decision) => folderConfirm.respond(decision))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('theme:set', () => false)
     ipcMain.handle('win:zoom', () => {})
@@ -288,6 +304,64 @@ async function main() {
       backgroundThrottling: false,
     } })
     await window.loadFile(path.resolve('dist/index.html'))
+    const requestsBeforeEnvironment = requests.length
+    const inspected = await window.webContents.executeJavaScript(`(async () => {
+      const snapshot = await desktop.environment({ action: 'snapshot' })
+      const context = await desktop.environment({
+        action: 'inspect',
+        inference: { model: ${JSON.stringify(model.id)}, effort: 'high' },
+        execution: { environmentId: 'local', folderId: ${JSON.stringify(randomUUID())} },
+      })
+      const forged = await desktop.environment({
+        action: 'inspect', execution: { environmentId: 'local', path: 'C:/private', trust: 'granted' },
+      })
+      return {
+        local: snapshot.environments[0].id,
+        inference: context.inspection.inference.location,
+        trust: context.inspection.folder.trust,
+        authorized: context.inspection.folder.authorizedCapabilities,
+        executable: context.inspection.effectiveCapabilities['process.execute'].status,
+        rejected: !!forged.error,
+        requireDisabled: typeof require === 'undefined',
+      }
+    })()`)
+    assert.deepEqual(inspected, {
+      local: 'local', inference: 'unknown', trust: 'unknown', authorized: [],
+      executable: 'unavailable', rejected: true, requireDisabled: true,
+    })
+    assert.equal(requests.length, requestsBeforeEnvironment)
+    const trustFlow = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      const originalTheme = document.documentElement.dataset.theme
+      for (const theme of ['light', 'dark']) {
+        document.documentElement.dataset.theme = theme
+        const selection = desktop.environment({ action: 'select-folder' })
+        const modal = await until(() => document.querySelector('dialog.folder-trust[open]'))
+        if (!modal) return 'missing confirmation modal'
+        if (!modal.textContent.includes('¿Confiás en esta carpeta?') || !modal.textContent.includes('No es un sandbox') || !modal.textContent.includes('fuera de esta carpeta')) return 'missing local execution scope'
+        if (modal.querySelector('.folder-trust-path').textContent.toLowerCase() !== ${JSON.stringify(profile.toLowerCase())}) return 'incorrect folder path'
+        const buttons = Array.from(modal.querySelectorAll('button'))
+        if (buttons.map(button => button.textContent).join('|') !== 'Cancelar|Confiar') return 'unexpected confirmation actions'
+        if (theme === 'light' && document.activeElement !== buttons[0]) return 'unsafe initial focus'
+        buttons[theme === 'light' ? 0 : 1].click()
+        const result = await selection
+        if (theme === 'light' ? !result.cancelled : !result.folder) return 'incorrect confirmation result'
+        if (!await until(() => !document.querySelector('dialog.folder-trust'))) return 'confirmation not dismissed'
+      }
+      document.documentElement.dataset.theme = originalTheme
+      const repeated = await desktop.environment({ action: 'select-folder' })
+      if (!repeated.folder || document.querySelector('dialog.folder-trust')) return false
+      const inspected = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: repeated.folder.selection.folderId, mode: 'local-trusted' } })
+      return inspected.inspection?.folder?.localExecutionAuthorized === true && Object.values(inspected.inspection.effectiveCapabilities).every(capability => capability.status === 'unavailable')
+    })()`)
+    assert.equal(trustFlow, true)
+    assert.equal(folderPrompts, 2)
     const png = await window.webContents.executeJavaScript(`(() => {
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = 4
@@ -819,6 +893,246 @@ async function main() {
     })()`)
     assert.equal(reopened, true)
     assert.equal(requests.length, beforeOversized)
+    console.log('Comprobando selector y editores de entorno en Electron…')
+    const environmentFlow = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      document.querySelector('[data-tip=Code]').click()
+      const selector = await until(() => document.querySelector('.selrow .sel'))
+      if (!selector) return 'missing environment selector'
+      if (selector.textContent !== 'Empezar desde cero') return 'incorrect empty environment label'
+      selector.click()
+      const environments = await until(() => [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Entornos'))
+      if (!environments) return 'missing environments menu'
+      const scratch = [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Empezar desde cero')
+      if (!scratch?.querySelector('.chk')) return 'missing check for empty environment'
+      if (selector.querySelector('svg path')?.getAttribute('d') !== scratch.querySelector('svg path')?.getAttribute('d')) return 'incorrect empty environment icon'
+      if ([...document.querySelectorAll('.menu .mi')].some(button => button.textContent === 'web-app')) return 'demo environment offered'
+      environments.click()
+      const create = await until(() => [...document.querySelectorAll('.msub .mi')].find(button => button.textContent.includes('Nuevo entorno')))
+      create?.click()
+      const input = await until(() => document.querySelector('.env-new .ee-name input'))
+      if (!input) return 'missing new environment editor'
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Entorno de prueba')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('.env-new .ee-add').click()
+      const folder = await until(() => document.querySelector('.ee-pop [role=option]'))
+      if (!folder) return 'missing previously trusted folder'
+      folder.click()
+      if (!await until(() => document.querySelector('.env-new .ee-folder'))) return 'folder not linked'
+      const save = [...document.querySelectorAll('.env-new button')].find(button => button.textContent === 'Crear entorno')
+      save.click()
+      if (!await until(() => selector.textContent.includes('Entorno de prueba'))) return 'selection not updated'
+      selector.click()
+      const search = await until(() => document.querySelector('.menu .msearch input'))
+      if (!search) return 'missing search after creating environment'
+      const scratchAfterCreate = [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Empezar desde cero')
+      if (!scratchAfterCreate || scratchAfterCreate.querySelector('.chk')) return 'empty environment incorrectly checked'
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'Entorno de prueba')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      const star = await until(() => document.querySelector('.menu [aria-label="Fijar Entorno de prueba"]'))
+      if (!star) return 'search did not return saved environment'
+      star.click()
+      if (!await until(() => document.querySelector('.menu [aria-label="Desfijar Entorno de prueba"]'))) return 'favorite not reflected'
+      const gear = document.querySelector('.menu [aria-label="Editar entorno Entorno de prueba"]')
+      gear?.click()
+      const edit = await until(() => document.querySelector('[aria-label="Editar entorno"]'))
+      if (!edit?.querySelector('.ee-folder')) return 'editor lost linked folder'
+      const cancel = [...edit.querySelectorAll('button')].find(button => button.textContent === 'Cancelar')
+      if (!cancel) return 'missing cancel action'
+      cancel.click()
+      for (let i = 0; i < 100; i++) {
+        const persisted = await desktop.persist({ action: 'load' })
+        if (persisted.state?.defaults?.env === 'Entorno de prueba' && persisted.state?.prefs?.envPins?.includes('Entorno de prueba')) return true
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return 'environment selection not persisted'
+    })().catch(error => 'environment flow: ' + error.stack)`)
+    assert.equal(environmentFlow, true)
+    console.log('Comprobando restauración del entorno…')
+    assert.equal(folderPrompts, 2, 'Reusing an authorized folder does not prompt again')
+    await window.loadFile(path.resolve('dist/index.html'))
+    const restoredEnvironment = await window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100; i++) {
+        if (document.querySelector('.selrow .sel')?.textContent.includes('Entorno de prueba')) return true
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return false
+    })()`)
+    assert.equal(restoredEnvironment, true)
+    const revocation = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          const result = predicate()
+          if (result) return result
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+      }
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))
+      const nav = await until(() => Array.from(document.querySelectorAll('.snav .row')).find(button => button.textContent === 'Code'))
+      if (!nav) return 'missing global folder settings'
+      nav.click()
+      const row = await until(() => document.querySelector('[data-folder-id]'))
+      if (!row) return 'missing folder in Code settings'
+      const id = row.dataset.folderId
+      if (row.textContent.includes('Autorizar ejecución local') || row.textContent.includes('Sin autorización de ejecución')) return 'unexpected separate authorization'
+      const trustedExecution = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: id, mode: 'local-trusted' } })
+      if (!trustedExecution.inspection?.folder?.localExecutionAuthorized) return 'existing folder trust did not authorize local execution'
+      const pin = row.querySelector('.cs-pin')
+      if (!pin || pin.disabled) return 'folder pin unavailable'
+      pin.click()
+      if (!await until(() => pin.getAttribute('aria-pressed') === 'true' && row.textContent.includes('Fijado') && !pin.disabled)) return 'folder pin not reflected'
+      pin.click()
+      if (!await until(() => pin.getAttribute('aria-pressed') === 'false' && !row.textContent.includes('Fijado') && !pin.disabled)) return 'folder unpin not reflected'
+      const registry = await desktop.environment({ action: 'folder-registry' })
+      if (!registry.folderRegistry?.find(item => item.folderId === id)?.workspaces.some(item => item.name === 'Entorno de prueba')) return 'missing linked workspace'
+      const theme = document.documentElement.dataset.theme
+      document.documentElement.dataset.theme = 'dark'
+      const revokeReply = await desktop.environment({ action: 'revoke-folder', folderId: id })
+      if (!revokeReply.revoked) return 'central revocation failed'
+      const revokedExecution = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: id, mode: 'local-trusted' } })
+      if (revokedExecution.inspection?.folder?.localExecutionAuthorized) return 'execution grant survived revocation'
+      const linkedPath = row.querySelector('.tx small').textContent
+      document.documentElement.dataset.theme = theme
+      document.querySelector('.setm .hd [aria-label=Cerrar]').click()
+      const selector = await until(() => document.querySelector('.selrow .sel'))
+      if (!await until(() => selector.querySelector('[data-folder-warning]')?.title.includes('Confianza revocada'))) return 'selected environment did not show revocation warning'
+      selector.click()
+      const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
+      scratch.click()
+      if (!await until(() => selector.textContent === 'Empezar desde cero' && !selector.querySelector('[data-folder-warning]'))) return 'warning persisted after changing selection'
+      selector.click()
+      const chooseEnvironment = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Entorno de prueba'))
+      chooseEnvironment.click()
+      const selectedTrust = await until(() => document.querySelector('dialog.folder-trust[open]'))
+      if (!selectedTrust) return 'selecting a revoked environment did not require trust'
+      Array.from(selectedTrust.querySelectorAll('button')).find(item => item.textContent === 'Confiar').click()
+      if (!await until(() => selector.textContent.includes('Entorno de prueba') && !selector.querySelector('[data-folder-warning]'))) return 'environment selection not restored'
+      await desktop.environment({ action: 'revoke-folder', folderId: id })
+      if (!await until(() => selector.querySelector('[data-folder-warning]')?.title.includes('Confianza revocada'))) return 'warning missing after revocation'
+      selector.click()
+      const edit = await until(() => document.querySelector('.menu [aria-label="Editar entorno Entorno de prueba"]'))
+      edit.click()
+      const folderRow = await until(() => document.querySelector('.env-edit .ee-folder'))
+      if (!await until(() => folderRow?.textContent.includes('Confianza revocada'))) return 'editor did not display revoked trust'
+      if (folderRow.querySelector('.ee-fs')?.textContent !== linkedPath) return 'editor did not retain folder path'
+      const restore = () => Array.from(folderRow.querySelectorAll('button')).find(item => item.textContent === 'Volver a confiar')
+      restore().click()
+      const prompt = await until(() => document.querySelector('dialog.folder-trust[open]'))
+      if (!prompt || !prompt.textContent.includes('No es un sandbox') || !prompt.textContent.includes('¿Confiás en esta carpeta?')) return 'missing single trust confirmation and execution scope warning'
+      Array.from(prompt.querySelectorAll('button')).find(item => item.textContent === 'Cancelar').click()
+      if (!await until(() => !document.querySelector('dialog.folder-trust') && restore() && !restore().disabled)) return 'cancellation did not leave restore available'
+      if (!folderRow.textContent.includes('Confianza revocada') || !selector.querySelector('[data-folder-warning]')) return 'cancel unexpectedly changed trust'
+      restore().click()
+      const secondPrompt = await until(() => document.querySelector('dialog.folder-trust[open]'))
+      const trust = Array.from(secondPrompt.querySelectorAll('button')).find(item => item.textContent === 'Confiar')
+      trust.click()
+      if (!await until(() => folderRow.querySelector('.ee-status')?.textContent === 'Confiable' && !selector.querySelector('[data-folder-warning]'))) return 'editor or selected environment did not refresh after reauthorization'
+      if (folderRow.querySelector('.ee-fs')?.textContent !== linkedPath || restore()) return 'editor lost link or retained pending action'
+      const editorCancel = Array.from(document.querySelectorAll('.env-edit button')).find(item => item.textContent === 'Cancelar')
+      editorCancel.click()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))
+      const globalNav = await until(() => Array.from(document.querySelectorAll('.snav .row')).find(item => item.textContent === 'Code'))
+      globalNav.click()
+      const restoredRow = await until(() => document.querySelector('[data-folder-id="' + id + '"]'))
+      if (!restoredRow) return 'global registry did not reflect editor recovery'
+      const remove = Array.from(restoredRow.querySelectorAll('button')).find(item => item.textContent === 'Quitar')
+      if (!remove || remove.disabled) return 'folder removal unavailable'
+      remove.click()
+      if (!await until(() => !document.querySelector('[data-folder-id="' + id + '"]'))) return 'removed folder remained visible'
+      if (document.querySelector('dialog.folder-trust[open]') || document.querySelector('[role=alertdialog]')) return 'unexpected removal confirmation'
+      const removed = await desktop.environment({ action: 'folder-registry' })
+      const removedFolder = removed.folderRegistry?.find(item => item.folderId === id)
+      if (!removedFolder?.removed || removedFolder.status.trust !== 'granted' || !removedFolder.workspaces.some(item => item.name === 'Entorno de prueba')) return 'remove changed trust or links'
+      const workspaces = await desktop.environment({ action: 'workspaces' })
+      if (workspaces.workspaceState?.workspaces.find(item => item.name === 'Entorno de prueba')?.folders.length !== 1 || workspaces.workspaceState?.selection.env !== 'Entorno de prueba') return 'remove changed workspace or selection'
+      const add = Array.from(document.querySelectorAll('.cs-folders button')).find(item => item.textContent === 'Agregar carpeta')
+      add.click()
+      if (!await until(() => document.querySelector('[data-folder-id="' + id + '"]'))) return 're-added folder not visible'
+      if (document.querySelector('dialog.folder-trust[open]')) return 'registering from settings requested trust'
+      const after = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: id } })
+      const finalRegistry = await desktop.environment({ action: 'folder-registry' })
+      return after.inspection?.folder?.trust === 'granted' && finalRegistry.folderRegistry?.find(item => item.folderId === id)?.workspaces.some(item => item.name === 'Entorno de prueba') === true
+    })().catch(error => 'revocation flow: ' + error.stack)`)
+    assert.equal(revocation, true)
+    assert.equal(folderPrompts, 5)
+    const secondFolderPath = path.join(profile, 'segunda-carpeta')
+    await mkdir(secondFolderPath)
+    const registeredSecond = await folderRegistry.register(async () => secondFolderPath)
+    assert('folder' in registeredSecond)
+    const secondFolderId = registeredSecond.folder.selection.folderId
+    const multiple = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 100; i++) { const result = predicate(); if (result) return result; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      document.querySelector('.setm .hd [aria-label=Cerrar]').click()
+      const selector = await until(() => document.querySelector('.selrow .sel'))
+      selector.click()
+      const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
+      scratch.click()
+      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
+      selector.click()
+      const first = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === ${JSON.stringify(path.basename(profile))}))
+      if (!first) return 'first folder not listed'
+      first.click()
+      if (!await until(() => selector.textContent.includes(${JSON.stringify(path.basename(profile))}))) return 'first folder not selected'
+      selector.click()
+      const rootMenu = await until(() => document.querySelector('.menu.code-selector-menu'))
+      const labels = Array.from(rootMenu.querySelectorAll('.mi')).map(item => item.querySelector('.txt')?.textContent)
+      if (!rootMenu.textContent.includes('Recientes') || labels.indexOf('Carpetas') >= labels.indexOf('Repositorios') || labels.indexOf('Repositorios') >= labels.indexOf('Entornos') || labels.at(-1) !== 'Abrir una carpeta') return 'context menu structure changed'
+      Array.from(rootMenu.querySelectorAll('.mi')).find(item => item.textContent === 'Carpetas').click()
+      const second = await until(() => Array.from(document.querySelectorAll('.msub .mi-row')).find(item => item.textContent.includes('segunda-carpeta')))
+      if (!second) return 'untrusted folder missing from selector'
+      second.querySelector('[aria-label="Agregar a esta sesión"]').click()
+      const prompt = await until(() => document.querySelector('dialog.folder-trust[open]'))
+      if (!prompt) return 'missing trust for second folder'
+      Array.from(prompt.querySelectorAll('button')).find(item => item.textContent === 'Confiar').click()
+      if (!await until(() => selector.textContent.includes('2 carpetas'))) return 'multiple selection label not updated'
+      const selected = await desktop.environment({ action: 'workspaces' })
+      if (selected.workspaceState?.selection.folderIds?.length !== 2 || !selected.workspaceState.selection.folderIds.includes(${JSON.stringify(secondFolderId)})) return 'multiple selection was not persisted'
+      selector.click()
+      const row = await until(() => Array.from(document.querySelectorAll('.menu .mi-row')).find(item => item.textContent.includes('segunda-carpeta')))
+      row.querySelector('[aria-label="Quitar de esta sesión"]').click()
+      if (!await until(() => selector.textContent.includes(${JSON.stringify(path.basename(profile))}) && !selector.textContent.includes('2 carpetas'))) return 'removing a session folder failed'
+      const trust = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: ${JSON.stringify(secondFolderId)} } })
+      return trust.inspection?.folder?.trust === 'granted'
+    })().catch(error => 'multiple: ' + error.stack)`)
+    assert.equal(multiple, true)
+    assert.equal(folderPrompts, 6)
+    const locationMenu = await window.webContents.executeJavaScript(`(async () => {
+      const selector = document.querySelector('.code-selectors > .sel:nth-child(2)')
+      selector.click()
+      await new Promise(resolve => setTimeout(resolve, 80))
+      const menu = document.querySelector('.menu.code-selector-menu')
+      const labels = Array.from(menu.querySelectorAll('.mi')).map(item => item.querySelector('.txt')?.textContent)
+      const check = menu.querySelector('.mi .chk')?.closest('.mi')?.querySelector('.txt')?.textContent
+      const branch = Array.from(menu.querySelectorAll('.mi')).find(item => item.querySelector('.txt')?.textContent === 'Rama')
+      branch.click()
+      await new Promise(resolve => setTimeout(resolve, 80))
+      const retained = Array.from(document.querySelectorAll('.msub .mi')).some(item => item.textContent.includes('Worktree'))
+      window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))
+      return labels.join('|') === 'Local|Nube|Agregar conexión SSH|Otras máquinas|Rama' && check === 'Local' && retained
+    })()`)
+    assert.equal(locationMenu, true)
+    if (process.argv.includes('--show-code-selectors')) {
+      await window.webContents.executeJavaScript(`(async () => {
+        document.querySelector('.code-selectors > .sel').click()
+        const until = async predicate => { for (let i=0;i<100;i++) { const result=predicate(); if(result)return result; await new Promise(r=>setTimeout(r,30)) } }
+        const row=await until(()=>Array.from(document.querySelectorAll('.menu .mi-row')).find(el=>el.textContent.includes('segunda-carpeta')))
+        row.querySelector('[aria-label="Agregar a esta sesión"]').click()
+        await until(()=>document.querySelector('.code-selectors > .sel')?.textContent.includes('2 carpetas'))
+      })()`)
+      window.setTitle('CAS — prueba visual de selectores')
+      window.show()
+      await window.webContents.executeJavaScript(`document.documentElement.dataset.theme='light'; document.querySelector('.code-selectors > .sel').click()`)
+      console.log('Ventana de prueba visual lista')
+      await new Promise(resolve => setTimeout(resolve, 90000))
+    }
+    console.log('Selección múltiple de carpetas en Electron, confianza única y retiro de una raíz de sesión OK')
+    console.log('E3.3: administración global, confirmación, cancelación, revocación y nueva confianza en Electron OK')
     console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')
     process.exitCode = 0
   } finally {

@@ -5,6 +5,7 @@ import { Sidebar, Titlebar } from './components/Shell'
 import { ModalHost } from './components/Modals'
 import { MenuHost, Toasts } from './components/ui'
 import { AttachmentPreviewHost } from './components/Attachments'
+import { FolderTrustHost } from './components/FolderTrust'
 import { back, closeMenu, createConv, forward, getState, go, isNarrow, openModal, set, toggleSidebar, togglePanel, useS } from './store'
 import { ProjectView } from './views/Project'
 import { ChatHome, CodeHome, ConvView, DuetHome, Explore, Library, Plugins, Projects, Scheduled } from './views/Views'
@@ -36,6 +37,6 @@ export default function App() {
   return <div className="app" onContextMenu={e => { if (!(e.target as HTMLElement).closest('.item')) e.preventDefault() }}>
     <Titlebar /><Sidebar />
     <div className="maincol"><main className="main">{body}</main>{view.n === 'conv' && mode === 'code' && <Activity cid={view.id} />}<Panel /></div>
-    <MenuHost /><ModalHost /><AttachmentPreviewHost /><Toasts />
+    <MenuHost /><ModalHost /><AttachmentPreviewHost /><Toasts /><FolderTrustHost />
   </div>
 }

@@ -4,7 +4,7 @@ import { looksLikeChatImage, type ChatAttachment, type ChatUpload } from './chat
 import type { PersistenceBridge, UiState } from './persistence-contract'
 import { useRef, useSyncExternalStore } from 'react'
 import type { Block, Conv, Kind, MenuItem, MenuState, Modal, Mode, Msg, PanelTab, PFile, Project, Theme, View } from './types'
-import { PLUGINS, mkProject } from './data'
+import { ENVIRONMENTS, PLUGINS, mkProject } from './data'
 
 export interface ChatDraftFile { id: string; name: string; file: File; url?: string; text?: string }
 
@@ -17,7 +17,7 @@ export interface State {
   running: Record<string, boolean>; drafts: Record<string, string>
   chatDraftFiles: Record<string, ChatDraftFile[]>
   collapsed: Record<string, boolean>
-  defaults: { model: string; effort: string; perm: string; where: string; env: string }
+  defaults: { model: string; effort: string; perm: string; where: string; env: string; folder?: string; folderId?: string; folderIds?: string[]; workspaceId?: string }
   prefs: Record<string, any>
   scheduled: { id: string; name: string; when: string; on: boolean }[]
   unread: boolean; panelFull: boolean
@@ -27,7 +27,7 @@ const defaults: State = {
   sidebarW: Math.min(420, Math.max(260, Math.round(innerWidth * 0.19))), w: innerWidth, maximized: false,
   convs: [], projects: [], plugins: [],
   panel: { open: false, w: 480, tabs: [], active: null }, modal: null, menu: null, toasts: [], running: {}, drafts: {}, chatDraftFiles: {},
-  collapsed: { pinned: false, recents: false }, defaults: { model: '', effort: '', perm: 'Automático', where: 'Local', env: 'web-app' },
+  collapsed: { pinned: false, recents: false }, defaults: { model: '', effort: '', perm: 'Automático', where: 'Local', env: 'Sin proyecto' },
   prefs: { uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
     virtual: true, scrollSend: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
     startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', work: 'Seleccionar', twoStep: false, breaks: true },
@@ -50,6 +50,9 @@ export async function initStore() {
   if (stored) state = {
     ...defaults, ...stored, prefs: { ...defaults.prefs, ...stored.prefs },
     defaults: { ...defaults.defaults, ...stored.defaults }, w: innerWidth,
+  }
+  if (ENVIRONMENTS.includes(state.defaults.env) && !state.defaults.folderId && !state.prefs.envs?.some((env: { name: string }) => env.name === state.defaults.env)) {
+    state = { ...state, defaults: { ...state.defaults, env: 'Sin proyecto' } }
   }
   canPersist = true
   return result.enabledModels ?? []
@@ -117,9 +120,9 @@ export function toast(text: string) {
 export const openModal = (m: Modal) => set({ modal: m, menu: null })
 export const closeModal = () => set({ modal: null })
 export const closeMenu = () => set({ menu: null })
-export function openMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[], w = 260, up = false) {
-  if (anchor instanceof HTMLElement) { const r = anchor.getBoundingClientRect(); set({ menu: { x: r.left, y: up ? r.top - 8 : r.bottom + 8, w, items, anchor, up } }) }
-  else set({ menu: { x: anchor.x, y: anchor.y, w, items } })
+export function openMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[], w = 260, up = false, compact = false) {
+  if (anchor instanceof HTMLElement) { const r = anchor.getBoundingClientRect(); set({ menu: { x: r.left, y: up ? r.top - 8 : r.bottom + (compact ? 6 : 8), w, items, anchor, up, compact } }) }
+  else set({ menu: { x: anchor.x, y: anchor.y, w, items, compact } })
 }
 export const panelVisible = (s: State) => isNarrow(s) ? s.panelFull : s.panel.open
 export function togglePanel(tab?: PanelTab) {
@@ -136,7 +139,7 @@ export function createConv(kind: Kind, init: Partial<Conv> = {}) {
   const runtime = init.runtime ?? (kind === 'chat' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
   const id = runtime === 'pi' ? crypto.randomUUID() : uid()
   const c: Conv = { id, kind, title: 'Nueva conversación', runtime, msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
-    ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, branch: 'main' } : {}), ...init }
+    ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, folder: s.defaults.folder, folderId: s.defaults.folderId, folderIds: s.defaults.folderIds, workspaceId: s.defaults.workspaceId, branch: 'main' } : {}), ...init }
   set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
 }
 export function deleteConv(id: string) {
