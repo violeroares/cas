@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createEditTool, createFindTool, createLsTool, createWriteTool } from '@earendil-works/pi-coding-agent'
 import { openDatabase } from '../electron/database'
 import { environmentRequest, validEnvironmentRequest } from '../electron/environment-ipc'
 import { localFolders } from '../electron/local-folders'
+import { createLocalFileTools } from '../electron/local-file-tools'
 import { restrictedFileOperations, scopedPathComponents } from '../electron/restricted-file-tools'
 import { workspaces } from '../electron/workspaces'
 import { LOCAL_ENVIRONMENT_ID } from '../src/environment-contract'
@@ -89,6 +90,41 @@ try {
   assert(!validEnvironmentRequest({ action: 'read-file', execution, path: 'inside.txt' }))
   assert(!validEnvironmentRequest({ action: 'inspect', execution: { ...execution, grant: true } }))
 
+  // E3.5.3 exercises the actual Pi tools in Local trusted, without exposing them via IPC.
+  await writeFile(path.join(other, 'other.txt'), 'second root')
+  await link(path.join(outside, 'secret.txt'), path.join(root, 'hardlink.txt'))
+  const direct = createLocalFileTools(await spaces.bindLocalFileScopes({ folderId }))
+  const multi = createLocalFileTools(await spaces.bindLocalFileScopes({ folderIds: [folderId, otherId] }))
+  const multiWorkspace = await spaces.save({ name: 'Múltiple', folders: [{ folderId }, { folderId: otherId }] })
+  const named = createLocalFileTools(await spaces.bindLocalFileScopes({ workspaceId: multiWorkspace }))
+  assert.equal(direct.cwd, scope.root.path)
+  const [read, writeLocal, editFile, list, search] = direct.tools
+  assert.match(JSON.stringify(await read.execute('r', { path: 'inside.txt' })), /inside fixture/)
+  await writeLocal.execute('w', { path: 'nested/new.txt', content: 'created' })
+  await editFile.execute('e', { path: 'nested/new.txt', edits: [{ oldText: 'created', newText: 'edited' }] })
+  assert.equal(await readFile(path.join(root, 'nested', 'new.txt'), 'utf8'), 'edited')
+  assert.match(JSON.stringify(await list.execute('l', { path: '.' })), /nested/)
+  assert.match(JSON.stringify(await search.execute('f', { pattern: '*.txt' })), /nested\/new\.txt/)
+  assert.doesNotMatch(JSON.stringify(await search.execute('f-link', { pattern: '*.txt' })), /hardlink|secret/)
+  for (const invalid of ['escape/secret.txt', 'hardlink.txt', '../outside/secret.txt', path.join(outside, 'secret.txt')]) {
+    await assert.rejects(read.execute('denied-read', { path: invalid }))
+    await assert.rejects(writeLocal.execute('denied-write', { path: invalid, content: 'forbidden' }))
+  }
+  await assert.rejects(search.execute('escape-pattern', { pattern: '../outside/*' }))
+  await assert.rejects(direct.tools[0].execute('other-denied', { path: path.join(other, 'other.txt') }))
+  for (const selection of [multi, named]) {
+    assert.equal(selection.cwd, scope.root.path)
+    assert.match(JSON.stringify(await selection.tools[0].execute('other', { path: path.join(other, 'other.txt') })), /second root/)
+  }
+  await assert.rejects(spaces.bindLocalFileScopes({ folderIds: [folderId, 'unknown'] }))
+  await assert.rejects(spaces.bindLocalFileScopes({}))
+  const aborted = AbortSignal.abort()
+  await assert.rejects(writeLocal.execute('cancelled', { path: 'cancelled.txt', content: 'no' }, aborted))
+  await assert.rejects(stat(path.join(root, 'cancelled.txt')), { code: 'ENOENT' })
+  assert.equal(await readFile(path.join(outside, 'secret.txt'), 'utf8'), 'outside fixture')
+  await spaces.save({ name: 'Múltiple', folders: [{ folderId }] }, multiWorkspace)
+  await assert.rejects(named.tools[0].execute('unlinked', { path: path.join(other, 'other.txt') }), /vínculo/)
+
   // Rename and branch preferences preserve identity. Removing and restoring a link cannot revive an old scope.
   await spaces.save({ name: 'Renombrado', folders: [{ folderId, branch: 'main' }] }, workspaceId)
   await scope.verify()
@@ -102,6 +138,7 @@ try {
   // Global revocation invalidates scopes in every linked workspace, including after explicit reauthorization.
   const verificationInFlight = assert.rejects(current.verify(), /confianza/)
   assert(folders.revoke(folderId))
+  await assert.rejects(read.execute('revoked', { path: 'inside.txt' }), /confianza/)
   await verificationInFlight
   await assert.rejects(current.verify(), /confianza/)
   await assert.rejects(shared.verify(), /confianza/)
@@ -112,17 +149,22 @@ try {
   await assert.rejects(shared.verify(), /confianza/)
   const fresh = await spaces.bindFolderScope(execution)
   await fresh.verify()
+  await assert.rejects(read.execute('old-scope', { path: 'inside.txt' }), /confianza/)
+  const freshTools = createLocalFileTools(await spaces.bindLocalFileScopes({ folderId }))
+  assert.match(JSON.stringify(await freshTools.tools[0].execute('restored', { path: 'inside.txt' })), /inside fixture/)
 
   // Simulate replacing the authorized root by a real junction to another directory.
   await rename(root, path.join(profile, 'old-root'))
   await symlink(outside, root, linkType)
   await assert.rejects(fresh.verify(), /confianza/)
+  await assert.rejects(freshTools.tools[0].execute('changed-root', { path: 'secret.txt' }), /confianza/)
   await assert.rejects(spaces.bindFolderScope(execution), /confianza/)
   await assert.rejects(restrictedFileOperations(fresh).write.writeFile(path.join(fresh.root.path, 'secret.txt'), 'forbidden'), /confianza/)
   assert.equal(await readFile(path.join(outside, 'secret.txt'), 'utf8'), 'outside fixture')
   spaces.remove(workspaceId)
   await assert.rejects(fresh.verify(), /vínculo/)
   console.log(`E3.4: alcance, rutas, revocación, operaciones nativas Pi denegadas y enlaces ${linkType} reales OK (herramientas deshabilitadas)`)
+  console.log('E3.5.3: operaciones nativas Local confiable, selección individual/múltiple/entorno, enlaces y revocación OK')
 } finally {
   db.close()
   if (path.dirname(profile) === temp && path.basename(profile).startsWith('cas-restricted-files-test-')) await rm(profile, { recursive: true, force: true })
