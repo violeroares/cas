@@ -22,6 +22,7 @@ function Items({ items, depth, onSub }: { items: MenuItem[]; depth: number; onSu
     if (it.search) return <label key="search" className="msearch"><Icon n="search" s={15} /><input ref={el => { if (el && !el.dataset.f) { el.dataset.f = "1"; setTimeout(() => el.focus(), 40) } }} aria-label={it.label ?? 'Buscar'} placeholder={it.label ?? 'Buscar'} value={q} onChange={e => setQ(e.target.value)} /></label>
     if (it.note) return <div key={i} className="mnote">{it.note}</div>
     const button = <button key={i} className={'mi' + (it.sub ? ' two' : '') + (it.danger ? ' danger' : '') + (it.actions ? ' has-acts' : '')} disabled={it.disabled}
+      title={it.title}
       aria-haspopup={it.items ? true : undefined}
       onKeyDown={event => {
         if (it.items && event.key === 'ArrowRight') {
@@ -97,10 +98,10 @@ export function MenuHost() {
   }, [m])
   if (!m) return null
   return <>
-    <div ref={ref} className="menu" style={{ width: m.w, left: pos?.left ?? m.x, top: pos?.top ?? m.y, visibility: pos ? 'visible' : 'hidden' }} onContextMenu={e => e.preventDefault()}>
+    <div ref={ref} className={'menu' + (m.compact ? ' code-selector-menu' : '')} style={{ width: m.w, left: pos?.left ?? m.x, top: pos?.top ?? m.y, visibility: pos ? 'visible' : 'hidden' }} onContextMenu={e => e.preventDefault()}>
       <Items items={m.items} depth={0} onSub={(el, it) => { if (!el || !it) return setSub(null); const r = el.getBoundingClientRect(); setSub({ it, x: 0, y: r.top - 6, al: r.left, ar: r.right }) }} />
     </div>
-    {sub && <div ref={subRef} className="msub" style={{ left: subPos?.left ?? sub.ar + 4, top: subPos?.top ?? sub.y, visibility: subPos ? 'visible' : 'hidden', maxHeight: innerHeight - 16, overflow: 'auto' }}><Items items={sub.it.items!} depth={1} onSub={() => {}} /></div>}
+    {sub && <div ref={subRef} className={'msub' + (m.compact ? ' code-selector-menu' : '')} style={{ width: sub.it.submenuWidth, left: subPos?.left ?? sub.ar + 4, top: subPos?.top ?? sub.y, visibility: subPos ? 'visible' : 'hidden', maxHeight: m.compact ? Math.min(innerHeight - 16, 360) : innerHeight - 16, overflow: 'auto' }}><Items items={sub.it.items!} depth={1} onSub={() => {}} /></div>}
   </>
 }
 export function Overlay({ children, onClose, cls }: { children: ReactNode; onClose?: () => void; cls?: string }) {

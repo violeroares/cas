@@ -12,6 +12,8 @@ interface FolderRow {
   trusted_at: number | null
   revoked_at: number | null
   trust_revision: number
+  pinned: number
+  removed: number
 }
 
 /** Main-only identity snapshot. Trust is a prerequisite, not an effective tool permission. */
@@ -46,8 +48,11 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
   const find = db.prepare('SELECT * FROM local_folders WHERE path = ? AND file_identity = ?')
   const byId = db.prepare('SELECT * FROM local_folders WHERE id = ?')
   const insert = db.prepare('INSERT OR IGNORE INTO local_folders (id, path, file_identity) VALUES (?, ?, ?)')
-  const trust = db.prepare('UPDATE local_folders SET trusted_at = ?, revoked_at = NULL, trust_revision = trust_revision + 1 WHERE id = ? AND trusted_at IS NULL AND trust_revision = ?')
+  const trust = db.prepare('UPDATE local_folders SET trusted_at = ?, revoked_at = NULL, removed = 0, trust_revision = trust_revision + 1 WHERE id = ? AND trusted_at IS NULL AND trust_revision = ?')
   const revoke = db.prepare('UPDATE local_folders SET trusted_at = NULL, revoked_at = ?, trust_revision = trust_revision + 1 WHERE id = ?')
+  const pin = db.prepare('UPDATE local_folders SET pinned = ? WHERE id = ? AND removed = 0')
+  const hide = db.prepare('UPDATE local_folders SET removed = 1 WHERE id = ? AND removed = 0')
+  const register = db.prepare('UPDATE local_folders SET removed = 0 WHERE id = ? AND removed = 1')
   let selecting = false
   let generation = 0
 
@@ -87,22 +92,32 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
       notifyChanged()
       return true
     },
+    pin(folderId: string, pinned: boolean): boolean {
+      if (!pin.run(pinned ? 1 : 0, folderId).changes) return false
+      notifyChanged()
+      return true
+    },
+    remove(folderId: string): boolean {
+      if (!hide.run(folderId).changes) return false
+      notifyChanged()
+      return true
+    },
     async registry(): Promise<FolderRegistryItem[]> {
       const started = generation
-      const rows = db.prepare('SELECT * FROM local_folders ORDER BY path, id').all() as unknown as FolderRow[]
+      const rows = db.prepare('SELECT * FROM local_folders ORDER BY pinned DESC, path, id').all() as unknown as FolderRow[]
       const linked = db.prepare('SELECT w.id, w.name FROM workspaces w JOIN workspace_folders f ON f.workspace_id = w.id WHERE f.folder_id = ? ORDER BY w.name')
       const result: FolderRegistryItem[] = []
       for (const row of rows) {
         const status = await service.inspect(row.id)
         const latest = byId.get(row.id) as unknown as FolderRow | undefined
         if (!latest) continue
-        result.push({ folderId: row.id, path: row.path, status, canRevoke: latest.trusted_at !== null, workspaces: linked.all(row.id) as unknown as { id: string; name: string }[] })
+        result.push({ folderId: row.id, path: row.path, status, canRevoke: latest.trusted_at !== null, pinned: latest.pinned === 1, removed: latest.removed === 1, workspaces: linked.all(row.id) as unknown as { id: string; name: string }[] })
       }
-      return started === generation ? result : service.registry()
+      return started === generation ? result.sort((a, b) => Number(b.pinned) - Number(a.pinned)) : service.registry()
     },
     async trustedFolders(): Promise<SelectedFolder[]> {
       const started = generation
-      const rows = db.prepare('SELECT * FROM local_folders WHERE trusted_at IS NOT NULL ORDER BY path').all() as unknown as FolderRow[]
+      const rows = db.prepare('SELECT * FROM local_folders WHERE trusted_at IS NOT NULL ORDER BY pinned DESC, path, id').all() as unknown as FolderRow[]
       const result = []
       for (const row of rows) {
         const status = await service.inspect(row.id)
@@ -115,7 +130,10 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
       if (!row) return { error: 'Carpeta desconocida.' }
       return service.select(async () => row.path, confirm, active, folderId)
     },
-    async select(pick: () => Promise<string | null>, confirm: (canonical: string) => Promise<boolean>, active = () => true, expectedId?: string): Promise<EnvironmentReply> {
+    async register(pick: () => Promise<string | null>, active = () => true): Promise<EnvironmentReply> {
+      return service.select(pick, async () => false, active, undefined, true)
+    },
+    async select(pick: () => Promise<string | null>, confirm: (canonical: string) => Promise<boolean>, active = () => true, expectedId?: string, registerOnly = false): Promise<EnvironmentReply> {
       if (selecting) return { error: 'Ya hay una selección de carpeta en curso.' }
       selecting = true
       const started = generation
@@ -126,10 +144,10 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
         const selected = await identifyFolder(chosen)
         if (!valid()) return { cancelled: true }
         // Restoring an existing link must never register or authorize a replacement identity.
-        if (!expectedId) insert.run(randomUUID(), selected.path, selected.identity)
+        const inserted = !expectedId ? insert.run(randomUUID(), selected.path, selected.identity).changes : 0
         const row = find.get(selected.path, selected.identity) as unknown as FolderRow | undefined
         if (!row || expectedId && row.id !== expectedId) return { error: 'La identidad de la carpeta cambió. Volvé a elegirla para registrar la nueva identidad.' }
-        if (row.trusted_at === null && !await confirm(selected.path)) return { cancelled: true }
+        if (!registerOnly && row.trusted_at === null && !await confirm(selected.path)) return { cancelled: true }
         const current = await identifyFolder(chosen)
         if (!valid()) return { cancelled: true }
         if (current.path !== selected.path || current.identity !== selected.identity) {
@@ -137,11 +155,13 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
         }
         const latest = byId.get(row.id) as unknown as FolderRow | undefined
         if (!latest || latest.trust_revision !== row.trust_revision) return { cancelled: true }
-        if (row.trusted_at === null) {
+        if (registerOnly) {
+          if (register.run(row.id).changes || inserted) notifyChanged()
+        } else if (row.trusted_at === null) {
           if (!trust.run(Date.now(), row.id, row.trust_revision).changes) return { cancelled: true }
           generation++
           notifyChanged()
-        } else if (expectedId) notifyChanged()
+        } else if (register.run(row.id).changes || expectedId) notifyChanged()
         return { folder: { selection: { environmentId: LOCAL_ENVIRONMENT_ID, folderId: row.id }, path: row.path } }
       } catch {
         return { error: 'No se pudo verificar o guardar la carpeta local.' }

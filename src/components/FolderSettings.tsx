@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
-import { canRestoreFolderTrust, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, restoreFolderTrust, revokeFolderTrust } from '../environment'
+import { folderRegistry, onFolderTrustInvalidated, pickLocalFolder, pinLocalFolder, workspaceOperation } from '../environment'
 import type { FolderRegistryItem } from '../environment-contract'
 import { toast } from '../store'
+import { Toggle } from './ui'
+import './code-settings.css'
+
+// Carpetas de Configuración → Code, con el diseño de Claude Desktop. La lista y Agregar carpeta
+// leen el registro real (Main, E3.2). Worktree y Máximo de sesiones son
+// solo diseño: se muestran sin acción ni resultados simulados hasta que se conecten.
+const TRUST_NOTE = 'La confianza de una carpeta autoriza Local confiable con los permisos de tu usuario del sistema operativo. Local aislado todavía no está disponible. Compartir información con proveedores externos requiere una autorización independiente.'
+const LISTED = 5
 
 export function FolderSettings() {
   const [items, setItems] = useState<FolderRegistryItem[]>()
   const [error, setError] = useState(false)
-  const [confirm, setConfirm] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [all, setAll] = useState(false)
   const generation = useRef(0)
-  const actions = useRef<Record<string, HTMLButtonElement | null>>({})
   const refresh = useCallback(async () => {
     const request = ++generation.current
     try {
-      const result = await folderRegistry()
+      const result = (await folderRegistry()).filter(item => !item.removed)
       if (request === generation.current) { setItems(result); setError(false) }
     } catch { if (request === generation.current) { setItems(undefined); setError(true) } }
   }, [])
@@ -23,38 +30,49 @@ export function FolderSettings() {
     const unsubscribe = onFolderTrustInvalidated(() => { void refresh() })
     return () => { generation.current++; unsubscribe?.() }
   }, [refresh])
-  const cancel = (id: string) => { setConfirm(undefined); requestAnimationFrame(() => actions.current[id]?.focus()) }
-  const revoke = async (id: string) => {
-    if (busy || confirm !== id) return
-    setBusy(true)
-    try { await revokeFolderTrust(id); setConfirm(undefined); await refresh() }
-    catch { toast('No se pudo revocar la confianza de la carpeta.') }
-    finally { setBusy(false) }
-  }
-  const restore = async (id: string) => {
+  // El registro en Configuración no concede confianza.
+  const add = async () => {
     if (busy) return
     setBusy(true)
-    try { if (await restoreFolderTrust(id)) await refresh() }
+    try { if (await pickLocalFolder(true)) await refresh() }
     finally { setBusy(false) }
   }
-  return <section aria-label="Carpetas confiables">
-    <h3>Carpetas confiables</h3>
-    <p style={{ color: 'var(--muted)', fontSize: 13, margin: '0 0 12px' }}>La confianza de una carpeta autoriza Local confiable con los permisos de tu usuario del sistema operativo. Local aislado todavía no está disponible. Compartir información con proveedores externos requiere una autorización independiente.</p>
+  const togglePin = async (item: FolderRegistryItem) => {
+    if (busy) return
+    setBusy(true)
+    try { await pinLocalFolder(item.folderId, !item.pinned); await refresh() }
+    catch { toast('No se pudo guardar la fijación de la carpeta.') }
+    finally { setBusy(false) }
+  }
+  const remove = async (item: FolderRegistryItem) => {
+    if (busy) return
+    setBusy(true)
+    try { if (await workspaceOperation({ action: 'remove-folder', folderId: item.folderId })) await refresh() }
+    finally { setBusy(false) }
+  }
+  const ordered = items ? [...items.filter(item => item.pinned), ...items.filter(item => !item.pinned)] : []
+  const shown = all ? ordered : ordered.slice(0, LISTED)
+  const pending = ' (todavía no disponible)'
+  return <section className="cs-folders" aria-label="Carpetas">
+    <div className="cs-fhead">
+      <div className="tx"><span className="cs-ftitle">Carpetas<button type="button" className="ib cs-help" data-tip={TRUST_NOTE} aria-label={TRUST_NOTE}><Icon n="help" s={13} /></button></span>
+        {!!items?.length && <small>{Math.min(LISTED, items.length)} de {items.length} en la lista</small>}</div>
+      <button className="btn" disabled={busy} onClick={() => void add()}>Agregar carpeta</button>
+    </div>
     {error ? <div className="setrow"><span className="tx">No se pudo consultar el registro.</span><button className="btn" onClick={() => void refresh()}>Reintentar</button></div> :
-      !items ? <div className="empty">Cargando carpetas…</div> : !items.length ? <div className="empty">Todavía no hay carpetas registradas.</div> : items.map(item => {
-        const name = item.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || item.path
-        return <div className="setrow" key={item.folderId} data-folder-id={item.folderId}>
-          <Icon n="folder" s={18} />
-          <div className="tx" style={{ overflowWrap: 'anywhere' }}><b>{name}</b><small>{item.path}</small><small>{folderStatusLabel(item.status)}</small>
-            <small>Entornos vinculados: {item.workspaces.length ? item.workspaces.map(workspace => workspace.name).join(', ') : 'Ninguno'}</small>
-            {confirm === item.folderId && <div role="alertdialog" aria-label="Confirmar revocación de confianza" style={{ marginTop: 10 }}>
-              <p style={{ margin: '0 0 8px', color: 'var(--muted)' }}>La revocación afecta a todos los entornos y modos de trabajo que utilizan esta carpeta. Los archivos y los vínculos se conservan. Para recuperar la confianza tendrás que confirmarla nuevamente.</p>
-              <div className="acts3"><button className="btn" autoFocus disabled={busy} onClick={() => cancel(item.folderId)}>Cancelar</button><button className="btn danger" disabled={busy} onClick={() => void revoke(item.folderId)}>Confirmar revocación</button></div>
-            </div>}
+      !items ? <div className="empty">Cargando carpetas…</div> : !items.length ? <div className="empty">Todavía no hay carpetas registradas.</div> : <>
+        <div className="cs-fgrid cs-fth" aria-hidden="true"><span>Carpeta</span><span>Worktree</span><span>Máximo de sesiones</span><span /><span /></div>
+        {shown.map(item => {
+          const name = item.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || item.path
+          return <div className="cs-fgrid cs-frow" key={item.folderId} data-folder-id={item.folderId}>
+            <div className="tx"><span className="cs-fname"><span>{name}</span>{item.pinned && <em>Fijado</em>}</span><small title={item.path}>{item.path}</small></div>
+            <span><Toggle on={false} disabled label={'Worktree para ' + name + pending} onChange={() => {}} /></span>
+            <span><button type="button" className="cs-max" disabled aria-label={'Máximo de sesiones para ' + name + pending}>Predeterminado</button></span>
+            <span><button type="button" className={'ib cs-pin' + (item.pinned ? ' on' : '')} disabled={busy} aria-pressed={item.pinned} aria-label={(item.pinned ? 'Desfijar ' : 'Fijar ') + name} onClick={() => void togglePin(item)}><Icon n={item.pinned ? 'pinFill' : 'pin'} s={16} /></button></span>
+            <span><button type="button" className="btn" disabled={busy} aria-label={'Quitar ' + name} onClick={() => void remove(item)}>Quitar</button></span>
           </div>
-          {item.canRevoke && confirm !== item.folderId && <button ref={element => { actions.current[item.folderId] = element }} className="btn danger" disabled={busy} onClick={() => setConfirm(item.folderId)}>Revocar confianza</button>}
-          {canRestoreFolderTrust(item.status) && <button className="btn" disabled={busy || !!confirm} onClick={() => void restore(item.folderId)}>Volver a confiar</button>}
-        </div>
-      })}
+        })}
+        {!all && items.length > LISTED && <button type="button" className="cs-more" onClick={() => setAll(true)}>Mostrar todo</button>}
+      </>}
   </section>
 }

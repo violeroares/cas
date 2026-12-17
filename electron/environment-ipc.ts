@@ -11,6 +11,7 @@ const uuid = (value: unknown): value is string =>
 
 const only = (value: Record<string, unknown>, keys: string[]) =>
   Object.keys(value).every(key => keys.includes(key))
+const folderIds = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 1000 && value.every(uuid) && new Set(value).size === value.length
 
 function validDraft(value: unknown) {
   const draft = record(value)
@@ -32,8 +33,10 @@ function validDraft(value: unknown) {
 export function validEnvironmentRequest(value: unknown): value is EnvironmentRequest {
   const request = record(value)
   if (!Object.hasOwn(request, 'action')) return false
-  if (request.action === 'snapshot' || request.action === 'select-folder' || request.action === 'trusted-folders' || request.action === 'folder-registry' || request.action === 'workspaces') return only(request, ['action'])
-  if (request.action === 'revoke-folder' || request.action === 'reauthorize-folder') return only(request, ['action', 'folderId']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId)
+  if (request.action === 'snapshot' || request.action === 'select-folder' || request.action === 'register-folder' || request.action === 'trusted-folders' || request.action === 'folder-registry' || request.action === 'workspaces') return only(request, ['action'])
+  if (request.action === 'authorize-folders') return only(request, ['action', 'folderIds']) && folderIds(request.folderIds)
+  if (request.action === 'revoke-folder' || request.action === 'reauthorize-folder' || request.action === 'remove-folder') return only(request, ['action', 'folderId']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId)
+  if (request.action === 'pin-folder') return only(request, ['action', 'folderId', 'pinned']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId) && Object.hasOwn(request, 'pinned') && typeof request.pinned === 'boolean'
   if (request.action === 'create-workspace') return only(request, ['action', 'draft']) && validDraft(request.draft)
   if (request.action === 'update-workspace') return only(request, ['action', 'workspaceId', 'draft']) && uuid(request.workspaceId) && validDraft(request.draft)
   if (request.action === 'delete-workspace') return only(request, ['action', 'workspaceId']) && uuid(request.workspaceId)
@@ -41,16 +44,17 @@ export function validEnvironmentRequest(value: unknown): value is EnvironmentReq
   if (request.action === 'select-workspace') {
     const selection = record(request.selection)
     return only(request, ['action', 'selection']) && Object.hasOwn(request, 'selection') && request.selection !== null && typeof request.selection === 'object' && !Array.isArray(request.selection) &&
-      only(selection, ['workspaceId', 'folderId']) && (Object.keys(selection).length === 0 && selection.workspaceId === undefined && selection.folderId === undefined || Object.keys(selection).length === 1 &&
-        (Object.hasOwn(selection, 'workspaceId') && uuid(selection.workspaceId) && selection.folderId === undefined || Object.hasOwn(selection, 'folderId') && uuid(selection.folderId) && selection.workspaceId === undefined))
+      only(selection, ['workspaceId', 'folderId', 'folderIds']) && (Object.keys(selection).length === 0 || Object.keys(selection).length === 1 &&
+        (Object.hasOwn(selection, 'workspaceId') && uuid(selection.workspaceId) || Object.hasOwn(selection, 'folderId') && uuid(selection.folderId) || Object.hasOwn(selection, 'folderIds') && folderIds(selection.folderIds)))
   }
   if (request.action !== 'inspect' || !only(request, ['action', 'execution', 'inference'])) return false
 
   const execution = record(request.execution)
   if (!Object.hasOwn(request, 'execution') || !Object.hasOwn(execution, 'environmentId') ||
-      !only(execution, ['environmentId', 'folderId', 'workspaceId', 'mode']) ||
+      !only(execution, ['environmentId', 'folderId', 'folderIds', 'workspaceId', 'mode']) ||
       !(execution.environmentId === LOCAL_ENVIRONMENT_ID || uuid(execution.environmentId)) ||
       (execution.mode !== undefined && execution.mode !== 'local-trusted' && execution.mode !== 'local-isolated') ||
+      (execution.folderIds !== undefined && (!folderIds(execution.folderIds) || execution.workspaceId !== undefined || execution.folderId !== undefined && !execution.folderIds.includes(String(execution.folderId)))) ||
       (execution.folderId !== undefined && !uuid(execution.folderId)) || (execution.workspaceId !== undefined && !uuid(execution.workspaceId))) return false
 
   if (request.inference === undefined) return true
@@ -79,6 +83,20 @@ function localEnvironment(): EnvironmentDescription {
 type FolderService = ReturnType<typeof localFolders>
 type FolderDialogs = { pick: () => Promise<string | null>; confirm: (canonical: string) => Promise<boolean>; active?: () => boolean }
 
+async function authorizeFolders(ids: string[], folders: FolderService, dialogs?: FolderDialogs): Promise<EnvironmentReply> {
+  const selected = []
+  for (const folderId of ids) {
+    const root = await folders.trustedRoot(folderId)
+    if (root) { selected.push({ selection: { environmentId: LOCAL_ENVIRONMENT_ID, folderId }, path: root.path }); continue }
+    if (!dialogs) return { error: 'La carpeta requiere confianza.' }
+    const result = await folders.reauthorize(folderId, dialogs.confirm, dialogs.active)
+    if (!('folder' in result)) return result
+    selected.push(result.folder)
+  }
+  for (const folderId of ids) if (!await folders.trustedRoot(folderId)) return { error: 'La confianza de la carpeta cambió.' }
+  return { folders: selected }
+}
+
 export async function environmentRequest(value: unknown, folders?: FolderService, dialogs?: FolderDialogs, spaces?: ReturnType<typeof workspaces>): Promise<EnvironmentReply> {
   if (!validEnvironmentRequest(value)) return { error: 'Solicitud de entorno inválida.' }
   const environment = localEnvironment()
@@ -88,10 +106,21 @@ export async function environmentRequest(value: unknown, folders?: FolderService
   if (value.action === 'select-folder') {
     return folders && dialogs ? folders.select(dialogs.pick, dialogs.confirm, dialogs.active) : { error: 'Selector de carpetas no disponible.' }
   }
+  if (value.action === 'register-folder') return folders && dialogs ? folders.register(dialogs.pick, dialogs.active) : { error: 'Selector de carpetas no disponible.' }
+  if (value.action === 'authorize-folders') return folders ? authorizeFolders(value.folderIds, folders, dialogs) : { error: 'Registro de carpetas no disponible.' }
   if (value.action === 'reauthorize-folder') return folders && dialogs ? folders.reauthorize(value.folderId, dialogs.confirm, dialogs.active) : { error: 'Confirmación de carpeta no disponible.' }
   if (value.action === 'revoke-folder') {
     try { return folders?.revoke(value.folderId) ? { revoked: true } : { error: 'Carpeta desconocida.' } }
     catch { return { error: 'No se pudo revocar la confianza.' } }
+  }
+  if (value.action === 'pin-folder') {
+    try { return folders?.pin(value.folderId, value.pinned) ? { pinned: value.pinned } : { error: 'Carpeta desconocida.' } }
+    catch { return { error: 'No se pudo guardar la fijación de la carpeta.' } }
+  }
+  if (value.action === 'remove-folder') {
+    if (!folders || !spaces) return { error: 'Registro de carpetas no disponible.' }
+    try { return folders.remove(value.folderId) ? { workspaceState: spaces.state() } : { error: 'Carpeta desconocida o ya quitada.' } }
+    catch { return { error: 'No se pudo quitar la carpeta.' } }
   }
   if (value.action !== 'inspect') {
     if (!spaces) return { error: 'Registro de entornos no disponible.' }
@@ -101,7 +130,14 @@ export async function environmentRequest(value: unknown, folders?: FolderService
       else if (value.action === 'update-workspace') workspaceId = await spaces.save(value.draft, value.workspaceId)
       else if (value.action === 'delete-workspace') spaces.remove(value.workspaceId)
       else if (value.action === 'favorite-workspace') spaces.favorite(value.workspaceId, value.favorite)
-      else if (value.action === 'select-workspace') await spaces.select(value.selection)
+      else if (value.action === 'select-workspace') {
+        const ids = value.selection.folderIds ?? (value.selection.folderId ? [value.selection.folderId] : value.selection.workspaceId ? Object.values(spaces.state().workspaces.find(item => item.id === value.selection.workspaceId)?.folderIds ?? {}) : [])
+        if (ids.length && folders && dialogs) {
+          const authorized = await authorizeFolders(ids, folders, dialogs)
+          if (!('folders' in authorized)) return authorized
+        }
+        await spaces.select(value.selection)
+      }
       return { workspaceState: spaces.state(), ...(workspaceId ? { workspaceId } : {}) }
     } catch { return { error: 'No se pudo completar la operación del entorno.' } }
   }
@@ -115,6 +151,7 @@ export async function environmentRequest(value: unknown, folders?: FolderService
     trust: 'unknown' as const,
     authorizedCapabilities: [] as const,
   } : undefined
+  const selectedFolders = value.execution.folderIds && folders ? await Promise.all(value.execution.folderIds.map(id => folders.inspect(id))) : undefined
   return {
     inspection: {
       environment,
@@ -122,6 +159,7 @@ export async function environmentRequest(value: unknown, folders?: FolderService
       ...(value.execution.workspaceId ? { workspaceId: value.execution.workspaceId } : {}),
       ...(value.inference ? { inference: { selection: value.inference, location: 'unknown' } } : {}),
       ...(folder ? { folder } : {}),
+      ...(selectedFolders ? { folders: selectedFolders } : {}),
       effectiveCapabilities: value.execution.mode === 'local-isolated' ? {
         'filesystem.read': { status: 'unavailable', reason: 'not-verified' },
         'filesystem.write': { status: 'unavailable', reason: 'not-verified' },

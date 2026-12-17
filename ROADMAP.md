@@ -35,7 +35,7 @@ Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos,
 **Desglose aprobado de E3.5**
 
 - **E3.5.1 — Investigación arquitectónica** · Cerrada y aprobada. MXC, Gondolin y otras soluciones quedan como candidatos. El volumen independiente obligatorio se descarta por ahora.
-- **E3.5.2 — Contratos y autorización de ejecución** · Implementada, pendiente de aprobación. Una única confianza por carpeta autoriza Local confiable; migración de confianza existente, revocación y disponibilidad explícita. Sin herramientas ni terminal.
+- **E3.5.2 — Contratos y autorización de ejecución** · Implementada, pendiente de aprobación. Registro independiente de confianza y selección de múltiples carpetas por sesión o entorno; una única confianza al seleccionar para trabajar autoriza Local confiable. Fijar o quitar de Configuración conserva la confianza y vínculos. Migración, revocación explícita y disponibilidad de modalidades; sin herramientas ni terminal.
 - **E3.5.3 — Operaciones nativas de archivos** · Pendiente. Validaciones preventivas, identidad, autorización y revocación.
 - **E3.5.4 — Comandos y supervisión de procesos** · Pendiente. Integración de Pi, PowerShell, descendientes, cancelación y limpieza.
 - **E3.5.5 — Protección y validación integral** · Pendiente. Credenciales, entorno, servicios internos, pruebas funcionales y regresiones.

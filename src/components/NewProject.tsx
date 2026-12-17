@@ -84,7 +84,7 @@ export function NewProject() {
   }
 
   const pickLocal = async () => {
-    const selected = await pickLocalFolder()
+    const selected = await pickLocalFolder(true)
     backToPlus()
     if (selected) add([{ kind: 'local', name: basename(selected.path), sub: selected.path, value: selected.path }])
   }

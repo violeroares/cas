@@ -7,7 +7,7 @@ import type { localFolders, TrustedFolderRoot } from './local-folders'
 interface Link { folder_id: string | null; legacy_path: string | null; legacy_folder_id: string | null; branch: string | null; path: string | null }
 /** In-process scope bound to one workspace link and the current trust revision. */
 export interface WorkspaceFolderScope {
-  readonly workspaceId: string
+  readonly workspaceId?: string
   readonly root: TrustedFolderRoot
   verify(): Promise<void>
 }
@@ -24,11 +24,12 @@ export function workspaceState(db: DatabaseSync): WorkspaceState {
       worktrees: Object.fromEntries(folders.flatMap(f => f.branch ? [[(f.path ?? f.legacy_path)!, f.branch]] : [])),
     } satisfies WorkspaceRecord
   })
-  const selected = db.prepare('SELECT s.workspace_id, s.folder_id, f.path FROM workspace_selection s LEFT JOIN local_folders f ON f.id = s.folder_id').get()
+  const selected = db.prepare('SELECT workspace_id FROM workspace_selection').get()
+  const selectedFolders = db.prepare('SELECT s.folder_id, f.path FROM workspace_selected_folders s JOIN local_folders f ON f.id = s.folder_id ORDER BY s.position').all()
   const workspace = workspaces.find(w => w.id === selected?.workspace_id)
-  const folder = typeof selected?.path === 'string' ? selected.path : undefined
+  const folder = typeof selectedFolders[0]?.path === 'string' ? selectedFolders[0].path : undefined
   return { workspaces, selection: workspace ? { workspaceId: workspace.id, env: workspace.name } : folder ? {
-    folderId: String(selected?.folder_id), folder, env: folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder,
+    folderId: String(selectedFolders[0].folder_id), folder, ...(selectedFolders.length > 1 ? { folderIds: selectedFolders.map(item => String(item.folder_id)) } : {}), env: selectedFolders.length > 1 ? `${selectedFolders.length} carpetas` : folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder,
   } : { env: 'Sin proyecto' } }
 }
 
@@ -37,6 +38,7 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
   const findFolder = db.prepare('SELECT id, trusted_at, trust_revision FROM local_folders WHERE id = ?')
   const updateLinks = db.prepare('INSERT INTO workspace_folders (workspace_id, position, folder_id, legacy_path, branch, legacy_folder_id) VALUES (?, ?, ?, ?, ?, ?)')
   const selection = db.prepare('UPDATE workspace_selection SET workspace_id = ?, folder_id = ?, legacy_label = NULL WHERE singleton = 1')
+  const selectFolders = db.prepare('INSERT INTO workspace_selected_folders (folder_id, position) VALUES (?, ?)')
   const linked = db.prepare('SELECT 1 FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?')
   const revisions = new Map<string, number>()
   const revision = (id: string) => revisions.get(id) ?? 0
@@ -47,8 +49,16 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
   }
 
   async function bindFolderScope(execution: ExecutionSelection): Promise<WorkspaceFolderScope> {
-    const { workspaceId, folderId, environmentId, mode } = execution
+    const { workspaceId, folderId, folderIds, environmentId, mode } = execution
     if (mode === 'local-isolated') throw new Error('Local aislado no está disponible.')
+    if (environmentId === LOCAL_ENVIRONMENT_ID && mode === 'local-trusted' && !workspaceId && folderId && folderIds?.includes(folderId)) {
+      const root = await folders.trustedRoot(folderId)
+      if (!root) throw new Error('La carpeta no dispone de confianza vigente.')
+      return Object.freeze({ root, async verify() {
+        const current = await folders.trustedRoot(folderId)
+        if (!current || current.revision !== root.revision || current.path !== root.path || current.identity !== root.identity) throw new Error('El alcance de confianza dejó de estar vigente.')
+      } })
+    }
     if (environmentId !== LOCAL_ENVIRONMENT_ID || !workspaceId || !folderId || !isLinkedLocal(workspaceId, folderId)) throw new Error('Carpeta fuera del alcance del entorno.')
     const boundRevision = revision(workspaceId)
     const root = await folders.trustedRoot(folderId)
@@ -71,7 +81,7 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
         if (existing.some(row => row.folder_id === link.folderId)) continue
         const row = findFolder.get(link.folderId)
         const status = await folders.inspect(link.folderId)
-        if (!row || status.trust !== 'granted' || status.availability?.status !== 'available') throw new Error('Folder unavailable')
+        if (!row || !status.availability || (status.availability.status !== 'available' && !(status.trust === 'revoked' && status.availability.reason === 'revoked'))) throw new Error('Folder unavailable')
         verified.set(link.folderId, Number(row.trust_revision))
       } else if (!existing.some(row => row.legacy_path === link.legacyPath)) throw new Error('Unknown legacy path')
     }
@@ -80,7 +90,7 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
     transaction(db, () => {
       for (const [folderId, revision] of verified) {
         const row = findFolder.get(folderId)
-        if (!row || row.trusted_at === null || row.trust_revision !== revision) throw new Error('Folder trust changed')
+        if (!row || row.trust_revision !== revision) throw new Error('Folder registration changed')
       }
       if (id) {
         const current = find.get(id)
@@ -130,13 +140,21 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
         const row = find.get(value.workspaceId)
         if (!row || row.kind !== 'Local' || row.machine !== 'Esta computadora') throw new Error('Workspace unavailable')
       }
-      if (value.folderId) {
-        const prior = findFolder.get(value.folderId)
-        const status = await folders.inspect(value.folderId)
-        const current = findFolder.get(value.folderId)
+      const ids = value.folderIds ?? (value.folderId ? [value.folderId] : [])
+      const verified = new Map<string, number>()
+      for (const folderId of ids) {
+        const prior = findFolder.get(folderId)
+        const status = await folders.inspect(folderId)
+        const current = findFolder.get(folderId)
         if (!prior || !current || prior.trust_revision !== current.trust_revision || current.trusted_at === null || status.trust !== 'granted' || status.availability?.status !== 'available') throw new Error('Folder unavailable')
+        verified.set(folderId, Number(current.trust_revision))
       }
-      selection.run(value.workspaceId ?? null, value.folderId ?? null)
+      transaction(db, () => {
+        for (const [folderId, revision] of verified) if (findFolder.get(folderId)?.trust_revision !== revision) throw new Error('Folder trust changed')
+        selection.run(value.workspaceId ?? null, null)
+        db.exec('DELETE FROM workspace_selected_folders')
+        ids.forEach((folderId, index) => selectFolders.run(folderId, index))
+      })
     },
   }
 }

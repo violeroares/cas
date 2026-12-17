@@ -11,7 +11,7 @@ export type Block =
 export interface Msg { id: string; role: 'user' | 'assistant'; blocks: Block[]; liked?: boolean; images?: string[] }
 export interface Conv {
   id: string; kind: Kind; title: string; msgs: Msg[]; updated: number; pinned?: boolean; archived?: boolean
-  projectId?: string; env?: string; where?: string; branch?: string; worktree?: boolean; folder?: string; folderId?: string; workspaceId?: string
+  projectId?: string; env?: string; where?: string; branch?: string; worktree?: boolean; folder?: string; folderId?: string; folderIds?: string[]; workspaceId?: string
   runtime?: 'pi' | 'prototype'
   model?: string; effort?: string; perm?: string; warn?: boolean; status?: 'merged' | 'failed'
 }
@@ -27,9 +27,11 @@ export interface MenuItem {
   /** Botones secundarios que aparecen al pasar el puntero (por ejemplo, configurar y fijar un entorno). */
   actions?: MenuAction[]
   searchItems?: MenuItem[]
+  /** Optional submenu width and accessible tooltip, independent of its visible label. */
+  submenuWidth?: number; title?: string
 }
 export interface MenuAction { icon: string; label: string; onClick: () => void; active?: boolean; activeLabel?: string; toggle?: boolean; isActive?: () => boolean }
-export interface MenuState { x: number; y: number; w: number; items: MenuItem[]; anchor?: HTMLElement; up?: boolean }
+export interface MenuState { x: number; y: number; w: number; items: MenuItem[]; anchor?: HTMLElement; up?: boolean; compact?: boolean }
 export type Modal =
   | { k: 'settings'; s: string } | { k: 'search'; tab: string } | { k: 'newProject' } | { k: 'rename'; id: string; value: string }
   | { k: 'delete'; id: string; what: 'conv' | 'project' } | { k: 'shortcuts' } | { k: 'share'; id: string } | { k: 'projectEdit'; id: string; s?: string }

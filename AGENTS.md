@@ -22,6 +22,10 @@ Conservar dimensiones, espaciados, iconos, bordes, tipografías, menús, cabecer
 
 Antes de finalizar una implementación, comprobar que la interfaz coincide con la versión aprobada en los modos claro y oscuro y corregir las regresiones visuales.
 
+### UI LOCK
+
+La interfaz aprobada queda bloqueada durante la implementación funcional. Conectar la funcionalidad a sus elementos existentes sin cambiar colores, tamaños, posiciones, márgenes, iconos, textos, estilos ni distribución. No agregar, eliminar, sustituir, mover ni reorganizar controles, menús, opciones, pantallas o componentes por iniciativa propia. Adaptar la implementación al flujo de usuario y mantener los conceptos internos de arquitectura fuera de la interfaz. Si una funcionalidad requiere un cambio visual, detener ese cambio y consultar al usuario. Los cambios visuales solo están permitidos cuando el usuario los solicita expresamente.
+
 Documentar como candidatas a adaptación o eliminación las funciones redundantes o dependientes de infraestructura propietaria. Consultar antes de modificarlas. Usar Claude Desktop como referencia de experiencia de usuario y preservar las funcionalidades aprobadas y sus flujos.
 
 ## REGRESSION FIRST
@@ -38,7 +42,7 @@ PI FIRST gobierna la implementación funcional, UI FIRST protege la interfaz apr
 
 ## Confianza y ejecución local
 
-Seleccionar una carpeta y confirmar su confianza una sola vez autoriza Local confiable para Code, Duet y Proyectos. Las carpetas ya confiables conservan ese alcance sin confirmaciones adicionales. Una revocación retira también la autorización de ejecución; las carpetas revocadas o sin confianza requieren la confirmación original antes de trabajar. No introducir botones, pasos ni preferencias adicionales de autorización obligatoria.
+Registrar, fijar, desfijar y quitar carpetas de la lista de Configuración son operaciones independientes de confianza. Quitar de la lista conserva la confianza, la selección de sesión, las relaciones con entornos y los archivos del disco. Seleccionar una carpeta para trabajar y confirmar su confianza una sola vez autoriza Local confiable para Code, Duet y Proyectos. Las carpetas ya confiables conservan ese alcance sin confirmaciones adicionales. Una revocación explícita retira también la autorización de ejecución; las carpetas revocadas o sin confianza requieren la confirmación original antes de trabajar. Una sesión puede seleccionar múltiples carpetas directamente; los entornos son configuraciones reutilizables. No introducir botones, pasos ni preferencias adicionales de autorización obligatoria.
 
 Local confiable utiliza los permisos del usuario del sistema operativo y sus comandos pueden acceder a archivos fuera de la carpeta. Informar ese alcance en la confirmación de confianza y conservar las validaciones preventivas, supervisión y autorización centralizada en Main. Compartir contenido con proveedores externos requiere autorización independiente. Local aislado solo estará disponible cuando exista una frontera de seguridad validada experimentalmente, sin degradación automática a Local confiable.
 

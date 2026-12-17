@@ -27,6 +27,7 @@ export interface FolderSelection {
 export interface ExecutionSelection {
   environmentId: EnvironmentId
   folderId?: FolderId
+  folderIds?: FolderId[]
   workspaceId?: string
   mode?: LocalExecutionMode
 }
@@ -73,6 +74,7 @@ export interface EnvironmentInspection {
   workspaceId?: string
   inference?: InferenceTarget
   folder?: FolderStatus
+  folders?: FolderStatus[]
   /** Intersection of verified host support and authorization for the requested selection. */
   effectiveCapabilities: Readonly<Record<ExecutionCapability, Availability>>
 }
@@ -89,10 +91,10 @@ export interface WorkspaceRecord {
   id: string; name: string; kind: string; machine: string; host: string; repos: string[]
   folders: string[]; folderIds: Record<string, string>; worktrees: Record<string, string>; favorite: boolean
 }
-export type WorkspaceSelection = { workspaceId: string; folderId?: never } | { folderId: string; workspaceId?: never } | { workspaceId?: undefined; folderId?: undefined }
-export interface WorkspaceState { workspaces: WorkspaceRecord[]; selection: { workspaceId?: string; folderId?: string; folder?: string; env: string } }
+export type WorkspaceSelection = { workspaceId: string; folderId?: never; folderIds?: never } | { folderId: string; workspaceId?: never; folderIds?: never } | { folderIds: string[]; workspaceId?: never; folderId?: never } | { workspaceId?: undefined; folderId?: undefined; folderIds?: undefined }
+export interface WorkspaceState { workspaces: WorkspaceRecord[]; selection: { workspaceId?: string; folderId?: string; folderIds?: string[]; folder?: string; env: string } }
 export interface FolderRegistryItem {
-  folderId: string; path: string; status: FolderStatus; canRevoke: boolean; workspaces: { id: string; name: string }[]
+  folderId: string; path: string; status: FolderStatus; canRevoke: boolean; pinned: boolean; removed: boolean; workspaces: { id: string; name: string }[]
 }
 
 // Inspection is read-only. Main owns folder selection and issues one-use confirmation challenges.
@@ -103,9 +105,13 @@ export type EnvironmentRequest =
   | { action: 'snapshot' }
   | { action: 'inspect'; execution: ExecutionSelection; inference?: InferenceSelection }
   | { action: 'select-folder' }
+  | { action: 'register-folder' }
+  | { action: 'authorize-folders'; folderIds: string[] }
   | { action: 'trusted-folders' }
   | { action: 'folder-registry' }
   | { action: 'revoke-folder'; folderId: string }
+  | { action: 'pin-folder'; folderId: string; pinned: boolean }
+  | { action: 'remove-folder'; folderId: string }
   | { action: 'reauthorize-folder'; folderId: string }
   | { action: 'workspaces' }
   | { action: 'create-workspace'; draft: WorkspaceDraft }
@@ -122,6 +128,7 @@ export type EnvironmentReply =
   | { folderRegistry: FolderRegistryItem[] }
   | { workspaceState: WorkspaceState; workspaceId?: string }
   | { revoked: true }
+  | { pinned: boolean }
   | { cancelled: true }
   | { error: string }
 

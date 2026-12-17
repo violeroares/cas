@@ -8,7 +8,7 @@ import { looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_B
   unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
 import { toggleEnvPin, savedEnvs, THIS_COMPUTER, type SavedEnv } from './EnvParts'
-import { folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, trustedLocalFolders, workspaceOperation } from '../environment'
+import { authorizeLocalFolders, folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, workspaceOperation } from '../environment'
 import type { Conv, Kind, MenuItem } from '../types'
 import type { WorkspaceSelection } from '../environment-contract'
 
@@ -117,11 +117,13 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const selectedFolderId = !piChat && typeof src.folderId === 'string' ? src.folderId : undefined
   const workspaceList = useS(s => s.prefs.envs as SavedEnv[] | undefined)
   const selectedWorkspace = !piChat ? workspaceList?.find(env => env.id === src.workspaceId) : undefined
+  const selectedIds: string[] = selectedWorkspace ? Object.values(selectedWorkspace.folderIds) : !piChat && Array.isArray(src.folderIds) ? src.folderIds : selectedFolderId ? [selectedFolderId] : []
+  const selectionKey = selectedIds.join(',')
   const [folderWarning, setFolderWarning] = useState<string>()
   useEffect(() => {
     setFolderWarning(undefined)
     const references = selectedWorkspace ? selectedWorkspace.folders.map(path => ({ path, folderId: selectedWorkspace.folderIds[path] })) :
-      selectedFolderId ? [{ path: typeof src.folder === 'string' ? src.folder : undefined, folderId: selectedFolderId }] : []
+      selectedIds.map(folderId => ({ path: undefined, folderId }))
     if (!references.length) return
     let current = true
     let generation = 0
@@ -139,7 +141,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     inspect()
     const unsubscribe = onFolderTrustInvalidated(inspect)
     return () => { current = false; unsubscribe?.() }
-  }, [selectedFolderId, selectedWorkspace, src.folder])
+  }, [selectionKey, selectedWorkspace, src.folder])
   const put = (p: any) => conv ? updateConv(conv.id, p) : setLocal ? setLocal(p) : set({ defaults: { ...defs, ...p } })
   useEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px' } }, [draft])
   const setDraft = (v: string) => set(s => ({ drafts: { ...s.drafts, [draftKey]: v } }))
@@ -209,12 +211,18 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const slash = draft.startsWith('/') && !draft.includes(' ') && kind === 'code'
   const permItem: MenuItem = { icon: 'lock', label: 'Modo de permisos', trail: perm, items: PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })) }
   const chooseWorkspace = (selection: WorkspaceSelection) => void workspaceOperation({ action: 'select-workspace', selection })
+  const chooseFolders = async (ids: string[]) => {
+    if (home && !conv && kind === 'code') return workspaceOperation({ action: 'select-workspace', selection: { folderIds: ids } })
+    const selected = await authorizeLocalFolders(ids)
+    if (!selected) return
+    put({ workspaceId: undefined, folderId: selected[0]?.selection.folderId, folderIds: selected.length > 1 ? ids : undefined, folder: selected[0]?.path,
+      env: selected.length > 1 ? `${selected.length} carpetas` : selected[0]?.path.split(/[\\/]/).pop() || 'Sin proyecto' })
+  }
   const attach = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, [{ icon: 'paperclip', label: 'Agregar archivos o fotos', kbd: 'Ctrl+U', onClick: pickFiles }, ...pending(kind === 'code' ? [
     { icon: 'folder', label: 'Agregar carpeta', onClick: async () => {
       const selected = await pickLocalFolder()
       if (selected) {
-        if (home && !conv) await workspaceOperation({ action: 'select-workspace', selection: { folderId: selected.selection.folderId } })
-        else put({ folder: selected.path, folderId: selected.selection.folderId, workspaceId: undefined, env: selected.path.split(/[\\/]/).pop() || selected.path })
+        await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])])
         toast('Carpeta agregada. Las herramientas siguen pendientes.')
       }
     } },
@@ -229,9 +237,9 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const micMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, pending([{ header: 'Micrófono' }, { label: 'Predeterminado del sistema', checked: true }, { label: 'Realtek Audio' }, { sep: true }, { label: 'Configuración de voz', onClick: () => openModal({ k: 'settings', s: 'desktop' }) }]), 240)
   const mic = <><button className="ib" data-tip="Dictar" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Dictado simulado')}><Icon n="mic" s={16} /></button></>
   const chev = <button className="ib" style={{ width: 16 }} aria-label="Opciones de dictado" onClick={micMenu}><Icon n="chevD" s={10} /></button>
-  const trig = (el: HTMLButtonElement, items: MenuItem[], w: number) => { el.classList.add('open'); openMenu(el, items, w); const off = () => { el.classList.remove('open'); removeEventListener('mouseup', off) }; setTimeout(() => { const i = setInterval(() => { if (!getState().menu) { el.classList.remove('open'); clearInterval(i) } }, 150) }, 0) }
+  const trig = (el: HTMLButtonElement, items: MenuItem[], w: number, compact = false) => { el.classList.add('open'); openMenu(el, items, w, false, compact); const off = () => { el.classList.remove('open'); removeEventListener('mouseup', off) }; setTimeout(() => { const i = setInterval(() => { if (!getState().menu) { el.classList.remove('open'); clearInterval(i) } }, 150) }, 0) }
   const proj = (src.projectId && getState().projects.find(p => p.id === src.projectId)?.name) || null
-  const envLabel = selectedWorkspace?.name ?? src.env ?? defs.env
+  const envLabel = selectedWorkspace?.name ?? (selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.env ?? defs.env)
   const startsFromScratch = !src.workspaceId && !src.folder && !src.folderId && (!envLabel || envLabel === 'Sin proyecto')
   const envs = savedEnvs()
   const envItem = (workspace: SavedEnv): MenuItem => ({ icon: 'cube', label: workspace.name, find: true, checked: workspace.id === src.workspaceId, disabled: workspace.kind !== 'Local' || workspace.machine !== THIS_COMPUTER,
@@ -240,21 +248,29 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       { icon: 'star', label: 'Fijar ' + workspace.name, activeLabel: 'Desfijar ' + workspace.name, toggle: true, active: workspace.favorite, isActive: () => !!savedEnvs().find(item => item.id === workspace.id)?.favorite, onClick: () => toggleEnvPin(workspace.id) }] })
   const envMenu = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const anchor = e.currentTarget
-    const folders = await trustedLocalFolders().catch(() => [])
+    const folders = (await folderRegistry().catch(() => [])).filter(item => item.status.availability?.status === 'available' || item.status.trust === 'revoked' && item.status.availability?.reason === 'revoked')
+    const folderItem = (f: typeof folders[number], icon = 'folder'): MenuItem => ({ icon, label: f.path.split(/[\\/]/).pop() || f.path, title: f.path, checked: selectedIds.includes(f.folderId), find: true,
+      onClick: () => void chooseFolders([f.folderId]), actions: [{ icon: selectedIds.includes(f.folderId) ? 'x' : 'plus', label: selectedIds.includes(f.folderId) ? 'Quitar de esta sesión' : 'Agregar a esta sesión', onClick: () => void chooseFolders(selectedIds.includes(f.folderId) ? selectedIds.filter(id => id !== f.folderId) : [...selectedIds, f.folderId]) }] })
+    const openFolder = async () => { const selected = await pickLocalFolder(true); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) }
+    const selectedFolders = selectedIds.flatMap(id => folders.filter(folder => folder.folderId === id))
+    const recentFolders = [...selectedFolders, ...folders.filter(folder => !selectedIds.includes(folder.folderId) && folder.status.trust === 'granted')].slice(0, Math.max(3, selectedFolders.length))
+    const recentEnvs = selectedWorkspace ? [selectedWorkspace, ...envs.filter(env => env.id !== selectedWorkspace.id).slice(0, 1)] : envs.slice(0, 2)
+    const recentItems = [...recentFolders.map(folder => folderItem(folder)), ...recentEnvs.map(envItem)]
+    const repositoryItems = [...new Set(envs.flatMap(env => env.repos))].map(label => ({ label, disabled: true }))
     if (!anchor.isConnected) return
-    trig(anchor, [{ search: true, label: 'Buscar', searchItems: envs.map(envItem) }, { icon: 'edit', label: 'Empezar desde cero', checked: startsFromScratch, onClick: () => chooseWorkspace({}) }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) chooseWorkspace({ folderId: selected.selection.folderId }) } },
-    ...envs.slice(0, 2).map(envItem), { sep: true }, { icon: 'folder', label: 'Carpetas', items: folders.length ? folders.map(f => ({ label: f.path, onClick: () => chooseWorkspace({ folderId: f.selection.folderId }) })) : [{ label: 'Sin carpetas disponibles', disabled: true }] }, { icon: 'github', label: 'Conectar GitHub', disabled: true }, { icon: 'cube', label: 'Entornos', items: [...envs.slice(0, 3).map(envItem), ...(envs.length > 3 ? [{ icon: 'chevD', label: 'Mostrar ' + (envs.length - 3) + ' más', expand: envs.slice(3).map(envItem) }] : []),
+    trig(anchor, [{ search: true, label: 'Buscar', searchItems: [...folders.map(folder => folderItem(folder)), ...envs.map(envItem)] }, { header: 'Recientes' }, { icon: 'edit', label: 'Empezar desde cero', checked: startsFromScratch, onClick: () => chooseWorkspace({}) },
+    ...recentItems, { sep: true }, { icon: 'folder', label: 'Carpetas', submenuWidth: 280, items: [{ search: true, label: 'Buscar carpetas' }, ...(folders.length ? folders.map(folder => folderItem(folder, '')) : [{ label: 'Sin carpetas disponibles', disabled: true }]), { sep: true }, { label: 'Abrir una carpeta', onClick: openFolder }] }, { icon: 'repository', label: 'Repositorios', submenuWidth: 280, items: [...repositoryItems, { icon: 'github', label: 'Conectar GitHub', disabled: true }] }, { icon: 'cube', label: 'Entornos', submenuWidth: 300, items: [{ search: true, label: 'Buscar entornos', searchItems: envs.map(envItem) }, ...envs.slice(0, 3).map(envItem), ...(envs.length > 3 ? [{ icon: 'chevD', label: 'Mostrar ' + (envs.length - 3) + ' más', expand: envs.slice(3).map(envItem) }] : []),
       { icon: 'plus', label: 'Nuevo entorno', sub: 'Guarda carpetas y una rama para volver a usarlas', onClick: () => openModal({ k: 'newEnv', onCreate: id => chooseWorkspace({ workspaceId: id }) }) },
       { sep: true }, { header: 'Otras máquinas' }, { icon: 'terminal', label: 'Ubuntu', disabled: true }, { icon: 'desktop', label: 'CHRIS-PC', disabled: true },
-      { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'plus', label: 'Agregar una computadora', onClick: () => openModal({ k: 'newEnv' }) }] }], 300)
+      { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'plus', label: 'Agregar una computadora', onClick: () => openModal({ k: 'newEnv' }) }] }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: openFolder }], 300, true)
   }
-  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local confiable', sub: 'Permisos de tu usuario · Sin sandbox · Herramientas pendientes', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'lock', label: 'Local aislado', sub: 'Ejecutor aislado todavía no disponible', disabled: true }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
+  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', title: 'Permisos de tu usuario del sistema operativo. Las herramientas siguen pendientes.', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
     { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'terminal', label: 'Otras máquinas', items: [{ label: 'devbox (dev@devbox.internal)', disabled: true }, { label: 'WSL · Ubuntu', disabled: true }] },
-    { sep: true }, { icon: 'branch', label: 'Rama', trail: src.branch ?? 'main', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, sub: 'Prototipo', keep: true, onToggle: v => put({ worktree: v }) }], 300)
+    { sep: true }, { icon: 'branch', label: 'Rama', trail: Object.values(selectedWorkspace?.worktrees ?? {})[0] ?? src.branch ?? 'Predeterminada', items: [{ label: 'Selección de rama', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, sub: 'Prototipo', keep: true, onToggle: v => put({ worktree: v }) }] }], 300, true)
   const projMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, pending([{ search: true, label: 'Buscar' },
     ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, checked: src.projectId === p.id, onClick: () => put({ projectId: p.id }) })),
     { sep: true }, { icon: 'plus', label: 'Nuevo proyecto', onClick: () => openModal({ k: 'newProject' }) },
-    { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) put({ folder: selected.path, folderId: selected.selection.folderId }) } }]), 254)
+    { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) } }]), 254)
   return <>
     <div className={'composer' + (col ? ' col' : '')}
       onKeyDown={event => {
@@ -306,12 +322,12 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
           : has && <button className="send" aria-label="Enviar" onClick={submit}><Icon n="send" s={16} /></button>}
       </div>
     </div>
-    {home && (kind === 'code' ? <div className="selrow">
-      <button className="sel" onClick={envMenu} title={folderWarning}><Icon n={startsFromScratch ? 'edit' : 'cube'} s={16} />{startsFromScratch ? 'Empezar desde cero' : envLabel}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button>
+    {home && (kind === 'code' ? <div className="selrow code-selectors">
+      <button className="sel" onClick={envMenu} title={folderWarning}><Icon n={startsFromScratch ? 'edit' : selectedWorkspace ? 'cube' : 'folder'} s={16} />{startsFromScratch ? 'Empezar desde cero' : envLabel}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button>
       <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : 'laptop'} s={16} />{src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
       <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} /></div>
       : <div className="selrow">
-        <button className="sel plain" onClick={projMenu} title={folderWarning}>{proj ?? (src.folder ? src.folder.split('\\').pop() : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
+        <button className="sel plain" onClick={projMenu} title={folderWarning}>{proj ?? (selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? src.folder.split('\\').pop() : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
         <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />
         <button className="sel plain" onClick={e => openMenu(e.currentTarget, pending(PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) }))), 300)}>{perm}</button></div>)}
   </>

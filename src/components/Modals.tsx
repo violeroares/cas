@@ -38,13 +38,66 @@ export function SearchModal({ tab }: { tab: string }) {
   </div></Overlay>
 }
 
-const NAV: (string | [string, string])[][] = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Carpetas confiables', 'folder'], ['Bienestar', 'heart']], [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
-const Row = ({ t, d, children }: { t: string; d?: ReactNode; children?: ReactNode }) => <div className="setrow"><div className="tx">{t}{d && <small>{d}</small>}</div>{children}</div>
+const NAV: (string | [string, string])[][] = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Bienestar', 'heart']], [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
+const Row = ({ t, d, children, sub }: { t: ReactNode; d?: ReactNode; children?: ReactNode; sub?: boolean }) => <div className={'setrow' + (sub ? ' cs-sub' : '')}><div className="tx">{t}{d && <small>{d}</small>}</div>{children}</div>
 const Dd = ({ value, opts, on }: { value: string; opts: string[]; on: (v: string) => void }) => <button className="dd" onClick={e => openMenu(e.currentTarget, opts.map(o => ({ label: o, checked: o === value, onClick: () => on(o) })), 230)}>{value}<Icon n="chevD" s={12} /></button>
+
+// Configuración → Code según Claude Desktop. Las filas del prototipo conservan su preferencia; las
+// filas nuevas sin servicio en CAS quedan deshabilitadas y apagadas, sin simular su funcionamiento.
+const Badge = ({ children }: { children: ReactNode }) => <span className="cs-badge">{children}</span>
+const Hint = () => <span className="cs-hint" aria-hidden="true"><Icon n="help" s={13} /></span>
+const Off = ({ label }: { label: string }) => <Toggle on={false} disabled label={label + ' (todavía no disponible)'} onChange={() => {}} />
+const Sel = ({ value, label }: { value: string; label: string }) => <button type="button" className="cs-sel" disabled aria-label={label + ': ' + value + ' (todavía no disponible)'}>{value}<Icon n="chevD" s={12} /></button>
+const Soon = ({ children, label }: { children: ReactNode; label: string }) => <button type="button" className="btn" disabled aria-label={label + ' (todavía no disponible)'}>{children}</button>
+const VIEWS = ['Normal', 'Enfoque', 'Pensamiento', 'Detallada']
+
+function CodeSettings() {
+  const p = useS(s => s.prefs); const def = useS(s => s.defaults)
+  const T = ({ k, t, d }: { k: string; t: ReactNode; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
+  return <div className="cs">
+    <h3>Tu configuración</h3>
+    <Row t={<>Instrucciones personales<Badge>Solo local</Badge></>}><Soon label="Editar instrucciones personales">Editar</Soon></Row>
+    <Row t="Estilo de salida"><Sel value="Predeterminado" label="Estilo de salida" /></Row>
+    <Row t={<>settings.json<Badge>Solo local</Badge></>}><Soon label="Editar settings.json">Editar</Soon></Row>
+    <h3 className="sec2">Code</h3>
+    <Row t="Modo de permisos predeterminado"><Dd value={def.perm} opts={PERMS.map(x => x.id)} on={v => set({ defaults: { ...def, perm: v } })} /></Row>
+    <Row t="Prefijo de rama"><input className="input" style={{ width: 220 }} aria-label="Prefijo de rama" value={p.branchPrefix} onChange={e => setPref('branchPrefix', e.target.value)} /></Row>
+    <Row t="Etiquetar sesiones por estado" d="Aumenta un poco tu uso."><Off label="Etiquetar sesiones por estado" /></Row>
+    <Row t="Vista de transcripción predeterminada"><div className="cs-seg" role="radiogroup" aria-label="Vista de transcripción predeterminada (todavía no disponible)">{VIEWS.map(v => <button key={v} type="button" role="radio" aria-checked={v === 'Normal'} className={v === 'Normal' ? 'on' : ''} disabled>{v}</button>)}</div></Row>
+    <Row t="Tema y fuente de código"><button className="btn" onClick={() => openModal({ k: 'settings', s: 'Apariencia' })}>Abrir Apariencia</button></Row>
+    <Row t="Importar desde otro editor"><Soon label="Importar desde otro editor">Abrir</Soon></Row>
+    <Row t="Memoria" d="Administra lo que CAS recuerda."><button className="btn" onClick={() => openModal({ k: 'settings', s: 'Tu CAS' })}>Abrir configuración de memoria</button></Row>
+    <Row t="Inicios de sesión de Code"><button className="btn" onClick={() => openModal({ k: 'settings', s: 'Cuenta' })}>Abrir Cuenta</button></Row>
+    <Row t={<>Flujos de trabajo dinámicos<Badge>Solo local</Badge></>} d="Permite que CAS ejecute varios agentes a la vez en tareas complejas. Consume tu uso más rápido."><Off label="Flujos de trabajo dinámicos" /></Row>
+    <Row t={<>Sugerencias de prompts<Badge>Solo local</Badge></>} d="Aumenta un poco tu uso."><Off label="Sugerencias de prompts" /></Row>
+    <Row t={<>Resumen y próximos pasos<Badge>Solo local</Badge></>}><Off label="Resumen y próximos pasos" /></Row>
+    <Row t={<>Cuando pides una tarea no relacionada<Badge>Solo local</Badge></>}><Sel value="Pregúntame" label="Cuando pides una tarea no relacionada" /></Row>
+    <T k="keepAwake" t="Mantener el equipo activo durante tareas" />
+    <h3 className="sec2">Pull requests</h3>
+    <Row t={<>Abrir pull requests automáticamente<Badge>Solo en la nube</Badge></>}><Sel value="Desactivado" label="Abrir pull requests automáticamente" /></Row>
+    <Row t={<>Corrección automática de pull requests<Hint /></>} d="CAS hace push de correcciones y puede publicar comentarios en tu nombre. En los proyectos, la corrección automática puede estar activada aunque esta opción esté desactivada."><Off label="Corrección automática de pull requests" /></Row>
+    <T k="autoArchive" t="Archivar automáticamente las sesiones al fusionar o cerrar el PR" d="Puede eliminar archivos que Git no rastrea." />
+    <h3 className="sec2">Herramientas que CAS puede usar<Badge>Solo local</Badge></h3>
+    <Row t="Permitir que CAS use el navegador integrado"><Off label="Permitir que CAS use el navegador integrado" /></Row>
+    <Row sub t="Abrir automáticamente los archivos que escribe CAS"><Off label="Abrir automáticamente los archivos que escribe CAS" /></Row>
+    <Row sub t="Conservar cookies" d="Con la opción Compartidas, todas las sesiones y Cowork usan los mismos inicios de sesión."><Sel value="Hasta salir" label="Conservar cookies" /></Row>
+    <Row sub t="Sitios permitidos"><Soon label="Administrar sitios permitidos">Administrar</Soon></Row>
+    <h3 className="sec2">Desarrollo local<Badge>Solo local</Badge></h3>
+    <Row t="Permitir modo de omisión de permisos" d={<>Omite todas las comprobaciones de permisos. Implica riesgo de pérdida de datos, daños en el sistema o exfiltración de datos, por ejemplo, mediante inyección de prompts. <button type="button" className="cs-link" disabled>Ver las prácticas recomendadas para un uso seguro</button></>}><Off label="Permitir modo de omisión de permisos" /></Row>
+    <Row t="Archivar sesiones inactivas" d="Los cambios sin confirmar se conservan por un tiempo limitado."><Sel value="Nunca" label="Archivar sesiones inactivas" /></Row>
+    <Row t={<>Ubicación del worktree<Hint /></>}><Sel value="Dentro del proyecto" label="Ubicación del worktree" /></Row>
+    <T k="hooks" t="Permitir hooks del proyecto" />
+    <h3 className="sec2">Remote Control</h3>
+    <Row t="Usar Remote Control desde tu celular y otros dispositivos" d="Las sesiones nuevas pueden editar archivos y ejecutar comandos en estas carpetas. Los detalles de la computadora, las carpetas y los repositorios se envían a Anthropic. Cualquier dispositivo con sesión iniciada en tu cuenta también puede permitir que CAS vea, haga clic y escriba en aplicaciones y sitios web de esta computadora, incluso en Chrome, y que tome el control de esta pantalla, durante un máximo de 24 horas."><Sel value="Continuar e iniciar" label="Usar Remote Control desde tu celular y otros dispositivos" /></Row>
+    <T k="remote" t="Control remoto por defecto" />
+    <FolderSettings />
+    <Row t="Permitir sesiones sin carpeta" d="Pueden ejecutar comandos y usar archivos en cualquier parte de esta computadora."><Off label="Permitir sesiones sin carpeta" /></Row>
+  </div>
+}
 
 export function SettingsModal({ section }: { section: string }) {
   const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState('')
-  const T = ({ k, t, d }: { k: string; t: string; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
+  const T = ({ k, t, d }: { k: string; t: ReactNode; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
   const body: Record<string, ReactNode> = {
     Cuenta: <><h3>Perfil</h3>
       <Row t="Foto de perfil"><span className="av" style={{ width: 46, height: 46, fontSize: 14 }}>CO</span></Row>
@@ -79,13 +132,12 @@ export function SettingsModal({ section }: { section: string }) {
     Capacidades: <><h3>Capacidades</h3><T k="webSearch" t="Búsqueda web" /><T k="artifacts" t="Artefactos" d="Crea contenido interactivo junto al chat" /><T k="thinking" t="Pensamiento extendido" />
     </>,
     Proveedores: <ProvidersSettings />,
-    'Carpetas confiables': <FolderSettings />,
     General: <><h3>General</h3><DefaultModelSetting /></>,
     Notificaciones: <><h3>Notificaciones</h3><T k="notif" t="Notificaciones de escritorio" d="Avisar cuando una respuesta termine" /><T k="sound" t="Sonidos" /><Row t="Probar notificación"><button className="btn" onClick={() => (window as any).desktop?.notify('CAS', 'Notificación de prueba')}>Enviar prueba</button></Row></>,
     Privacidad: <><h3>Privacidad</h3><T k="trainData" t="Ayudar a mejorar Chris Agent Studio" d="Permitir el uso de tus chats para entrenamiento" /><T k="location" t="Metadatos de ubicación" /><Row t="Exportar datos"><button className="btn" onClick={() => toast('Exportación solicitada')}>Exportar</button></Row><Row t="Eliminar todos los chats"><button className="btn danger" onClick={() => { set(s => ({ convs: s.convs.filter(c => c.kind !== 'chat') })); toast('Chats eliminados') }}>Eliminar</button></Row></>,
     Bienestar: <><h3>Bienestar</h3><T k="breaks" t="Recordatorios de descanso" d="Sugerir pausas durante sesiones largas" /></>,
     Plugins: <><h3>Plugins</h3>{plugins.map(x => <Row key={x.id} t={x.name} d={x.desc}><Toggle on={x.on} onChange={v => set(s => ({ plugins: s.plugins.map(y => y.id === x.id ? { ...y, on: v } : y) }))} /></Row>)}</>,
-    Code: <><h3>Code</h3><Row t="Modo de permisos predeterminado"><Dd value={def.perm} opts={PERMS.map(x => x.id)} on={v => set({ defaults: { ...def, perm: v } })} /></Row><Row t="Prefijo de ramas"><input className="input" style={{ width: 200 }} value={p.branchPrefix} onChange={e => setPref('branchPrefix', e.target.value)} /></Row><T k="autoArchive" t="Archivar sesiones al fusionar el PR" /><T k="keepAwake" t="Mantener el equipo activo durante tareas" /><T k="remote" t="Control remoto por defecto" /><T k="hooks" t="Permitir hooks del proyecto" /></>,
+    Code: <CodeSettings />,
     'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Icono en la bandeja" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row></>,
   }
   const cur = section === 'Modelos' ? 'Proveedores' : section === 'desktop' ? 'Aplicación de escritorio' : section

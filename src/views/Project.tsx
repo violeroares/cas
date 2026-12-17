@@ -141,7 +141,7 @@ export function ProjectSettings({ id, section }: { id: string; section: string }
       <div className="envbox"><div className="envh"><span style={{ color: 'var(--muted)' }}>Repositorios en cada hilo</span><button className="agr" onClick={() => up({ env: { ...p.env, repos: [...p.env.repos, 'org/repo-' + (p.env.repos.length + 1)] } })}><Icon n="plus" s={15} />Agregar</button></div>{p.env.repos.map(r => <div key={r} className="envr"><Icon n="github" s={16} />{r}<span className="sp" /><button className="ib" aria-label="Quitar" onClick={() => up({ env: { ...p.env, repos: p.env.repos.filter(x => x !== r) } })}><Icon n="x" s={13} /></button></div>)}</div>
       <div className="setrow" style={{ border: 0, marginTop: 26 }}><b className="tx" style={{ fontSize: 15 }}>Tu computadora</b><Sel value={p.env.local ? 'Activado' : 'Desactivado'} items={[{ label: 'Activado', checked: p.env.local, on: () => up({ env: { ...p.env, local: true } }) }, { label: 'Desactivado', checked: !p.env.local, on: () => up({ env: { ...p.env, local: false } }) }]} /></div>
       <div className="envbox"><div className="envh"><span style={{ color: 'var(--muted)' }}>Carpetas vinculadas (herramientas pendientes)</span><button className="agr" onClick={async () => {
-        const selected = await pickLocalFolder()
+        const selected = await pickLocalFolder(true)
         const current = getState().projects.find(project => project.id === id)
         if (selected && current && !current.env.folders.includes(selected.path)) {
           up({ env: { ...current.env, folders: [...current.env.folders, selected.path] } })

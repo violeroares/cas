@@ -102,6 +102,24 @@ const migrations = [
   // The approved single-consent flow derives execution authorization from trusted_at.
   // Upgrade development profiles that already ran migration 6 without changing folder trust.
   `ALTER TABLE local_folders DROP COLUMN local_execution_at;`,
+  `
+  ALTER TABLE local_folders ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1));
+  ALTER TABLE local_folders ADD COLUMN removed INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1) AND (removed = 0 OR (trusted_at IS NULL AND revoked_at IS NOT NULL AND pinned = 0)));
+  `,
+  `
+  CREATE TABLE workspace_selected_folders (
+    folder_id TEXT PRIMARY KEY REFERENCES local_folders(id),
+    position INTEGER NOT NULL UNIQUE CHECK (position >= 0)
+  ) STRICT;
+  INSERT INTO workspace_selected_folders SELECT folder_id, 0 FROM workspace_selection WHERE folder_id IS NOT NULL;
+  UPDATE workspace_selection SET folder_id = NULL;
+  `,
+  `
+  ALTER TABLE local_folders RENAME COLUMN removed TO previously_removed;
+  ALTER TABLE local_folders ADD COLUMN removed INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1));
+  UPDATE local_folders SET removed = previously_removed;
+  ALTER TABLE local_folders DROP COLUMN previously_removed;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

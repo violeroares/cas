@@ -2,13 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import { getState, openMenu, toast } from '../store'
-import { canRestoreFolderTrust, folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, restoreFolderTrust, trustedLocalFolders, workspaceOperation } from '../environment'
+import { canRestoreFolderTrust, folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, restoreFolderTrust, workspaceOperation } from '../environment'
 import type { FolderStatus, WorkspaceRecord, WorkspaceFolderInput } from '../environment-contract'
 import './env-editor.css'
 
 // Piezas compartidas por Nuevo entorno y Editar entorno (referencia: Claude Desktop).
 //
-// Lo real: "Elegir…" usa la selección nativa y la confirmación de confianza de E3.2 (pickLocalFolder); las carpetas ya
+// "Elegir…" registra una carpeta; la confianza se solicita al seleccionar el entorno para trabajar. Las carpetas ya
 // conocidas se verifican con la inspección de solo lectura de Main antes de agregarlas. Quitar una carpeta del entorno no
 // revoca su confianza (la revocación corresponde a E3.3).
 // Prototipo: otras máquinas, worktrees y ramas, memoria por entorno y variables de entorno.
@@ -75,14 +75,14 @@ export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpeta
   const focusAdd = () => requestAnimationFrame(() => addButton.current?.focus())
   const choose = async () => {
     setPop(null)
-    const selected = await pickLocalFolder()
+    const selected = await pickLocalFolder(true)
     focusAdd()
     if (selected) addRow(selected.path, selected.selection.folderId)
   }
   const pickKnown = async (folder: { path: string; folderId: string }) => {
     setPop(null); focusAdd()
-    const verified = (await trustedLocalFolders().catch(() => [])).find(item => item.selection.folderId === folder.folderId)
-    if (verified) addRow(verified.path, verified.selection.folderId)
+    const verified = (await folderRegistry().catch(() => [])).find(item => item.folderId === folder.folderId && (item.status.availability?.status === 'available' || item.status.trust === 'revoked' && item.status.availability?.reason === 'revoked'))
+    if (verified) addRow(verified.path, verified.folderId)
     else toast('La carpeta no está disponible o cambió. Elegila nuevamente con «Elegir…».')
   }
   const patchRow = (path: string, patch: Partial<FolderRow>) => setRows(list => list.map(r => r.path === path ? { ...r, ...patch } : r))
@@ -221,7 +221,7 @@ function FolderPicker({ added, onPick, onChoose }: { added: string[]; onPick: (f
     const refresh = () => {
       const request = ++generation
       setKnown([]); setFailed(false); setLoading(true)
-      void trustedLocalFolders().then(items => { if (active && request === generation) setKnown(items.map(item => ({ path: item.path, folderId: item.selection.folderId }))) },
+      void folderRegistry().then(items => { if (active && request === generation) setKnown(items.filter(item => item.status.availability?.status === 'available' || item.status.trust === 'revoked' && item.status.availability?.reason === 'revoked').map(item => ({ path: item.path, folderId: item.folderId }))) },
         () => { if (active && request === generation) setFailed(true) }).finally(() => { if (active && request === generation) setLoading(false) })
     }
     refresh()

@@ -44,14 +44,20 @@ export async function revokeFolderTrust(folderId: string) {
   if (!result || !('revoked' in result)) throw new Error('No se pudo revocar la confianza.')
 }
 
+export async function pinLocalFolder(folderId: string, pinned: boolean) {
+  const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
+  const result = await desktop?.environment({ action: 'pin-folder', folderId, pinned })
+  if (!result || !('pinned' in result)) throw new Error('No se pudo guardar la fijación de la carpeta.')
+}
+
 export async function workspaceOperation(request: EnvironmentRequest) {
   const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
   try {
     const result = await desktop?.environment(request)
-    if (!result || !('workspaceState' in result)) { toast(result && 'error' in result ? result.error : 'Registro de entornos no disponible.'); return }
+    if (!result || !('workspaceState' in result)) { if (!result || !('cancelled' in result)) toast(result && 'error' in result ? result.error : 'Registro de entornos no disponible.'); return }
     const { workspaces, selection } = result.workspaceState
     set(s => ({ prefs: { ...s.prefs, envs: workspaces, envPins: workspaces.filter(w => w.favorite).map(w => w.name) },
-      defaults: { ...s.defaults, env: selection.env, workspaceId: selection.workspaceId, folder: selection.folder, folderId: selection.folderId,
+      defaults: { ...s.defaults, env: selection.env, workspaceId: selection.workspaceId, folder: selection.folder, folderId: selection.folderId, folderIds: selection.folderIds,
         ...(request.action === 'select-workspace' ? { where: 'Local' } : {}) } }))
     return result
   } catch { toast('No se pudo guardar o consultar el entorno.') }
@@ -64,14 +70,23 @@ export async function trustedLocalFolders(): Promise<SelectedFolder[]> {
   return result.folders
 }
 
-export async function pickLocalFolder(): Promise<SelectedFolder | undefined> {
+export async function pickLocalFolder(registerOnly = false): Promise<SelectedFolder | undefined> {
   const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
   if (!desktop?.environment) { toast('Elegir una carpeta requiere la app de escritorio de CAS.'); return }
   try {
-    const result = await desktop.environment({ action: 'select-folder' })
+    const result = await desktop.environment({ action: registerOnly ? 'register-folder' : 'select-folder' })
     if ('folder' in result) return result.folder
     if ('error' in result) toast(result.error)
   } catch { toast('No se pudo seleccionar la carpeta.') }
+}
+
+export async function authorizeLocalFolders(folderIds: string[]): Promise<SelectedFolder[] | undefined> {
+  const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
+  try {
+    const result = await desktop?.environment({ action: 'authorize-folders', folderIds })
+    if (result && 'folders' in result) return result.folders
+    if (result && 'error' in result) toast(result.error)
+  } catch { toast('No se pudieron verificar las carpetas.') }
 }
 
 export async function inspectLocalFolder(folderId: string): Promise<FolderStatus | undefined> {

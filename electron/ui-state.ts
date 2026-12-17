@@ -38,6 +38,7 @@ function conversations(value: unknown) {
       ...copyText(c, ['id', 'title', 'kind', 'projectId', 'env', 'where', 'branch', 'folder', 'perm']),
       ...(c.kind !== 'chat' && text(c.folderId, 36) &&
         /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.folderId) ? { folderId: c.folderId } : {}),
+      ...(c.kind !== 'chat' && Array.isArray(c.folderIds) && c.folderIds.length <= 1000 && c.folderIds.every(v => typeof v === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)) ? { folderIds: [...new Set(c.folderIds)] } : {}),
       ...(c.kind !== 'chat' && text(c.workspaceId, 36) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.workspaceId) ? { workspaceId: c.workspaceId } : {}),
       ...copyBool(c, ['pinned', 'archived', 'worktree']),
       ...(c.runtime === 'pi' || c.runtime === 'prototype' ? { runtime: c.runtime } : {}),
