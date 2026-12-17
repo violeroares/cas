@@ -1,6 +1,7 @@
 import { Icon, DuetFace } from '../icons'
 import { actToggle } from './Activity'
-import { USER } from '../data'
+import { profileName } from '../profile-contract'
+import { ProfileAvatar } from './ProfileAvatar'
 import { panelVisible, back, createConv, deleteConv, forward, go, isDocked, isNarrow, openMenu, openModal, set, setMode, toast, toggleSidebar, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Conv } from '../types'
 import { IB } from './ui'
@@ -64,6 +65,7 @@ export function Sidebar() {
   ;(window as any).__projects = s.projects
   if (!docked && !(narrow && s.drawerOpen)) return null
   const code = s.mode === 'code'; const v = s.view
+  const name = profileName(s.prefs) || 'Usuario'
   const R = ({ icon, label, to, badge, node }: { icon?: string; label: string; to: any; badge?: string; node?: React.ReactNode }) => {
     const on = v.n === to.n || (to.n === 'projects' && v.n === 'project') || (to.n === 'home' && v.n === 'home' && !!node === false && label === 'Crear')
     return <button className={'row' + (on ? ' on' : '')} onClick={() => to.fn ? to.fn() : go(to)}>{node ?? <Icon n={icon!} s={16} />}<span className="lbl">{label}</span>{badge && <span className="badge">{badge}</span>}</button>
@@ -99,12 +101,11 @@ export function Sidebar() {
       </div>
       <div className="sb-foot">
         <button className="user" aria-label="Menú de usuario" onClick={e => openMenu(e.currentTarget, [
-          { header: 'chris@ejemplo.com' }, { icon: 'gear2', label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Cuenta' }) }, { icon: 'gauge', label: 'Uso', trail: '93% · reinicio vie', onClick: () => openModal({ k: 'settings', s: 'Uso' }) },
+          { header: name }, { icon: 'gear2', label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Cuenta' }) }, { icon: 'gauge', label: 'Uso', onClick: () => openModal({ k: 'settings', s: 'Uso' }) },
           { icon: 'globe', label: 'Idioma', onClick: () => toast('Idioma: Español') }, { icon: 'help', label: 'Ayuda', items: [{ label: 'Atajos de teclado', kbd: 'Ctrl+/', onClick: () => openModal({ k: 'shortcuts' }) }, { label: 'Novedades', onClick: () => openModal({ k: 'whatsnew' }) }, { label: 'Enviar comentarios', onClick: () => openModal({ k: 'feedback' }) }] }, { icon: 'chat', label: 'Enviar comentarios', onClick: () => toast('Comentarios (simulado)') },
           { sep: true },
-          { icon: 'up', label: 'Mejorar plan', onClick: () => openModal({ k: 'upgrade' }) }, { icon: 'devices', label: 'Obtén apps y extensiones', onClick: () => toast('Abriría claude.com/download') }, { icon: 'key', label: 'Compartir pases de invitado', onClick: () => toast('Pases de invitado (simulado)') }, { icon: 'key', label: 'Obtener claves de API', ext: true, onClick: () => toast('Abriría console.anthropic.com') }, { sep: true },
-          { icon: 'logout', label: 'Cerrar sesión', onClick: () => toast('Sesión simulada') }], 272, true)}>
-          <span className="av">{USER.initials}</span><span>{USER.name} <span style={{ color: 'var(--muted)', fontSize: 13 }}>· {USER.plan}</span></span><Icon n="chevD" s={12} /></button>
+          { icon: 'devices', label: 'Obtén apps y extensiones', onClick: () => toast('Abriría claude.com/download') }, { icon: 'key', label: 'Obtener claves de API', ext: true, onClick: () => toast('Abriría console.anthropic.com') }], 272, true)}>
+          <ProfileAvatar /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span><Icon n="chevD" s={12} /></button>
         <div className="sp" />
         {code ? <span className="redring" title="Estado" /> : <IB icon="deviceUp" tip="Conectar dispositivo" onClick={() => toast('Dispositivos conectados: 1')} />}
       </div>

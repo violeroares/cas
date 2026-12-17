@@ -4,8 +4,8 @@ import { modelIdentity, record } from '../src/persistence-contract'
 const themes = ['light', 'dark', 'system']
 const boolPrefs = ['vshort', 'virtual', 'scrollSend', 'hotkeys', 'memory', 'trainData', 'location', 'webSearch', 'artifacts',
   'thinking', 'notif', 'sound', 'greet', 'startup', 'tray', 'quick', 'autoUpdate', 'keepAwake', 'remote', 'autoArchive',
-  'hooks', 'twoStep', 'actOpen', 'actRemote', 'designBanner', 'showTips', 'breaks']
-const textPrefs = ['uiFont', 'respFont', 'width', 'zoom', 'motion', 'contrast', 'toasts', 'branchPrefix', 'instr', 'fullName', 'callMe', 'work']
+  'hooks', 'actOpen', 'actRemote', 'designBanner', 'showTips', 'breaks']
+const textPrefs = ['uiFont', 'respFont', 'width', 'zoom', 'motion', 'contrast', 'toasts', 'branchPrefix', 'instr', 'work']
 const tabs = ['changes', 'browser', 'files', 'terminal', 'tasks', 'doc', 'sheet', 'slides', 'data', 'design', 'board', 'sidechat']
 const text = (value: unknown, max = 200000): value is string => typeof value === 'string' && value.length <= max
 const num = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
@@ -105,6 +105,8 @@ export function cleanUi(input: unknown, importing = false) {
   if (Object.hasOwn(source, 'prefs')) {
     clean.prefs = {
       ...copyText(prefs, textPrefs), ...copyBool(prefs, boolPrefs),
+      ...(text(prefs.fullName, 120) ? { fullName: prefs.fullName } : {}),
+      ...(text(prefs.callMe, 60) ? { callMe: prefs.callMe } : {}),
       ...(Array.isArray(prefs.addedProviders) ? { addedProviders: prefs.addedProviders.filter(id) } : {}),
       ...(Object.hasOwn(prefs, 'modelEfforts') ? { modelEfforts: Object.fromEntries(Object.entries(record(prefs.modelEfforts))
         .filter(([model, effort]) => !!modelIdentity(model) && text(effort, 100))) } : {}),

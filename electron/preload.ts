@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AttachmentCopy, ChatBridge, ChatDelta } from '../src/chat-contract'
 import type { PersistenceBridge } from '../src/persistence-contract'
+import type { ProfileAvatarBridge } from '../src/profile-contract'
 import type { CatalogBridge, CatalogReply } from '../src/catalog-contract'
 import type { EnvironmentBridge, FolderTrustChallenge, FolderTrustDecision } from '../src/environment-contract'
 
@@ -14,6 +15,7 @@ contextBridge.exposeInMainWorld('desktop', {
   setZoom: (f: number) => ipcRenderer.invoke('win:zoom', f),
   catalog,
   persist,
+  profileAvatar: ((request) => ipcRenderer.invoke('profile:avatar', request)) satisfies ProfileAvatarBridge,
   environment: ((request) => ipcRenderer.invoke('environment:request', request)) satisfies EnvironmentBridge,
   onFolderTrust: (listener: (challenge: FolderTrustChallenge) => void) => {
     const receive = (_event: unknown, challenge: FolderTrustChallenge) => listener(challenge)

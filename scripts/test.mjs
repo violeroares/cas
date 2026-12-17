@@ -5,7 +5,7 @@ import electron from 'electron'
 // Keep only operating-system variables needed by Electron, with no ambient provider keys.
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|TEMP|TMP|APPDATA|LOCALAPPDATA|USERPROFILE|HOMEDRIVE|HOMEPATH|USERNAME|OS|COMSPEC)$/i.test(key)))
-for (const suite of ['environment', 'restricted-files', 'local-processes', 'context-destination', 'job-electron', 'catalog', 'chat']) {
+for (const suite of ['environment', 'restricted-files', 'local-processes', 'context-destination', 'job-electron', 'catalog', 'chat', 'profile']) {
   const entry = 'dist-electron/' + suite + '-test.mjs'
   await build({ entryPoints: ['tests/' + suite + '.ts'], outfile: entry, bundle: true, platform: 'node', format: 'esm', packages: 'external' })
   const test = spawnSync(['environment', 'restricted-files', 'local-processes', 'context-destination', 'job-electron'].includes(suite) ? process.execPath : electron, [entry], { stdio: 'inherit', env, timeout: 90000 })

@@ -52,6 +52,8 @@ Los archivos originales se conservan para recuperación y ya no reciben escritur
 | E2.4 | Aprobada e integrada | Adjuntos reales en Chat, vista previa, copias e historial de Pi. |
 | PR #4 | Mejora de prototipo integrada | Menú de contexto inicial del modal Nuevo proyecto. Selecciona referencias, sin importar contenido ni conceder permisos de ejecución. |
 
+El perfil local de CAS se administra en Configuración → Cuenta. Nombre, nombre preferido, saludo y actividad profesional se conservan en SQLite; la foto se selecciona en Electron Main y se guarda como miniatura PNG de 256 × 256 mediante la misma base. La identidad es opcional, de uso exclusivamente local e independiente de las credenciales y autenticación de Pi. Su validación manual fue aprobada en ambos temas, incluyendo persistencia y administración de la fotografía.
+
 El [roadmap general](ROADMAP.md#orden-aprobado-de-implementación) registra los commits de integración y el orden aprobado E3–E17. La [especificación de Proyectos](docs/proyectos.md) consolida D1–D7. Los [contratos y servicios de infraestructura](docs/infraestructura-compartida.md) de E3.1–E3.4 y E3.5.1 están aprobados e integrados. E3.5.2 está implementada y pendiente de validación manual definitiva; E3.5.3–E3.5.5 están cerradas y aprobadas. E3.6 integra la preparación compartida de ejecución, con autorización de destino preparada y validación manual pendiente. Se conserva Local confiable mediante una única confianza por carpeta, Local aislado sigue indisponible y las herramientas de agentes permanecen deshabilitadas hasta las etapas autorizadas.
 
 ## Chat real
