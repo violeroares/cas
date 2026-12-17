@@ -8,7 +8,7 @@
 .cs-seg{display:inline-flex;background:var(--input);border-radius:9px;padding:2px;flex:none}
 .cs-seg button{height:28px;padding:0 10px;border-radius:7px;color:var(--fg)}
 .cs-seg button.on{background:var(--comp);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.08)}
-[data-theme=dark] .cs-seg button.on{background:#4a4a4a}
+[data-theme=dark] .cs-seg button.on{background:#404040}
 .cs-link{display:inline;padding:0;text-align:left;font:inherit;color:var(--blue);text-decoration:underline;text-underline-offset:2px}
 .setrow.cs-sub{padding:6px 0 6px 24px;border-bottom:0;min-height:40px}
 .setrow:has(+ .cs-sub){border-bottom:0}
@@ -48,7 +48,6 @@
 .cs-frow .tg:disabled,.cs-frow .btn:disabled,.cs-max:disabled,.cs-pin:disabled,.cs-folders+.setrow .tg:disabled{opacity:1;cursor:default;filter:none}
 .cs-more{display:block;color:var(--blue);text-decoration:underline;text-underline-offset:2px;font-size:14px;line-height:20px;margin:14px 0 0;padding:0;border-radius:4px}
 
-/* Oscuro: el fondo del modal coincide con --hover; los controles de esta página usan un tono propio para verse. */
-[data-theme=dark] .cs .btn:not(.dark),[data-theme=dark] .cs-max,[data-theme=dark] .cs-sel,[data-theme=dark] .cs-seg,[data-theme=dark] .cs .input{background:#383838}
-[data-theme=dark] .cs-seg button.on{background:#555}
-[data-theme=dark] .ib.cs-pin.on,[data-theme=dark] .ib.cs-pin.on:disabled{background:rgba(106,168,245,.18)}
+/* Oscuro: los colores generales de Configuración están en settings-dark.css. */
+[data-theme=dark] .cs-max{color:#8b8b8b}
+[data-theme=dark] .ib.cs-pin.on,[data-theme=dark] .ib.cs-pin.on:disabled{background:#1f2a36}
