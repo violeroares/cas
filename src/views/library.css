@@ -1,0 +1,26 @@
+/* Tu biblioteca en modo chat: Recientes por día y pestaña Chats, según Claude Desktop. */
+.rlist{margin-top:12px}
+.rday{margin-bottom:22px}
+.rday h3{font-size:13.5px;font-weight:400;color:var(--muted);margin:0 0 10px}
+.lrow.rrow{width:calc(100% + 24px);margin:0 -12px;padding:12px;border:0;border-radius:12px;cursor:pointer;gap:16px}
+.lrow.rrow:hover,.lrow.rrow.on{background:var(--hover)}
+.lrow.rrow .lmain{min-width:0;flex:1}
+.lrow.rrow .t{display:flex;align-items:center;gap:4px;height:21px}
+.lrow.rrow .t span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lrow.rrow .s{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.lrow.rrow .s b{font-weight:500;color:var(--fg)}
+.lrow.rrow:hover .lmo,.lrow.rrow.on .lmo{visibility:visible}
+.rthumb{flex:none;width:102px;height:52px;border:1px solid var(--bd);border-radius:6px;background:var(--card);overflow:hidden;display:flex;align-items:flex-end;justify-content:center;padding:5px 8px 0}
+.rthumb>*{width:100%;height:100%}
+.rthumb .docp{padding:6px 7px;gap:3px}.rthumb .docp h4{font-size:7px}.rthumb .docp i{height:2px}
+.rthumb .shotp{padding:5px;gap:3px}.rthumb .shotp b{height:3px}.rthumb .shotp i{height:2px}.rthumb .shotp s{width:12px;height:5px;right:5px;bottom:5px}
+.clist{margin-top:-2px}
+.lrow.code.crow{padding:13px 12px}
+.lrow.code.crow .s{font-size:13px}
+/* Encabezado fijo: la barra de pestañas queda arriba al hacer scroll y, una vez pegada, muestra una línea de borde a borde.
+   El fondo y la línea se extienden a los lados con border-image, que no agrega scroll horizontal. */
+.lib .lhd{margin-bottom:4px}
+.lib .lbar{position:sticky;top:0;z-index:4;padding:10px 0;margin-bottom:10px;background:var(--main);border-image:linear-gradient(var(--main),var(--main)) fill 0/0/0 100vmax}
+.lib .lbar.stuck,.rday h3.stuck{border-image:linear-gradient(to top,var(--bd) 1px,var(--main) 1px) fill 0/0/0 100vmax}
+/* En Recientes, la fecha del día se pega debajo de la barra hasta que llega el día siguiente. */
+.rday h3{position:sticky;top:var(--lbar-h,50px);z-index:3;padding:8px 0;margin:-10px 0 2px;background:var(--main);border-image:linear-gradient(var(--main),var(--main)) fill 0/0/0 100vmax}

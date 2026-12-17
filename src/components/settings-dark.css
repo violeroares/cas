@@ -1,0 +1,14 @@
+/* Configuración en modo oscuro, con los colores de Claude Desktop. El modal usaba --menu (#2b2b2b),
+   el mismo gris que --hover, así que el hover del menú lateral, los botones y los campos no se veían.
+   Solo cambia el tema oscuro y solo dentro de Configuración; el tema claro queda igual. */
+[data-theme=dark] .setm{--hover:#2a2a2a;--pill:#3b3b3b;--bd2:#2a2a2a;--input:#2a2a2a;--fg:#efefef;--muted:#9e9e9e;--blue:#6aabf1;--toggle:#257de0;background:#1f1f1f;border-color:#303030}
+[data-theme=dark] .setm .bd{border-top-color:#3a3a3a}
+[data-theme=dark] .setm .snav{background:#191919;border-right-color:#303030}
+[data-theme=dark] .setm .snav hr{border-top-color:#303030}
+[data-theme=dark] .setm .snav .srch{background:#252525;color:#888}
+[data-theme=dark] .setm .snav .srch input::placeholder{color:#888}
+/* Menú lateral: hover #2a2a2a y seleccionado #3b3b3b (vía --hover y --pill). */
+[data-theme=dark] .setm .snav .row.on:hover{background:var(--pill)}
+[data-theme=dark] .setm .btn:not(.dark){background:#404040}
+[data-theme=dark] .setm .tg:not(.on){background:#4c4c4c}
+[data-theme=dark] .setm .cur{background:#1f2a36;color:var(--blue)}
