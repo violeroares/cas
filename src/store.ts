@@ -18,6 +18,7 @@ export interface State {
   chatDraftFiles: Record<string, ChatDraftFile[]>
   collapsed: Record<string, boolean>
   defaults: { model: string; effort: string; perm: string; where: string; env: string; folder?: string; folderId?: string; folderIds?: string[]; workspaceId?: string }
+  profileAvatar: string | null
   prefs: Record<string, any>
   scheduled: { id: string; name: string; when: string; on: boolean }[]
   unread: boolean; panelFull: boolean
@@ -28,6 +29,7 @@ const defaults: State = {
   convs: [], projects: [], plugins: [],
   panel: { open: false, w: 480, tabs: [], active: null }, modal: null, menu: null, toasts: [], running: {}, drafts: {}, chatDraftFiles: {},
   collapsed: { pinned: false, recents: false }, defaults: { model: '', effort: '', perm: 'Automático', where: 'Local', env: 'Sin proyecto' },
+  profileAvatar: null,
   prefs: { uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
     virtual: true, scrollSend: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
     startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', work: 'Seleccionar', twoStep: false, breaks: true },

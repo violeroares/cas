@@ -1,3 +1,4 @@
+import { profileGreeting } from '../profile-contract'
 import { retryChat, selectChatReply, useChat } from '../chat-state'
 import { modelEffort, selectableModels } from '../catalog'
 import { ModelSelector } from '../components/ModelSelector'
@@ -16,7 +17,7 @@ import type { Block, Conv, Kind } from '../types'
 import { PIcon } from './Project'
 export { Library } from './Library'
 
-function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: string }) {
+function Home({ kind, ph }: { kind: 'chat' | 'code' | 'duet'; ph: string }) {
   const [loc, setLoc] = useState<any>({})
   const user = useS(s => s.prefs)
   const submit = (t: string, imgs?: string[]) => {
@@ -30,7 +31,7 @@ function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: str
     }
     const id = createConv(kind, kind === 'duet' ? { folder: loc.folder ?? 'C:\\Users\\chris\\Documents', ...loc } : { ...loc }); setTimeout(() => send(id, t, imgs), 30) }
   return <div className="home"><div className="spacer" /><div className="col">
-    <div className="greet">{greet}</div>
+    <div className="greet"><CasLogo s={40} />{profileGreeting(user, kind)}</div>
     <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => {
       setLoc((previous: any) => ({ ...previous, ...p }))
     }}
@@ -52,9 +53,9 @@ function Home({ kind, greet, ph }: { kind: Kind; greet: React.ReactNode; ph: str
     {kind === 'chat' && <div className="arts"><div className="hd"><span>Artefactos recientes</span><button onClick={() => go({ n: 'library' })}>Ver todo</button></div></div>}
   </div><div className="spacer b" /></div>
 }
-export const ChatHome = () => <Home kind="chat" ph="¿Cómo puedo ayudarte hoy?" greet={<><CasLogo s={40} />Buenas tardes, Chris</>} />
-export const CodeHome = () => <Home kind="code" ph="Describe una tarea o haz una pregunta" greet={<><CasLogo s={40} />¿Qué sigue, Chris?</>} />
-export const DuetHome = () => <Home kind="duet" ph="Describe una tarea o elige una carpeta" greet={<><CasLogo s={40} />¿Sobre qué reflexionamos?</>} />
+export const ChatHome = () => <Home kind="chat" ph="¿Cómo puedo ayudarte hoy?" />
+export const CodeHome = () => <Home kind="code" ph="Describe una tarea o haz una pregunta" />
+export const DuetHome = () => <Home kind="duet" ph="Describe una tarea o elige una carpeta" />
 
 function BlockView({ b, cid, mid, streaming, idx }: { b: Block; cid: string; mid: string; streaming: boolean; idx: number }) {
   const [open, setOpen] = useState(false)

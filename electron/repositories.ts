@@ -134,6 +134,7 @@ export function repositories(db: DatabaseSync) {
   const getChatFile = statement('SELECT filename FROM chat_sessions WHERE conversation_id = ?')
   const putChatFile = statement('INSERT INTO chat_sessions VALUES (?, ?) ON CONFLICT(conversation_id) DO UPDATE SET filename = excluded.filename')
   return {
+    setProfileAvatar: (avatar: string | null) => { putPref.run('state.profileAvatar', JSON.stringify(avatar)) },
     chatFile: (id: string) => getChatFile.get(id)?.filename as string | undefined,
     setChatFile: (id: string, filename: string) => { putChatFile.run(id, filename) },
     imported: (source: string) => !!hasImport.get(source),

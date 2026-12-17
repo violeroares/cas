@@ -5,6 +5,7 @@ import { openDatabase } from './database'
 import { repositories } from './repositories'
 import { importBrowser, importFiles } from './legacy-import'
 import { persistenceRequest } from './persistence-ipc'
+import { profileAvatarRequest } from './profile-avatar'
 import { pathToFileURL } from 'node:url'
 import { cancelCatalogLogin, createCatalog } from './catalog'
 import { chatService } from './chat'
@@ -35,6 +36,7 @@ let starting = true
 let rendererReady = false
 let closing = false
 let savingAttachment = false
+let pickingAvatar = false
 let tokenSequence = 0
 let win: BrowserWindow | null = null
 const trustConfirmation = folderConfirmation()
@@ -158,6 +160,19 @@ function trusted(event: IpcMainInvokeEvent) {
 ipcMain.handle('persistence:request', (event, input: unknown) => {
   if (!trusted(event) || !repo) return { error: 'Solicitud de persistencia inválida.' }
   return persistenceRequest(repo, input)
+})
+ipcMain.handle('profile:avatar', async (event, input: unknown) => {
+  if (closing || pickingAvatar || !trusted(event) || !repo || !win) return { error: 'Solicitud de foto inválida.' }
+  const owner = win
+  const generation = folderSelectionGeneration
+  const active = () => !closing && generation === folderSelectionGeneration && owner === win && !owner.isDestroyed() && trusted(event)
+  pickingAvatar = true
+  try {
+    return await profileAvatarRequest(repo, input, async () => {
+      const selected = await dialog.showOpenDialog(owner, { properties: ['openFile'], filters: [{ name: 'PNG, JPEG', extensions: ['png', 'jpg', 'jpeg'] }] })
+      return selected.canceled ? null : selected.filePaths[0] ?? null
+    }, active)
+  } finally { pickingAvatar = false }
 })
 ipcMain.handle('environment:request', (event, value: unknown) => {
   if (closing || !trusted(event) || !repo || !folders || !win) return { error: 'Solicitud de entorno inválida.' }

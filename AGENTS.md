@@ -22,6 +22,21 @@ Conservar dimensiones, espaciados, iconos, bordes, tipografías, menús, cabecer
 
 Antes de finalizar una implementación, comprobar que la interfaz coincide con la versión aprobada en los modos claro y oscuro y corregir las regresiones visuales.
 
+### Reutilización y evolución de la interfaz
+
+El prototipo de Claude Desktop constituye la referencia visual y de experiencia de usuario de CAS, pero no implica que todas sus funcionalidades deban implementarse.
+
+Antes de implementar cualquier nueva funcionalidad:
+
+1. Revisar las pantallas, componentes y controles visuales existentes.
+2. Identificar cuáles pueden reutilizarse directamente o adaptarse a las necesidades de CAS.
+3. Priorizar la reutilización antes de crear nuevos componentes.
+4. Si resulta necesario agregar, eliminar, modificar, sustituir o reorganizar elementos visuales, presentar la propuesta al usuario y esperar su aprobación.
+
+La existencia de un componente visual no obliga a implementar la funcionalidad original de Claude Desktop. Puede reutilizarse para una funcionalidad propia de CAS, mantenerse pendiente o eliminarse con autorización expresa.
+
+UI FIRST complementa UI LOCK y no lo reemplaza. Ninguna implementación funcional autoriza por sí misma cambios visuales.
+
 ### UI LOCK
 
 La interfaz aprobada queda bloqueada durante la implementación funcional. Conectar la funcionalidad a sus elementos existentes sin cambiar colores, tamaños, posiciones, márgenes, iconos, textos, estilos ni distribución. No agregar, eliminar, sustituir, mover ni reorganizar controles, menús, opciones, pantallas o componentes por iniciativa propia. Adaptar la implementación al flujo de usuario y mantener los conceptos internos de arquitectura fuera de la interfaz. Si una funcionalidad requiere un cambio visual, detener ese cambio y consultar al usuario. Los cambios visuales solo están permitidos cuando el usuario los solicita expresamente.

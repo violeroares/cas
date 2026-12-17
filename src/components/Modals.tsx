@@ -6,7 +6,8 @@ import './settings-dark.css'
 import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
-import { USER, PERMS } from '../data'
+import { PERMS } from '../data'
+import { ProfileAvatar } from './ProfileAvatar'
 import { closeModal, createConv, deleteConv, getState, go, openMenu, openModal, set, setPref, toast, updateConv, updateProject, useS } from '../store'
 import { Overlay, Toggle } from './ui'
 import { ProjectSettings } from '../views/Project'
@@ -101,16 +102,11 @@ export function SettingsModal({ section }: { section: string }) {
   const T = ({ k, t, d }: { k: string; t: ReactNode; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
   const body: Record<string, ReactNode> = {
     Cuenta: <><h3>Perfil</h3>
-      <Row t="Foto de perfil"><span className="av" style={{ width: 46, height: 46, fontSize: 14 }}>CO</span></Row>
-      <Row t="Nombre completo"><input className="input" style={{ width: 260 }} value={p.fullName} onChange={e => setPref('fullName', e.target.value)} /></Row>
-      <Row t="¿Cómo quieres que CAS te llame?"><input className="input" style={{ width: 260 }} value={p.callMe} onChange={e => setPref('callMe', e.target.value)} /></Row>
+      <Row t="Foto de perfil"><ProfileAvatar large editable /></Row>
+      <Row t="Nombre completo"><input className="input" style={{ width: 260 }} aria-label="Nombre completo" maxLength={120} value={p.fullName} onChange={e => setPref('fullName', e.target.value)} /></Row>
+      <Row t="¿Cómo quieres que CAS te llame?"><input className="input" style={{ width: 260 }} aria-label="Nombre preferido" maxLength={60} value={p.callMe} onChange={e => setPref('callMe', e.target.value)} /></Row>
       <T k="greet" t="Saludarte por tu nombre en esta aplicación" /><Row t="¿Qué describe mejor tu trabajo?"><Dd value={p.work} opts={['Seleccionar', 'Desarrollo', 'Diseño', 'Investigación', 'Otro']} on={v => setPref('work', v)} /></Row>
-      <Row t="ID de la organización"><span className="gray" style={{ color: 'var(--muted)' }}>a1b2c3d4-0000-0000-0000-000000000000</span></Row>
-      <h3 className="sec2">Verificación en dos pasos</h3><div style={{ color: 'var(--muted)', fontSize: 13 }}>Te enviaremos un código por SMS a tu teléfono para confirmar tu identidad cuando inicies sesión.</div>
-      <Row t="Códigos por mensaje de texto" d={p.twoStep ? 'Activado' : 'Desactivado'}><button className="btn" onClick={() => { setPref('twoStep', !p.twoStep); toast(p.twoStep ? 'Desactivado' : 'Activado') }}>Configurar</button></Row>
-      <div className="setrow" style={{ border: 0, paddingTop: 22 }}><b className="tx" style={{ fontSize: 15 }}>Dónde tienes la sesión iniciada</b><button className="btn" onClick={() => toast('Sesiones cerradas')}>Cerrar sesión en todos los dispositivos</button></div>
-      <table className="tbl"><thead><tr><th>Dispositivo</th><th>Ubicación</th><th>Inicio de sesión</th><th>Última actividad</th></tr></thead><tbody>
-        <tr><td>Claude Duet (iOS)</td><td /><td>12 dic, 3:20 p.m.</td><td>13 dic, 2:47 p.m.</td></tr><tr><td>Chris Agent Studio (Windows)<br /><span className="cur">Actual</span></td><td /><td>5 dic, 5:08 p.m.</td><td>15 dic, 4:54 p.m.</td></tr></tbody></table></>,
+      </>,
     Facturación: <><h3>Plan</h3><Row t="Claude Pro" d="20 USD / mes · se renueva el 5 de enero"><button className="btn" onClick={() => openModal({ k: 'upgrade' })}>Mejorar plan</button></Row><Row t="Método de pago" d="Visa terminada en 4242"><button className="btn" onClick={() => toast('Simulado')}>Actualizar</button></Row><Row t="Créditos de uso" d="Se usan cuando alcanzas tu límite"><button className="btn" onClick={() => toast('Simulado')}>Comprar</button></Row><Row t="Facturas"><button className="btn" onClick={() => toast('Descarga simulada')}>Ver historial</button></Row></>,
     Uso: <><div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}><h3>Tu uso</h3><span style={{ color: 'var(--muted)' }}>Pro</span></div><b>Atención. A este ritmo, alcanzarás tu límite esta noche, antes del restablecimiento del viernes.</b>
       <div style={{ display: 'flex', gap: 8, margin: '14px 0 18px' }}><button className="btn dark" style={{ height: 40 }} onClick={() => openModal({ k: 'upgrade' })}>Mejorar plan</button><button className="btn" style={{ height: 40 }} onClick={() => toast('Simulado')}>Comprar créditos de uso</button></div>
