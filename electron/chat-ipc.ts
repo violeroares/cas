@@ -4,12 +4,20 @@ import { MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_
 export function validChatRequest(value: unknown): value is ChatRequest {
   const request = record(value)
   if (typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(request.id)) return false
-  if (request.action === 'read' || request.action === 'stop') return true
+  if (request.action === 'approve') return Object.keys(request).every(key => ['action', 'id', 'token', 'accept'].includes(key)) && typeof request.token === 'string' && /^[0-9a-f-]{36}$/.test(request.token) && typeof request.accept === 'boolean'
+  const only = (keys: string[]) => Object.keys(request).every(key => keys.includes(key))
+  if (request.action === 'read' || request.action === 'stop') return only(['action', 'id'])
   const entry = (id: unknown) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)
-  if (request.action === 'select') return entry(request.response) && entry(request.target)
+  if (request.action === 'select') return only(['action', 'id', 'response', 'target']) && entry(request.response) && entry(request.target)
+  if (request.scope !== undefined) {
+    const scope = record(request.scope)
+    if (!Object.keys(scope).every(key => ['folderIds', 'mode'].includes(key)) || !Array.isArray(scope.folderIds) || scope.folderIds.length > 1000 ||
+      new Set(scope.folderIds).size !== scope.folderIds.length || !scope.folderIds.every(id => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) ||
+      (scope.mode !== 'Manual' && scope.mode !== 'Automático')) return false
+  }
   if (!modelIdentity(request.model) || typeof request.effort !== 'string' || request.effort.length > 100) return false
-  if (request.action === 'retry') return entry(request.response)
-  if (request.action !== 'send' || typeof request.text !== 'string' || request.text.length > MAX_CHAT_MESSAGE_CHARS) return false
+  if (request.action === 'retry') return only(['action', 'id', 'response', 'model', 'effort', 'scope']) && entry(request.response)
+  if (request.action !== 'send' || !only(['action', 'id', 'text', 'model', 'effort', 'uploads', 'scope']) || typeof request.text !== 'string' || request.text.length > MAX_CHAT_MESSAGE_CHARS) return false
   if (request.uploads === undefined) return !!request.text.trim()
   if (!Array.isArray(request.uploads) || request.uploads.length > MAX_CHAT_FILES) return false
   let size = 0

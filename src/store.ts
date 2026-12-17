@@ -1,3 +1,4 @@
+import { chatPermissionMode } from './chat-contract'
 import { sendChat, stopChat } from './chat-state'
 import { modelEffort, selectableModels } from './catalog'
 import { looksLikeChatImage, type ChatAttachment, type ChatUpload } from './chat-contract'
@@ -139,7 +140,7 @@ export function updateConv(id: string, p: Partial<Conv>) { set(s => ({ convs: s.
 export function createConv(kind: Kind, init: Partial<Conv> = {}) {
   const s = getState()
   const runtime = init.runtime ?? (kind === 'chat' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
-  const id = runtime === 'pi' ? crypto.randomUUID() : uid()
+  const id = runtime === 'pi' && kind === 'chat' ? init.id ?? crypto.randomUUID() : runtime === 'pi' ? crypto.randomUUID() : uid()
   const c: Conv = { id, kind, title: 'Nueva conversación', runtime, msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
     ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, folder: s.defaults.folder, folderId: s.defaults.folderId, folderIds: s.defaults.folderIds, workspaceId: s.defaults.workspaceId, branch: 'main' } : {}), ...init }
   set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
@@ -176,6 +177,8 @@ export function stop(cid: string) {
   if (getState().convs.find(c => c.id === cid)?.runtime === 'pi') { stopChat(cid); return }
   (timers[cid] || []).forEach(clearTimeout); timers[cid] = []; set(s => ({ running: { ...s.running, [cid]: false } })) }
 
+export const chatScope = (c: Conv) => ({ folderIds: c.folderIds ?? (c.folderId ? [c.folderId] : []), mode: chatPermissionMode(c.perm) })
+
 export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: (id: string) => void) {
   const model = selectableModels().find(entry => entry.id === c.model)
   if (!model) { toast('Seleccioná un modelo habilitado y disponible.'); return false }
@@ -185,10 +188,11 @@ export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], att
   }
   // Keep earlier prototype history separate from the newly created Pi session.
   const id = c.runtime === 'pi' ? c.id : createConv('chat', {
-    runtime: 'pi', title: c.title, model: c.model, effort: c.effort, perm: c.perm, folder: c.folder,
+    runtime: 'pi', title: c.title, model: c.model, effort: c.effort, perm: chatPermissionMode(c.perm), folder: c.folder, folderId: c.folderId, folderIds: c.folderIds,
   })
   const effort = modelEffort(model, c.effort, getState().prefs.modelEfforts?.[model.id])
-  if (!sendChat(id, model.id, effort, text, uploads, attachments, rejected && (() => rejected(id)))) return false
+  const restore = rejected ? () => rejected(id) : () => set(s => ({ drafts: { ...s.drafts, [id]: s.drafts[id] ? text + '\n\n' + s.drafts[id] : text } }))
+  if (!sendChat(id, model.id, effort, text, uploads, attachments, restore, chatScope(c))) return false
   const now = new Date()
   const title = c.title === 'Nueva conversación'
     ? 'Chat · ' + now.toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })

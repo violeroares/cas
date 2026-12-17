@@ -53,6 +53,7 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
   const pin = db.prepare('UPDATE local_folders SET pinned = ? WHERE id = ? AND removed = 0')
   const hide = db.prepare('UPDATE local_folders SET removed = 1 WHERE id = ? AND removed = 0')
   const register = db.prepare('UPDATE local_folders SET removed = 0 WHERE id = ? AND removed = 1')
+  const temporary = new Map<string, Map<string, number>>()
   let selecting = false
   let generation = 0
 
@@ -76,7 +77,21 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
         return unavailable(error instanceof FolderChangedError ? 'folder-changed' : 'folder-unavailable')
       }
     },
-    async trustedRoot(folderId: string): Promise<TrustedFolderRoot | undefined> {
+    async trustedRoot(folderId: string, chatSessionId?: string): Promise<TrustedFolderRoot | undefined> {
+      if (chatSessionId) {
+        const row = byId.get(folderId) as unknown as FolderRow | undefined
+        const grants = temporary.get(chatSessionId)
+        if (row && grants?.get(folderId) === row.trust_revision) {
+          try {
+            const actual = await identifyFolder(row.path)
+            const current = byId.get(folderId) as unknown as FolderRow | undefined
+            if (current?.trust_revision === row.trust_revision && grants.get(folderId) === row.trust_revision && actual.path === row.path && actual.identity === row.file_identity) {
+              return Object.freeze({ folderId, path: row.path, identity: row.file_identity, revision: row.trust_revision })
+            }
+          } catch { /* same fail-closed identity check as persistent trust */ }
+          grants.delete(folderId)
+        }
+      }
       const prior = byId.get(folderId) as unknown as FolderRow | undefined
       if (!prior || prior.trusted_at === null || prior.revoked_at !== null) return
       const status = await service.inspect(folderId)
@@ -87,6 +102,7 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
     },
     revoke(folderId: string): boolean {
       if (!revoke.run(Date.now(), folderId).changes) return false
+      for (const grants of temporary.values()) grants.delete(folderId)
       generation++
       notifyRevoked(folderId)
       invalidatePending()
@@ -126,6 +142,20 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
       }
       return started === generation ? result : service.trustedFolders()
     },
+    async authorizeChat(folderId: string, sessionId: string, confirm: (canonical: string) => Promise<boolean | 'temporary'>, active = () => true): Promise<EnvironmentReply> {
+      const root = await service.trustedRoot(folderId, sessionId)
+      if (root) return { folder: { selection: { environmentId: LOCAL_ENVIRONMENT_ID, folderId }, path: root.path } }
+      const row = byId.get(folderId) as unknown as FolderRow | undefined
+      if (!row) return { error: 'Carpeta desconocida.' }
+      return service.select(async () => row.path, confirm, active, folderId, false, sessionId)
+    },
+    async chatRegistry(sessionId: string): Promise<FolderRegistryItem[]> {
+      const items = await service.registry()
+      return Promise.all(items.map(async item => {
+        if (item.status.trust === 'granted' || !await service.trustedRoot(item.folderId, sessionId)) return item
+        return { ...item, status: { selection: item.status.selection, trust: 'granted' as const, authorizedCapabilities: [], availability: { status: 'available' as const } } }
+      }))
+    },
     async reauthorize(folderId: string, confirm: (canonical: string) => Promise<boolean>, active = () => true): Promise<EnvironmentReply> {
       const row = byId.get(folderId) as unknown as FolderRow | undefined
       if (!row) return { error: 'Carpeta desconocida.' }
@@ -134,7 +164,7 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
     async register(pick: () => Promise<string | null>, active = () => true): Promise<EnvironmentReply> {
       return service.select(pick, async () => false, active, undefined, true)
     },
-    async select(pick: () => Promise<string | null>, confirm: (canonical: string) => Promise<boolean>, active = () => true, expectedId?: string, registerOnly = false): Promise<EnvironmentReply> {
+    async select(pick: () => Promise<string | null>, confirm: (canonical: string) => Promise<boolean | 'temporary'>, active = () => true, expectedId?: string, registerOnly = false, chatSessionId?: string): Promise<EnvironmentReply> {
       if (selecting) return { error: 'Ya hay una selección de carpeta en curso.' }
       selecting = true
       const started = generation
@@ -148,7 +178,8 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
         const inserted = !expectedId ? insert.run(randomUUID(), selected.path, selected.identity).changes : 0
         const row = find.get(selected.path, selected.identity) as unknown as FolderRow | undefined
         if (!row || expectedId && row.id !== expectedId) return { error: 'La identidad de la carpeta cambió. Volvé a elegirla para registrar la nueva identidad.' }
-        if (!registerOnly && row.trusted_at === null && !await confirm(selected.path)) return { cancelled: true }
+        const decision = !registerOnly && row.trusted_at === null ? await confirm(selected.path) : true
+        if (!decision || decision === 'temporary' && !chatSessionId) return { cancelled: true }
         const current = await identifyFolder(chosen)
         if (!valid()) return { cancelled: true }
         if (current.path !== selected.path || current.identity !== selected.identity) {
@@ -158,6 +189,11 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
         if (!latest || latest.trust_revision !== row.trust_revision) return { cancelled: true }
         if (registerOnly) {
           if (register.run(row.id).changes || inserted) notifyChanged()
+        } else if (decision === 'temporary' && chatSessionId) {
+          const grants = temporary.get(chatSessionId) ?? new Map<string, number>()
+          grants.set(row.id, row.trust_revision)
+          temporary.set(chatSessionId, grants)
+          notifyChanged()
         } else if (row.trusted_at === null) {
           if (!trust.run(Date.now(), row.id, row.trust_revision).changes) return { cancelled: true }
           generation++

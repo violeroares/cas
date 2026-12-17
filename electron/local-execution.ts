@@ -6,7 +6,7 @@ import { createLocalFileTools } from './local-file-tools'
 import { localProcessSupervisor } from './local-process-tools'
 import type { workspaces } from './workspaces'
 
-/** Main-owned preparation and lifecycle only. E4 owns session registration and activation. */
+/** Main-owned preparation and lifecycle. Consumers explicitly select available tools. */
 export function localExecutionService(protection: ExecutionProtection) {
   const processes = localProcessSupervisor(protection)
   const sessions = new Map<string, symbol>()
@@ -14,7 +14,7 @@ export function localExecutionService(protection: ExecutionProtection) {
   let closing = false
 
   return {
-    async prepare(spaces: ReturnType<typeof workspaces>, sessionId: string, execution: ExecutionSelection) {
+    async prepare(spaces: ReturnType<typeof workspaces>, sessionId: string, execution: ExecutionSelection, chat = false) {
       if (execution.environmentId !== LOCAL_ENVIRONMENT_ID || execution.mode !== 'local-trusted') throw new Error('Modalidad de ejecución no disponible.')
       if (closing || !sessionId || sessions.has(sessionId) || closingSessions.has(sessionId)) throw new Error('La sesión de ejecución no está disponible.')
       const { workspaceId, folderId, folderIds } = execution
@@ -24,7 +24,7 @@ export function localExecutionService(protection: ExecutionProtection) {
       sessions.set(sessionId, token)
       const stillActive = () => { if (closing || sessions.get(sessionId) !== token) throw new Error('La sesión de ejecución dejó de estar vigente.') }
       try {
-        const bound = await spaces.bindLocalFileScopes(selection)
+        const bound = await spaces.bindLocalFileScopes(selection, chat ? sessionId : undefined)
         stillActive()
         const scopes = bound.map(scope => Object.freeze({ ...scope, async verify() {
           stillActive()
@@ -37,11 +37,11 @@ export function localExecutionService(protection: ExecutionProtection) {
         const files = createLocalFileTools(scopes, protection)
         const shell = processes.createTool(sessionId, scopes)
         const [read, write, edit, ls, find] = files.tools
-        // Explicitly inactive definitions, suitable for Pi's public customTools API when E4 is approved.
+        // Explicitly inactive definitions. Each mode chooses its available tools through Pi's public customTools API.
         const tools = [defineTool({ ...read, defaultActive: false }), defineTool({ ...write, defaultActive: false }),
           defineTool({ ...edit, defaultActive: false }), defineTool({ ...ls, defaultActive: false }),
           defineTool({ ...find, defaultActive: false }), defineTool({ ...shell, defaultActive: false })] as const
-        return { cwd: files.cwd, tools, destination: contextDestination(scopes, sessionId, stillActive) }
+        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, destination: contextDestination(scopes, sessionId, stillActive, chat) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)
         throw error

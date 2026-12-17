@@ -15,6 +15,8 @@ Los hashes identifican el punto de integración comprobado en el historial local
 | E2.4 | Adjuntos reales, historial y reintentos, vistas previas y guardado de copias. | PR #3, `7eb57cb` |
 | PR #4 | Menú y selección de contexto inicial en el modal Nuevo proyecto. Mejora del prototipo; todavía registra referencias y metadatos. | PR #4, `6ba01d9` |
 
+**Complemento de Chat previo a E4** · Aprobado mediante validación manual con Qwen4 local, incluidos los ajustes finales de autorización. Selector de carpetas individuales/múltiples con preferencia predeterminada, confianza temporal y persistente de E3; modos Manual/Automático y operaciones nativas de consulta `read`, `ls` y `find` con autorización de destino. La solicitud de lectura identifica el archivo concreto y el indicador distingue «Esperando autorización». Code y Proyectos conservan su alcance aprobado.
+
 ## Orden aprobado de implementación
 
 Verificar PI FIRST, UI FIRST, UI LOCK y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.

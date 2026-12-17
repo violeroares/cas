@@ -31,9 +31,9 @@ export async function restoreFolderTrust(folderId: string): Promise<boolean> {
   return false
 }
 
-export async function folderRegistry() {
+export async function folderRegistry(chatSessionId?: string) {
   const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
-  const result = await desktop?.environment({ action: 'folder-registry' })
+  const result = await desktop?.environment(chatSessionId ? { action: 'chat-folder-registry', sessionId: chatSessionId } : { action: 'folder-registry' })
   if (!result || !('folderRegistry' in result)) throw new Error('Registro de carpetas no disponible.')
   return result.folderRegistry
 }
@@ -89,10 +89,10 @@ export async function pickLocalFolder(registerOnly = false): Promise<SelectedFol
   } catch { toast('No se pudo seleccionar la carpeta.') }
 }
 
-export async function authorizeLocalFolders(folderIds: string[]): Promise<SelectedFolder[] | undefined> {
+export async function authorizeLocalFolders(folderIds: string[], chatSessionId?: string): Promise<SelectedFolder[] | undefined> {
   const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
   try {
-    const result = await desktop?.environment({ action: 'authorize-folders', folderIds })
+    const result = await desktop?.environment(chatSessionId ? { action: 'authorize-chat-folders', sessionId: chatSessionId, folderIds } : { action: 'authorize-folders', folderIds })
     if (result && 'folders' in result) return result.folders
     if (result && 'error' in result) toast(result.error)
   } catch { toast('No se pudieron verificar las carpetas.') }
