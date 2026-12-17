@@ -47,7 +47,8 @@ export function workspaces(db: DatabaseSync, folders: ReturnType<typeof localFol
   }
 
   async function bindFolderScope(execution: ExecutionSelection): Promise<WorkspaceFolderScope> {
-    const { workspaceId, folderId, environmentId } = execution
+    const { workspaceId, folderId, environmentId, mode } = execution
+    if (mode === 'local-isolated') throw new Error('Local aislado no está disponible.')
     if (environmentId !== LOCAL_ENVIRONMENT_ID || !workspaceId || !folderId || !isLinkedLocal(workspaceId, folderId)) throw new Error('Carpeta fuera del alcance del entorno.')
     const boundRevision = revision(workspaceId)
     const root = await folders.trustedRoot(folderId)

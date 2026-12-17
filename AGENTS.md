@@ -36,6 +36,12 @@ Incorporar pruebas de regresión cuando se modifiquen funcionalidades compartida
 
 PI FIRST gobierna la implementación funcional, UI FIRST protege la interfaz aprobada y REGRESSION FIRST protege los comportamientos aprobados. Los tres principios son obligatorios y complementarios.
 
+## Confianza y ejecución local
+
+Seleccionar una carpeta y confirmar su confianza una sola vez autoriza Local confiable para Code, Duet y Proyectos. Las carpetas ya confiables conservan ese alcance sin confirmaciones adicionales. Una revocación retira también la autorización de ejecución; las carpetas revocadas o sin confianza requieren la confirmación original antes de trabajar. No introducir botones, pasos ni preferencias adicionales de autorización obligatoria.
+
+Local confiable utiliza los permisos del usuario del sistema operativo y sus comandos pueden acceder a archivos fuera de la carpeta. Informar ese alcance en la confirmación de confianza y conservar las validaciones preventivas, supervisión y autorización centralizada en Main. Compartir contenido con proveedores externos requiere autorización independiente. Local aislado solo estará disponible cuando exista una frontera de seguridad validada experimentalmente, sin degradación automática a Local confiable.
+
 ## Persistencia de CAS
 
 El prototipo original de Claude Desktop es la referencia visual y de experiencia de usuario. La arquitectura de datos evoluciona de forma independiente, reemplazando progresivamente los datos y servicios simulados por datos y servicios reales.

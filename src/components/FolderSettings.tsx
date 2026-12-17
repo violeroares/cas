@@ -39,7 +39,7 @@ export function FolderSettings() {
   }
   return <section aria-label="Carpetas confiables">
     <h3>Carpetas confiables</h3>
-    <p style={{ color: 'var(--muted)', fontSize: 13, margin: '0 0 12px' }}>Administrá la confianza local de las carpetas. Compartir información con proveedores externos requiere una autorización independiente.</p>
+    <p style={{ color: 'var(--muted)', fontSize: 13, margin: '0 0 12px' }}>La confianza de una carpeta autoriza Local confiable con los permisos de tu usuario del sistema operativo. Local aislado todavía no está disponible. Compartir información con proveedores externos requiere una autorización independiente.</p>
     {error ? <div className="setrow"><span className="tx">No se pudo consultar el registro.</span><button className="btn" onClick={() => void refresh()}>Reintentar</button></div> :
       !items ? <div className="empty">Cargando carpetas…</div> : !items.length ? <div className="empty">Todavía no hay carpetas registradas.</div> : items.map(item => {
         const name = item.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || item.path

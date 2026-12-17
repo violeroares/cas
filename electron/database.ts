@@ -98,6 +98,10 @@ const migrations = [
   `,
   // Migration 5 repairs pre-existing folder relationships in upgraded E3.3 profiles.
   '',
+  `ALTER TABLE local_folders ADD COLUMN local_execution_at INTEGER CHECK (local_execution_at IS NULL OR (local_execution_at >= 0 AND trusted_at IS NOT NULL AND revoked_at IS NULL));`,
+  // The approved single-consent flow derives execution authorization from trusted_at.
+  // Upgrade development profiles that already ran migration 6 without changing folder trust.
+  `ALTER TABLE local_folders DROP COLUMN local_execution_at;`,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

@@ -344,6 +344,7 @@ async function main() {
         const selection = desktop.environment({ action: 'select-folder' })
         const modal = await until(() => document.querySelector('dialog.folder-trust[open]'))
         if (!modal) return 'missing confirmation modal'
+        if (!modal.textContent.includes('¿Confiás en esta carpeta?') || !modal.textContent.includes('No es un sandbox') || !modal.textContent.includes('fuera de esta carpeta')) return 'missing local execution scope'
         if (modal.querySelector('.folder-trust-path').textContent.toLowerCase() !== ${JSON.stringify(profile.toLowerCase())}) return 'incorrect folder path'
         const buttons = Array.from(modal.querySelectorAll('button'))
         if (buttons.map(button => button.textContent).join('|') !== 'Cancelar|Confiar') return 'unexpected confirmation actions'
@@ -355,7 +356,9 @@ async function main() {
       }
       document.documentElement.dataset.theme = originalTheme
       const repeated = await desktop.environment({ action: 'select-folder' })
-      return !!repeated.folder && !document.querySelector('dialog.folder-trust')
+      if (!repeated.folder || document.querySelector('dialog.folder-trust')) return false
+      const inspected = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: repeated.folder.selection.folderId, mode: 'local-trusted' } })
+      return inspected.inspection?.folder?.localExecutionAuthorized === true && Object.values(inspected.inspection.effectiveCapabilities).every(capability => capability.status === 'unavailable')
     })()`)
     assert.equal(trustFlow, true)
     assert.equal(folderPrompts, 2)
@@ -977,6 +980,9 @@ async function main() {
       const row = await until(() => document.querySelector('[data-folder-id]'))
       if (!row || !row.textContent.includes('Entorno de prueba') || !row.textContent.includes('Confiable')) return 'missing linked workspace or trust state'
       const id = row.dataset.folderId
+      if (row.textContent.includes('Autorizar ejecución local') || row.textContent.includes('Sin autorización de ejecución')) return 'unexpected separate authorization'
+      const trustedExecution = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: id, mode: 'local-trusted' } })
+      if (!trustedExecution.inspection?.folder?.localExecutionAuthorized) return 'existing folder trust did not authorize local execution'
       const button = () => Array.from(row.querySelectorAll('button')).find(item => item.textContent === 'Revocar confianza')
       button().click()
       const confirmation = await until(() => row.querySelector('[role=alertdialog]'))
@@ -993,6 +999,8 @@ async function main() {
       confirmed.click()
       if (!await until(() => row.textContent.includes('Confianza revocada'))) return 'revocation not displayed'
       if (!row.textContent.includes('Entorno de prueba') || button()) return 'link lost or revoke action duplicated'
+      const revokedExecution = await desktop.environment({ action: 'inspect', execution: { environmentId: 'local', folderId: id, mode: 'local-trusted' } })
+      if (revokedExecution.inspection?.folder?.localExecutionAuthorized) return 'execution grant survived revocation'
       const linkedPath = row.querySelector('.tx small').textContent
       document.documentElement.dataset.theme = theme
       document.querySelector('.setm .hd [aria-label=Cerrar]').click()
@@ -1015,7 +1023,7 @@ async function main() {
       const restore = () => Array.from(folderRow.querySelectorAll('button')).find(item => item.textContent === 'Volver a confiar')
       restore().click()
       const prompt = await until(() => document.querySelector('dialog.folder-trust[open]'))
-      if (!prompt) return 'revoked folder did not require new trust'
+      if (!prompt || !prompt.textContent.includes('No es un sandbox') || !prompt.textContent.includes('¿Confiás en esta carpeta?')) return 'missing single trust confirmation and execution scope warning'
       Array.from(prompt.querySelectorAll('button')).find(item => item.textContent === 'Cancelar').click()
       if (!await until(() => !document.querySelector('dialog.folder-trust') && restore() && !restore().disabled)) return 'cancellation did not leave restore available'
       if (!folderRow.textContent.includes('Confianza revocada') || !selector.querySelector('[data-folder-warning]')) return 'cancel unexpectedly changed trust'

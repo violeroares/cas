@@ -48,8 +48,9 @@ export function validEnvironmentRequest(value: unknown): value is EnvironmentReq
 
   const execution = record(request.execution)
   if (!Object.hasOwn(request, 'execution') || !Object.hasOwn(execution, 'environmentId') ||
-      !only(execution, ['environmentId', 'folderId', 'workspaceId']) ||
+      !only(execution, ['environmentId', 'folderId', 'workspaceId', 'mode']) ||
       !(execution.environmentId === LOCAL_ENVIRONMENT_ID || uuid(execution.environmentId)) ||
+      (execution.mode !== undefined && execution.mode !== 'local-trusted' && execution.mode !== 'local-isolated') ||
       (execution.folderId !== undefined && !uuid(execution.folderId)) || (execution.workspaceId !== undefined && !uuid(execution.workspaceId))) return false
 
   if (request.inference === undefined) return true
@@ -66,6 +67,7 @@ function localEnvironment(): EnvironmentDescription {
     kind: 'local',
     name: 'Local',
     availability: pending,
+    localExecutionModes: { 'local-trusted': pending, 'local-isolated': { status: 'unavailable', reason: 'not-verified' } },
     capabilities: {
       'filesystem.read': restrictedFileAvailability,
       'filesystem.write': restrictedFileAvailability,
@@ -116,10 +118,15 @@ export async function environmentRequest(value: unknown, folders?: FolderService
   return {
     inspection: {
       environment,
+      ...(value.execution.mode ? { mode: value.execution.mode } : {}),
       ...(value.execution.workspaceId ? { workspaceId: value.execution.workspaceId } : {}),
       ...(value.inference ? { inference: { selection: value.inference, location: 'unknown' } } : {}),
       ...(folder ? { folder } : {}),
-      effectiveCapabilities: environment.capabilities,
+      effectiveCapabilities: value.execution.mode === 'local-isolated' ? {
+        'filesystem.read': { status: 'unavailable', reason: 'not-verified' },
+        'filesystem.write': { status: 'unavailable', reason: 'not-verified' },
+        'process.execute': { status: 'unavailable', reason: 'not-verified' },
+      } : environment.capabilities,
     },
   }
 }

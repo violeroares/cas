@@ -43,7 +43,7 @@ export function FolderTrustHost() {
     onCancel={event => { event.preventDefault(); void decide(false) }} onKeyDown={event => event.stopPropagation()}>
     <h2 id="folder-trust-title">¿Confiás en esta carpeta?</h2>
     <div className="folder-trust-path">{challenge.path}</div>
-    <p id="folder-trust-detail">CAS recordará tu confianza en esta carpeta. Las herramientas todavía no están disponibles. Compartir contenido con proveedores externos requiere una autorización independiente.</p>
+    <p id="folder-trust-detail">CAS recordará tu confianza para trabajar en Local confiable desde Code, Duet y Proyectos. Cuando estén disponibles, las herramientas y comandos se ejecutarán con los permisos de tu usuario del sistema operativo y podrán acceder a archivos fuera de esta carpeta. No es un sandbox. Compartir contenido con proveedores externos requiere una autorización independiente.</p>
     <div className="acts3">
       <button className="btn" autoFocus onClick={() => void decide(false)}>Cancelar</button>
       <button className="btn dark" onClick={() => void decide(true)}>Confiar</button>

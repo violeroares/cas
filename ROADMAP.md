@@ -1,6 +1,6 @@
 # Roadmap de Chris Agent Studio
 
-Base del roadmap comprobada en `main` (`6ba01d9`). D1–D7 son decisiones funcionales aprobadas y se consolidan en la [especificación de Proyectos](docs/proyectos.md#6-decisiones-arquitectónicas-aprobadas). El orden E3–E17 está **aprobado**. E3.1 está aprobada en su rama de trabajo, tras revisión documental y validación manual. E3.2 está aprobada en la rama de trabajo. E3.3 está cerrada y aprobada en la rama de trabajo. E3.4 está cerrada y aprobada dentro del alcance ajustado. Las subetapas restantes y etapas futuras están pendientes de implementación. Cada implementación, cierre de etapa y cambio de alcance requiere autorización.
+Base del roadmap comprobada en `main` (`6ba01d9`). D1–D7 son decisiones funcionales aprobadas y se consolidan en la [especificación de Proyectos](docs/proyectos.md#6-decisiones-arquitectónicas-aprobadas). El orden E3–E17 está **aprobado**. E3.1 a E3.4 están cerradas y aprobadas en su rama de trabajo. E3.5.1 está cerrada y aprobada; E3.5.2 está implementada, pendiente de aprobación. Las siguientes subetapas y etapas futuras están pendientes de implementación. Cada implementación, cierre de etapa y cambio de alcance requiere autorización.
 
 ## Etapas integradas y aprobadas
 
@@ -17,7 +17,7 @@ Los hashes identifican el punto de integración comprobado en el historial local
 
 ## Orden aprobado de implementación
 
-E3.1, E3.2 y E3.3 están aprobadas en la rama de trabajo. E3.4 está cerrada y aprobada dentro del alcance ajustado; las subetapas restantes están pendientes de implementación. Verificar PI FIRST, UI FIRST y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.
+E3.1 a E3.5.1 están aprobadas en la rama de trabajo. E3.5.2 está pendiente de aprobación. Verificar PI FIRST, UI FIRST y REGRESSION FIRST en cada subetapa, con aceptación antes de avanzar. Las subdivisiones detallan entregas comprobables dentro de sus etapas.
 
 ### E3 — Infraestructura compartida
 
@@ -27,14 +27,22 @@ Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos,
 | --- | --- |
 | E3.1 — Contratos compartidos de entornos y capacidades · Aprobada en rama | Contratos e IPC de consulta de solo lectura, identidad local estable, inferencia independiente y capacidades no disponibles. Ver [contrato E3.1](docs/infraestructura-compartida.md). Validación de referencias, compatibilidad con Chat y confianza desconocida. |
 | E3.2 — Selección de carpetas y confianza persistente · Aprobada en rama | Selector nativo y confirmación persistente por carpeta. Ver [E3.2](docs/infraestructura-compartida.md#e32--selección-y-confianza-persistente). Probar cancelación, persistencia y cambio de proveedor sin reiterar la confianza local. |
-| E3.3 — Servicio centralizado de permisos y revocación · Cerrada y aprobada en rama | Entornos nombrados como entidades de SQLite con identificadores propios y vínculos al registro E3.2, migración de preferencias, revocación global desde Configuración y nueva confirmación para recuperar confianza. Validar identidad, relaciones, revocación, IPC y destinos independientes. Ver [E3.3](docs/infraestructura-compartida.md#e33--entornos-permisos-y-revocación). E3.4 prepara los contratos y adaptadores; E3.5 debe demostrar la contención efectiva. |
+| E3.3 — Servicio centralizado de permisos y revocación · Cerrada y aprobada en rama | Entornos nombrados como entidades de SQLite con identificadores propios y vínculos al registro E3.2, migración de preferencias, revocación global desde Configuración y nueva confirmación para recuperar confianza. Validar identidad, relaciones, revocación, IPC y destinos independientes. Ver [E3.3](docs/infraestructura-compartida.md#e33--entornos-permisos-y-revocación). E3.4 prepara los contratos y adaptadores. E3.5 define las modalidades de ejecución. |
 | E3.4 — Integración de operaciones restringidas con Pi · Cerrada y aprobada en rama dentro del alcance ajustado | Contratos de alcance, autorización por operación y adaptadores nativos Pi de denegación. Pruebas de rutas, revocación, identidad y junctions reales, con ejecución final de PowerShell confirmada por el usuario. Las herramientas permanecen indisponibles por falta de aislamiento comprobado. Ver [E3.4](docs/infraestructura-compartida.md#e34--integración-restringida-de-herramientas). |
-| E3.5 — Investigación y validación del aislamiento de archivos y procesos en Windows | Evaluar primero soluciones existentes, mantenidas y compatibles con Pi para aislamiento de archivos y procesos. Verificar operaciones efectivas frente a escapes, carreras, procesos hijos, red y secretos. Mantener herramientas y comandos inhabilitados hasta demostrar las garantías. Una implementación nativa propia requiere una decisión posterior. |
+| E3.5 — Infraestructura de ejecución local | Priorizar Local confiable, con autorización explícita y controles preventivos. Los comandos usan los permisos del usuario de Windows. Local aislado queda como capacidad futura, sin degradación automática. Ver [E3.5](docs/infraestructura-compartida.md#e35--modalidades-de-ejecución-local). |
 | E3.6 — Integración visual y pruebas de regresión | Conectar los controles existentes y validar selección, revocación, teclado, temas y regresiones de Chat, Code, Duet y Proyectos. |
+
+**Desglose aprobado de E3.5**
+
+- **E3.5.1 — Investigación arquitectónica** · Cerrada y aprobada. MXC, Gondolin y otras soluciones quedan como candidatos. El volumen independiente obligatorio se descarta por ahora.
+- **E3.5.2 — Contratos y autorización de ejecución** · Implementada, pendiente de aprobación. Una única confianza por carpeta autoriza Local confiable; migración de confianza existente, revocación y disponibilidad explícita. Sin herramientas ni terminal.
+- **E3.5.3 — Operaciones nativas de archivos** · Pendiente. Validaciones preventivas, identidad, autorización y revocación.
+- **E3.5.4 — Comandos y supervisión de procesos** · Pendiente. Integración de Pi, PowerShell, descendientes, cancelación y limpieza.
+- **E3.5.5 — Protección y validación integral** · Pendiente. Credenciales, entorno, servicios internos, pruebas funcionales y regresiones.
 
 ### E4 — Code real, herramientas, terminal, Git local, ramas, worktrees y recuperación individual
 
-Sobre E3. Pi aporta sesiones, herramientas, eventos y cancelación. CAS aplica política al checkout y usa Git para estado, historial, diferencias, ramas y worktrees. La terminal depende del aislamiento comprobado.
+Sobre E3. Pi aporta sesiones, herramientas, eventos y cancelación. CAS aplica política al checkout y usa Git para estado, historial, diferencias, ramas y worktrees. La terminal Local confiable depende de la autorización explícita y la supervisión verificadas en E3.5. Local aislado requiere aislamiento comprobado.
 
 - **E4.1** — Sesión real y herramientas locales autorizadas. Verificar lectura, edición permitida, streaming, cancelación y carpetas sin Git.
 - **E4.2** — Terminal controlada. Verificar procesos hijos, permisos, cancelación y conservación de efectos confirmados.

@@ -63,7 +63,8 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
         if (!latest || latest.trust_revision !== row.trust_revision) return service.inspect(folderId)
         if (current.path !== row.path || current.identity !== row.file_identity) return unavailable('folder-changed')
         if (latest.revoked_at !== null) return { selection, trust: 'revoked', authorizedCapabilities: [], availability: { status: 'unavailable', reason: 'revoked' } }
-        return { selection, trust: latest.trusted_at === null ? 'not-granted' : 'granted', authorizedCapabilities: [], availability: { status: 'available' } }
+        return latest.trusted_at === null ? { selection, trust: 'not-granted', authorizedCapabilities: [], availability: { status: 'available' } } :
+          { selection, trust: 'granted', authorizedCapabilities: [], localExecutionAuthorized: true, availability: { status: 'available' } }
       } catch (error) {
         const latest = byId.get(folderId) as unknown as FolderRow | undefined
         if (latest && latest.trust_revision !== row.trust_revision) return service.inspect(folderId)

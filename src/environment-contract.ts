@@ -17,6 +17,7 @@ export const LOCAL_ENVIRONMENT_ID = 'local'
 export type EnvironmentId = string
 export type FolderId = string
 export type EnvironmentKind = 'local' | 'ssh' | 'docker' | 'remote'
+export type LocalExecutionMode = 'local-trusted' | 'local-isolated'
 
 export interface FolderSelection {
   environmentId: EnvironmentId
@@ -27,6 +28,7 @@ export interface ExecutionSelection {
   environmentId: EnvironmentId
   folderId?: FolderId
   workspaceId?: string
+  mode?: LocalExecutionMode
 }
 
 export type FolderTrust = 'unknown' | 'not-granted' | 'granted' | 'revoked'
@@ -51,7 +53,7 @@ export type FolderStatus = {
   selection: FolderSelection
   availability?: Availability
 } & (
-  | { trust: 'granted'; authorizedCapabilities: readonly ExecutionCapability[] }
+  | { trust: 'granted'; authorizedCapabilities: readonly ExecutionCapability[]; localExecutionAuthorized?: boolean }
   | { trust: Exclude<FolderTrust, 'granted'>; authorizedCapabilities: readonly [] }
 )
 
@@ -62,10 +64,12 @@ export interface EnvironmentDescription {
   availability: Availability
   /** Host implementation availability. A supported operation still requires authorization. */
   capabilities: Readonly<Record<ExecutionCapability, Availability>>
+  localExecutionModes?: Readonly<Record<LocalExecutionMode, Availability>>
 }
 
 export interface EnvironmentInspection {
   environment: EnvironmentDescription
+  mode?: LocalExecutionMode
   workspaceId?: string
   inference?: InferenceTarget
   folder?: FolderStatus
