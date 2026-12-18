@@ -5,6 +5,7 @@ import path from 'node:path'
 import { redactText, toolEnvironment, type ExecutionProtection } from './execution-protection'
 import type { WorkspaceFolderScope } from './workspaces'
 import type { GitBranch, GitChange, GitChangeKind, GitCommit, GitDiffFile, GitFailure, GitHead, GitOperation, GitRepository, GitResult, GitStatus } from '../src/git-contract'
+import { resolveGitExecutable } from './git-executable'
 
 /**
  * Read-only Git inspection in Main (E4.3.1). Pi has no Git API, so CAS runs `git` directly with fixed arguments:
@@ -24,7 +25,9 @@ const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=fa
   '-c', 'diff.renames=true', '-c', 'status.submoduleSummary=false', '-c', 'protocol.allow=never']
 
 export function gitService(protection: ExecutionProtection, options: { executable?: string } = {}) {
-  const executable = options.executable ?? 'git'
+  // Always an absolute path, resolved once (never a bare `git` that the OS could find in the working folder). Without it Git is unavailable.
+  const executable = options.executable ?? resolveGitExecutable()
+  const inside = (file: string, folder: string) => { const relative = path.relative(path.resolve(folder), path.resolve(file)); return !relative.startsWith('..') && !path.isAbsolute(relative) }
   const children = new Set<ReturnType<typeof spawn>>()
   let closed = false
 
@@ -32,6 +35,8 @@ export function gitService(protection: ExecutionProtection, options: { executabl
     return new Promise(resolve => {
       if (closed) { resolve({ code: null, stdout: Buffer.alloc(0), stderr: '', truncated: false, failure: 'aborted' }); return }
       if (signal?.aborted) { resolve({ code: null, stdout: Buffer.alloc(0), stderr: '', truncated: false, failure: 'aborted' }); return }
+      // An executable inside the folder being inspected (or none at all) is never started.
+      if (!executable || inside(executable, cwd)) { resolve({ code: null, stdout: Buffer.alloc(0), stderr: '', truncated: false, failure: 'git-unavailable' }); return }
       const env = { ...toolEnvironment(process.env, protection), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_PAGER: 'cat', GIT_ASKPASS: '', SSH_ASKPASS: '',
         GIT_EXTERNAL_DIFF: '', LC_ALL: 'C', LANG: 'C', GCM_INTERACTIVE: 'never', ...extraEnv }
       let child: ReturnType<typeof spawn>
