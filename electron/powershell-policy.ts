@@ -2,7 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { getPowerShellConfig } from '@earendil-works/pi-coding-agent'
 import { toolEnvironment, type ExecutionProtection } from './execution-protection'
-import { classifyGitArguments, repositoryAllowsAgentRead } from './git-read-policy'
+import { classifyGitArguments, mentionsGit, repositoryAllowsAgentRead } from './git-read-policy'
+import { COMMIT_FORM, commitArgumentsProblem, commitStateProblem } from './git-commit-policy'
 
 /**
  * Conservative read-only classification of PowerShell commands for "Aceptar ediciones".
@@ -106,6 +107,29 @@ export function isReadOnlyCommand(parsed: ParsedPowerShell, isProtected: (value:
   return true
 }
 
+// A commit is a single `git commit` with plain literal arguments: no pipelines, chains, expansions, redirections or sub-expressions.
+const COMMIT_NODE_TYPES = new Set(['ScriptBlockAst', 'NamedBlockAst', 'PipelineAst', 'CommandAst', 'CommandParameterAst', 'StringConstantExpressionAst', 'ConstantExpressionAst'])
+// Commands that can run git without it being a plain `git` command: the call operator and other programs or shells.
+const INDIRECT_RUNNERS = /^(?:cmd|cmd\.exe|powershell|powershell\.exe|pwsh|pwsh\.exe|bash|sh|wsl|start|start-process|invoke-expression|iex|invoke-command|icm|invoke-item|ii|start-job)$/i
+
+/** Pure decision over the parsed tree: the reason a command involving `git commit` is not accepted, or undefined when it is accepted or is not a commit. */
+export function commitProblem(parsed: ParsedPowerShell | undefined, text: string): string | undefined {
+  if (!mentionsGit(text) || !/commit/i.test(text)) return undefined
+  if (!parsed || parsed.errors !== 0 || !Array.isArray(parsed.commands) || !parsed.commands.length) return 'No se pudo verificar el comando del commit. ' + COMMIT_FORM
+  // Any spelling of the git executable counts (`git`, `git.exe`, a full path); only plain `git` can be verified, so the others are rejected below.
+  const plain = parsed.commands.filter(item => item.name != null && /(?:^|[\\/])git(?:\.exe)?$/i.test(item.name))
+  const related = plain.some(item => { const args = gitArguments(item); return !args || args[0] === 'commit' || (args[0]!.startsWith('-') && args.includes('commit')) })
+  // Plain git commands that are not a commit (`git log --grep commit`) are not this rule's business; text that only mentions it is too.
+  const indirect = parsed.commands.some(item => item.name === null || INDIRECT_RUNNERS.test(item.name))
+  if (!related && !indirect) return undefined
+  if (parsed.commands.length !== 1 || plain.length !== 1 || plain[0]!.op !== 'Unknown' || plain[0]!.name?.toLowerCase() !== 'git' || !parsed.types?.every(type => COMMIT_NODE_TYPES.has(type)) || /--%/.test(parsed.text ?? '--%')) return 'El commit debe ser un único comando git sin tuberías, encadenados ni expresiones. ' + COMMIT_FORM
+  const app = plain[0]!.resolved
+  if (!app || app.type !== 'Application' || !/^git(?:\.exe)?$/i.test(app.name) || !app.source || !/[\\/]git\.exe$/i.test(app.source)) return 'No se pudo verificar el ejecutable de Git. ' + COMMIT_FORM
+  const args = gitArguments(plain[0]!)
+  if (!args) return 'Los argumentos del commit deben ser texto literal. ' + COMMIT_FORM
+  return commitArgumentsProblem(args)
+}
+
 const PARSER_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
 try {
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -206,6 +230,23 @@ export function powerShellClassifier(protection: ExecutionProtection, timeoutMs 
         if (git.some(item => !item.resolved?.source || inside(item.resolved.source))) return false
         return await repositoryAllowsAgentRead(protection, cwd, signal, git[0]!.resolved!.source)
       } catch { return false }
+    },
+    /**
+     * E4.3.5: reason a `git commit` is not accepted (form or repository state), or undefined when it is accepted or the command is not a commit.
+     * It never replaces the user's authorization and never runs repository code.
+     */
+    async commit(command: string, cwd: string, sessionId: string, signal?: AbortSignal): Promise<string | undefined> {
+      try {
+        if (!mentionsGit(command) || !/commit/i.test(command)) return undefined
+        const parsed = await parse(command, sessionId, signal)
+        const problem = commitProblem(parsed, command)
+        if (problem || !parsed) return problem
+        const git = parsed.commands.find(item => item.name?.toLowerCase() === 'git')
+        if (!git || !gitArguments(git) || gitArguments(git)![0] !== 'commit') return undefined
+        const inside = (file: string) => { const relative = path.relative(path.resolve(cwd), path.resolve(file)); return !relative.startsWith('..') && !path.isAbsolute(relative) }
+        if (!git.resolved?.source || inside(git.resolved.source)) return 'El ejecutable de Git no es confiable. ' + COMMIT_FORM
+        return await commitStateProblem(protection, cwd, signal, git.resolved.source)
+      } catch { return 'No se pudo verificar el comando del commit. ' + COMMIT_FORM }
     },
     close(sessionId: string) { for (const [child, id] of children) if (id === sessionId) child.kill() },
     shutdown() { closed = true; for (const child of children.keys()) child.kill() },
