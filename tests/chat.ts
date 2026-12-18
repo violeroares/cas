@@ -120,6 +120,7 @@ async function main() {
   const repo = repositories(db)
   let catalog: Awaited<ReturnType<typeof createCatalog>> | undefined
   let chat: ReturnType<typeof chatService> | undefined
+  let code: ReturnType<typeof chatService> | undefined
   let window: BrowserWindow | undefined
   try {
     server.listen(0, '127.0.0.1')
@@ -137,12 +138,18 @@ async function main() {
     repo.setModel(textModel.id, true)
     repo.saveUi({ defaults: { model: model.id, effort: 'high' } })
     const execution = localExecutionService(executionProtection(profile))
-    const readFolders = localFolders(db, undefined, undefined, id => { execution.revokeFolder(id); chat?.revokeFolder(id) })
+    const readFolders = localFolders(db, undefined, undefined, id => { execution.revokeFolder(id); chat?.revokeFolder(id); code?.revokeFolder(id) })
     const readSpaces = workspaces(db, readFolders)
     chat = chatService(profile, repo, catalog.chatModel, delta => {
       chatDelta.push(delta)
       window?.webContents.send('chat:delta', delta)
     }, { prepare: (id, folderIds) => execution.prepare(readSpaces, id, { environmentId: 'local', mode: 'local-trusted', folderIds }, true), closeSession: execution.closeSession })
+    code = chatService(profile, repo, catalog.chatModel, delta => {
+      chatDelta.push(delta)
+      window?.webContents.send('chat:delta', delta)
+    }, { prepare: (id, folderIds, workspaceId) => execution.prepare(readSpaces, id, {
+      environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }),
+    }, false, true), closeSession: execution.closeSession }, 'code')
     const id = randomUUID()
     const value = { action: 'send', id, model: model.id, effort: 'high', text: 'Input owned by Pi' }
     assert(validChatRequest(value))
@@ -258,6 +265,52 @@ async function main() {
       assert((await pendingRun).cancelled)
       assert((await chat.request({ action: 'approve', id: scopedId, token: pending.token, accept: true })).error)
       assert(!await readFolders.trustedRoot(firstId, scopedId))
+      const codeId = randomUUID()
+      const codeScope = { folderIds: [secondId], mode: 'Aceptar ediciones' as const }
+      assert(validChatRequest({ ...value, id: codeId, scope: codeScope }, 'code'))
+      assert(!validChatRequest({ ...value, id: codeId, scope: codeScope }))
+      const beforeCode = requests.length
+      fixtureCalls = [
+        { name: 'write', args: { path: 'code.txt', content: 'initial' } },
+        { name: 'edit', args: { path: 'code.txt', edits: [{ oldText: 'initial', newText: 'edited' }] } },
+        { name: 'read', args: { path: 'code.txt' } },
+        { name: 'write', args: { path: path.join(firstRoot, 'escape.txt'), content: 'forbidden' } },
+      ]
+      const codeReply = await code.request({ ...value, id: codeId, scope: codeScope })
+      assert.equal(codeReply.error, undefined)
+      assert.equal(await readFile(path.join(secondRoot, 'code.txt'), 'utf8'), 'edited')
+      await assert.rejects(readFile(path.join(firstRoot, 'escape.txt')))
+      const names = (requests[beforeCode].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort()
+      assert.deepEqual(names, ['edit', 'find', 'ls', 'read', 'write'])
+      const codeResponse = codeReply.messages?.at(-1)
+      assert(codeResponse?.id && codeResponse.retryable === false)
+      assert((await code.request({ action: 'retry', id: codeId, model: model.id, effort: 'high', response: codeResponse.id, scope: codeScope })).error)
+      assert((await chat.request({ action: 'read', id: codeId })).error)
+      assert((await code.request({ action: 'read', id: codeId })).messages?.length)
+      const workspaceId = await readSpaces.save({ name: 'Code test', folders: [{ folderId: secondId }] })
+      const planId = randomUUID(), planScope = { folderIds: [], workspaceId, mode: 'Plan' as const }
+      const beforePlan = requests.length
+      fixtureCalls = [{ name: 'read', args: { path: 'code.txt' } }]
+      const planReply = await code.request({ ...value, id: planId, scope: planScope })
+      assert.equal(planReply.error, undefined)
+      assert.deepEqual((requests[beforePlan].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort(), ['find', 'ls', 'read'])
+      assert(planReply.messages?.at(-1)?.id)
+      assert.equal((await code.request({ action: 'retry', id: planId, model: model.id, effort: 'high', response: planReply.messages!.at(-1)!.id, scope: planScope })).error, undefined)
+      const manualId = randomUUID()
+      fixtureCalls = [{ name: 'write', args: { path: 'manual.txt', content: 'must not be written' } }]
+      const manual = code.request({ ...value, id: manualId, scope: { ...codeScope, mode: 'Manual' } })
+      let approval: Extract<ChatDelta, { kind: 'approval' }>['approval'] | undefined
+      for (let i = 0; i < 150 && !approval; i++) {
+        const event = chatDelta.filter(delta => delta.id === manualId && delta.kind === 'approval').at(-1)
+        if (event?.kind === 'approval') approval = event.approval
+        if (!approval) await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      assert(approval && approval.tool === 'write' && approval.requestedPath === 'manual.txt')
+      await code.request({ action: 'stop', id: manualId })
+      assert((await manual).cancelled)
+      await assert.rejects(readFile(path.join(secondRoot, 'manual.txt')))
+      assert((await code.request({ action: 'approve', id: manualId, token: approval.token, accept: true })).error)
+      console.log('Code: native edit, scope, plan, retry and session isolation OK')
       console.log('Chat: herramientas nativas, confianza temporal/persistente, permisos y destino OK')
     } finally { await chat.stop(); await rm(toolRoot, { recursive: true, force: true }) }
 
@@ -406,6 +459,7 @@ async function main() {
     }, workspaceRegistry))
     ipcMain.handle('environment:trust-decision', (_event, decision) => folderConfirm.respond(decision))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
+    ipcMain.handle('code:request', (_event, request) => code!.request(request))
     ipcMain.handle('theme:set', () => false)
     ipcMain.handle('win:zoom', () => {})
     let saveDialogs = 0
@@ -1411,6 +1465,7 @@ async function main() {
     console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')
     process.exitCode = 0
   } finally {
+    await code?.stop()
     await chat?.stop()
     await catalog?.close()
     window?.destroy()

@@ -9,7 +9,7 @@ export function ctxStats(cid: string | undefined, nmsgs: number, compacted: bool
   const fixed = FIX.reduce((a, x) => a + x[2], 0); const msgs = compacted ? 12 : 60 + nmsgs * 6.5
   const buffer = limit * 0.0825; const used = msgs + fixed; return { msgs, fixed, buffer, used, free: Math.max(0, limit - used - buffer), pct: Math.min(100, used / limit * 100) }
 }
-export function ContextMeter({ cid }: { cid?: string }) {
+export function ContextMeter({ cid, pending = false }: { cid?: string; pending?: boolean }) {
   const [open, setOpen] = useState(false); const [exp, setExp] = useState<string | null>(null); const ref = useRef<HTMLDivElement>(null)
   const n = useS(s => s.convs.find(c => c.id === cid)?.msgs.length ?? 0); const comp = useS(s => !!s.prefs['ctxc_' + cid]); const lim = useS(s => (s.prefs.ctxLimit ?? 400) as number)
   const st = ctxStats(cid, n, comp, lim)
@@ -17,8 +17,8 @@ export function ContextMeter({ cid }: { cid?: string }) {
   const row = (c: string, l: string, v: number, dim?: boolean) => <div className={'cx-r' + (dim ? ' dim' : '')}><i style={{ background: c }} /><span className="l">{l}</span><span className="v">{fmt(v)}</span><span className="p">{(v / lim * 100).toFixed(1)}%</span></div>
   const exr = (k: string, l: string) => <div key={k}><button className="cx-e" onClick={() => setExp(exp === k ? null : k)}><Icon n={exp === k ? 'chevD' : 'chevR'} s={13} /><span className="l">{l}</span><span className="v">{LISTS[k][0]}</span></button>{exp === k && <div className="cx-l">{LISTS[k][1].map(x => <div key={x}>{x}</div>)}</div>}</div>
   return <div className="ctxw" ref={ref}>
-    <button className={'ctxm' + (open ? ' open' : '')} aria-label="Contexto" data-tip={`Contexto: ${Math.round(st.pct)}% usado`} data-tipr="" data-tipup="" onClick={() => setOpen(!open)}><i style={{ width: Math.max(14, st.pct) + '%', background: st.pct > 90 ? '#c2312d' : st.pct > 70 ? '#f0a000' : '#2c6bd8' }} /></button>
-    {open && <div className="ctxp" role="dialog" aria-label="Contexto">
+    <button className={'ctxm' + (open ? ' open' : '')} aria-label="Contexto" data-tip={pending ? 'Contexto' : `Contexto: ${Math.round(st.pct)}% usado`} data-tipr="" data-tipup="" aria-disabled={pending || undefined} onClick={() => { if (!pending) setOpen(!open) }}><i style={{ width: (pending ? 14 : Math.max(14, st.pct)) + '%', background: st.pct > 90 ? '#c2312d' : st.pct > 70 ? '#f0a000' : '#2c6bd8' }} /></button>
+    {open && !pending && <div className="ctxp" role="dialog" aria-label="Contexto">
       <h3>Contexto</h3>
       <div className="cx-h"><span>{Math.round(st.pct)}% usado</span><span>{fmt(st.used)} / {lim} k</span></div>
       <div className="cx-bar"><i style={{ width: st.msgs / lim * 100 + '%', background: '#2c6bd8' }} />{FIX.map(f => <i key={f[1]} style={{ width: f[2] / lim * 100 + '%', background: f[0] }} />)}<i style={{ width: st.buffer / lim * 100 + '%', background: '#c9c9c9' }} /></div>

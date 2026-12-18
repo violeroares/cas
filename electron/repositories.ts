@@ -149,6 +149,7 @@ export function repositories(db: DatabaseSync) {
     return row ? JSON.parse(String(row.value)) : []
   }
   return {
+    conversationKind(id: string) { return storedConversations().find(item => item.id === id)?.kind },
     chatTitle(id: string) {
       const item = storedConversations().find(item => item.id === id && item.runtime === 'pi')
       return item && typeof item.title === 'string' ? { title: item.title, titleSource: item.titleSource } : undefined

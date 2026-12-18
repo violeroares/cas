@@ -1,4 +1,4 @@
-import { chatPermissionMode, provisionalChatTitle } from './chat-contract'
+import { chatPermissionMode, codePermissionMode, provisionalChatTitle } from './chat-contract'
 import { onChatTitle, renameChat, sendChat, stopChat } from './chat-state'
 import { modelEffort, selectableModels } from './catalog'
 import { looksLikeChatImage, type ChatAttachment, type ChatUpload } from './chat-contract'
@@ -144,18 +144,19 @@ onChatTitle((id, title) => {
 export async function renameConversation(id: string, title: string) {
   const conversation = getState().convs.find(c => c.id === id)
   if (conversation?.runtime !== 'pi') { updateConv(id, { title }); return }
-  if (!await renameChat(id, title)) toast('No se pudo cambiar el nombre de la conversación.')
+  if (!await renameChat(id, title, conversation.kind === 'code' ? 'code' : 'chat')) toast('No se pudo cambiar el nombre de la conversación.')
 }
 export function createConv(kind: Kind, init: Partial<Conv> = {}) {
   const s = getState()
-  const runtime = init.runtime ?? (kind === 'chat' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
+  const runtime = init.runtime ?? (kind === 'chat' || kind === 'code' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
   const id = runtime === 'pi' && kind === 'chat' ? init.id ?? crypto.randomUUID() : runtime === 'pi' ? crypto.randomUUID() : uid()
   const c: Conv = { id, kind, title: 'Nueva conversación', runtime, msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
     ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, folder: s.defaults.folder, folderId: s.defaults.folderId, folderIds: s.defaults.folderIds, workspaceId: s.defaults.workspaceId, branch: 'main' } : {}), ...init }
   set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
 }
 export function deleteConv(id: string) {
-  if (getState().convs.find(c => c.id === id)?.runtime === 'pi') stopChat(id)
+  const conversation = getState().convs.find(c => c.id === id)
+  if (conversation?.runtime === 'pi') stopChat(id, conversation.kind === 'code' ? 'code' : 'chat')
   if (getState().chatDraftFiles[id]) set(s => {
     const chatDraftFiles = { ...s.chatDraftFiles }
     delete chatDraftFiles[id]
@@ -183,12 +184,17 @@ function patch(cid: string, mid: string, fn: (b: Block[]) => Block[]) {
   set(s => ({ convs: s.convs.map(c => c.id !== cid ? c : { ...c, updated: Date.now(), msgs: c.msgs.map(m => m.id === mid ? { ...m, blocks: fn(m.blocks) } : m) }) }))
 }
 export function stop(cid: string) {
-  if (getState().convs.find(c => c.id === cid)?.runtime === 'pi') { stopChat(cid); return }
+  const conversation = getState().convs.find(c => c.id === cid)
+  if (conversation?.runtime === 'pi') { stopChat(cid, conversation.kind === 'code' ? 'code' : 'chat'); return }
   (timers[cid] || []).forEach(clearTimeout); timers[cid] = []; set(s => ({ running: { ...s.running, [cid]: false } })) }
 
-export const chatScope = (c: Conv) => ({ folderIds: c.folderIds ?? (c.folderId ? [c.folderId] : []), mode: chatPermissionMode(c.perm) })
+export const chatScope = (c: Conv) => c.kind === 'code' ? {
+  folderIds: c.workspaceId ? [] : c.folderIds ?? (c.folderId ? [c.folderId] : []), workspaceId: c.workspaceId, mode: codePermissionMode(c.perm),
+} : { folderIds: c.folderIds ?? (c.folderId ? [c.folderId] : []), mode: chatPermissionMode(c.perm) }
 
 export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: (id: string) => void) {
+  const kind = c.kind === 'code' ? 'code' : 'chat'
+  if (kind === 'code' && (c.where && c.where !== 'Local' || c.worktree)) { toast('En esta etapa Code solo puede trabajar sobre carpetas locales sin crear worktrees.'); return false }
   const model = selectableModels().find(entry => entry.id === c.model)
   if (!model) { toast('Seleccioná un modelo habilitado y disponible.'); return false }
   if (uploads?.some(file => looksLikeChatImage(file.name, file.mimeType)) && !model.input?.includes('image')) {
@@ -196,12 +202,12 @@ export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], att
     return false
   }
   // Keep earlier prototype history separate from the newly created Pi session.
-  const id = c.runtime === 'pi' ? c.id : createConv('chat', {
-    runtime: 'pi', title: c.title, model: c.model, effort: c.effort, perm: chatPermissionMode(c.perm), folder: c.folder, folderId: c.folderId, folderIds: c.folderIds,
+  const id = c.runtime === 'pi' ? c.id : createConv(kind, {
+    runtime: 'pi', title: c.title, model: c.model, effort: c.effort, perm: kind === 'code' ? codePermissionMode(c.perm) : chatPermissionMode(c.perm), folder: c.folder, folderId: c.folderId, folderIds: c.folderIds, workspaceId: c.workspaceId, ...(kind === 'code' ? { where: c.where, env: c.env, branch: c.branch } : {}),
   })
   const effort = modelEffort(model, c.effort, getState().prefs.modelEfforts?.[model.id])
   const restore = rejected ? () => rejected(id) : () => set(s => ({ drafts: { ...s.drafts, [id]: s.drafts[id] ? text + '\n\n' + s.drafts[id] : text } }))
-  if (!sendChat(id, model.id, effort, text, uploads, attachments, restore, chatScope(c))) return false
+  if (!sendChat(id, model.id, effort, text, uploads, attachments, restore, chatScope(c), kind)) return false
   const now = new Date()
   const provisional = c.title === 'Nueva conversación' && c.titleSource !== 'manual' ? { title: provisionalChatTitle(text), titleSource: 'provisional' as const } : {}
   updateConv(id, { ...provisional, updated: now.getTime() })
@@ -210,7 +216,7 @@ export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], att
 
 export function send(cid: string, text: string, images: string[] = []) {
   const s0 = getState(); const c = s0.convs.find(x => x.id === cid); if (!c || (!text.trim() && !images.length) || s0.running[cid]) return
-  if (c.kind === 'chat' && c.runtime !== 'prototype' && (c.runtime === 'pi' || !c.projectId)) {
+  if (c.kind === 'code' || c.kind === 'chat' && c.runtime !== 'prototype' && (c.runtime === 'pi' || !c.projectId)) {
     if (!text.trim() || images.length) return false
     return sendPiMessage(c, text)
   }
@@ -222,11 +228,10 @@ export function send(cid: string, text: string, images: string[] = []) {
   add(0, () => patch(cid, mid, b => [...b, { t: 'thinking', text: 'Analizando la petición y decidiendo el mejor enfoque.', done: false }]))
   if (c.kind !== 'chat') {
     add(900, () => patch(cid, mid, b => [...b, { t: 'todos', items: [{ text: 'Explorar', done: false }, { text: 'Aplicar cambios', done: false }, { text: 'Verificar', done: false }] }]))
-    add(700, () => patch(cid, mid, b => [...b, { t: 'tool', name: c.kind === 'code' ? 'Grep' : 'list_directory', arg: c.kind === 'code' ? 'TODO|FIXME' : c.folder || '.', status: 'run' }]))
+    add(700, () => patch(cid, mid, b => [...b, { t: 'tool', name: 'list_directory', arg: c.folder || '.', status: 'run' }]))
     add(1000, () => patch(cid, mid, b => b.map(x => x.t === 'tool' && x.status === 'run' ? { ...x, status: 'done' as const, out: '7 resultados' } : x.t === 'todos' ? { ...x, items: x.items.map((i, k) => k === 0 ? { ...i, done: true } : i) } : x)))
-    if (c.perm === 'Manual' || c.kind === 'duet') add(500, () => patch(cid, mid, b => [...b, { t: 'perm', tool: c.kind === 'code' ? 'Edit' : 'write_file', arg: c.kind === 'code' ? 'src/index.ts' : 'resumen.md' }]))
+    if (c.perm === 'Manual' || c.kind === 'duet') add(500, () => patch(cid, mid, b => [...b, { t: 'perm', tool: 'write_file', arg: 'resumen.md' }]))
     add(c.perm === 'Manual' || c.kind === 'duet' ? 1800 : 400, () => patch(cid, mid, b => b.map(x => x.t === 'perm' && !x.state ? { ...x, state: 'allowed' as const } : x.t === 'todos' ? { ...x, items: x.items.map(i => ({ ...i, done: true })) } : x)))
-    if (c.kind === 'code') add(300, () => patch(cid, mid, b => [...b, { t: 'diff', file: 'src/index.ts', add: 12, del: 3 }]))
   }
   const art = /artefacto|contador|html/i.test(text) && c.kind === 'chat'
   const reply = art ? 'Aquí tienes un contador interactivo.' : REPLIES[Math.floor(Math.random() * REPLIES.length)]

@@ -1,6 +1,6 @@
 # Chris Agent Studio
 
-CAS usa Pi 1.10.0 para configurar proveedores, resolver autenticación y descubrir modelos. Chat usa sesiones y generación reales de Pi, con razonamiento y adjuntos. Code y Duet conservan sus flujos simulados. Proyectos tiene gestión básica de prototipo y selección de contexto inicial; su coordinador y sus hilos todavía se simulan.
+CAS usa Pi 1.10.0 para configurar proveedores, resolver autenticación y descubrir modelos. Chat usa sesiones y generación reales de Pi, con razonamiento y adjuntos. Code utiliza sesiones reales de Pi con lectura y edición local autorizadas; terminal, Git y worktrees quedan pendientes. Duet conserva su flujo simulado. Proyectos tiene gestión básica de prototipo y selección de contexto inicial; su coordinador y sus hilos todavía se simulan.
 
 En Windows con Node.js 22.19 o posterior:
 

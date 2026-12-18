@@ -33,13 +33,13 @@ function Home({ kind, ph }: { kind: 'chat' | 'code' | 'duet'; ph: string }) {
   }, [kind, loc.id])
   const user = useS(s => s.prefs)
   const submit = (t: string, imgs?: string[]) => {
-    if (kind === 'chat') {
+    if (kind === 'chat' || kind === 'code') {
       const model = loc.model ?? getState().defaults.model
       if (!selectableModels().some(entry => entry.id === model)) {
         toast('Seleccioná un modelo habilitado y disponible.')
         return false
       }
-      return send(createConv('chat', { ...loc, runtime: 'pi', model }), t, imgs)
+      return send(createConv(kind, { ...loc, runtime: 'pi', model }), t, imgs)
     }
     const id = createConv(kind, kind === 'duet' ? { folder: loc.folder ?? 'C:\\Users\\chris\\Documents', ...loc } : { ...loc }); setTimeout(() => send(id, t, imgs), 30) }
   return <div className="home"><div className="spacer" /><div className="col">
@@ -47,7 +47,7 @@ function Home({ kind, ph }: { kind: 'chat' | 'code' | 'duet'; ph: string }) {
     <Composer kind={kind} draftKey={'home-' + kind} home placeholder={ph} onSubmit={submit} local={loc} setLocal={p => {
       setLoc((previous: any) => ({ ...previous, ...p }))
     }}
-      onAttachmentSubmit={kind === 'chat' ? (text, uploads, attachments, restore) => {
+      onAttachmentSubmit={kind === 'chat' || kind === 'code' ? (text, uploads, attachments, restore) => {
         const model = loc.model ?? getState().defaults.model
         const entry = selectableModels().find(candidate => candidate.id === model)
         if (!entry) {
@@ -58,10 +58,10 @@ function Home({ kind, ph }: { kind: 'chat' | 'code' | 'duet'; ph: string }) {
           toast('El modelo seleccionado no admite imágenes o no declara esa capacidad.')
           return false
         }
-        const id = createConv('chat', { ...loc, runtime: 'pi', model })
+        const id = createConv(kind, { ...loc, runtime: 'pi', model })
         return sendPiMessage(getState().convs.find(c => c.id === id)!, text, uploads, attachments, restore)
       } : undefined} />
-    {kind === 'code' && <div className="links"><button onClick={() => toast('GitHub conectado (simulado)')}><Icon n="github" s={16} />Conectar GitHub</button><button onClick={() => toast('Trabajo continuado')}><Icon n="play" s={14} />Continuar trabajo sin confirmar</button></div>}
+    {kind === 'code' && <div className="links"><button disabled><Icon n="github" s={16} />Conectar GitHub</button><button disabled><Icon n="play" s={14} />Continuar trabajo sin confirmar</button></div>}
     {kind === 'chat' && <div className="arts"><div className="hd"><span>Artefactos recientes</span><button onClick={() => go({ n: 'library' })}>Ver todo</button></div></div>}
   </div><div className="spacer b" /></div>
 }
@@ -89,7 +89,9 @@ export function ConvView({ id }: { id: string }) {
   const c = useS(s => s.convs.find(x => x.id === id)); const busyPrototype = useS(s => !!s.running[id]); const w = useS(s => s.prefs.width); const scrollSend = useS(s => s.prefs.scrollSend)
   const live = c?.runtime === 'pi'
   const piChat = live || (c?.kind === 'chat' && !c.runtime && !c.projectId)
-  const chat = useChat(live ? id : undefined)
+  const realCapable = piChat || c?.kind === 'code'
+  const kind = c?.kind === 'code' ? 'code' : 'chat'
+  const chat = useChat(live ? id : undefined, kind)
   const busy = live ? !!chat.busy : busyPrototype
   const messages = live ? chat.messages.map((message, i) => ({
     id: id + '-pi-' + i, role: message.role, blocks: message.text ? [{ t: 'text' as const, text: message.text }] : [], images: undefined,
@@ -123,7 +125,7 @@ export function ConvView({ id }: { id: string }) {
   const retry = (response: string) => {
     const entry = selectableModels().find(item => item.id === model)
     if (!entry) { toast('Seleccioná un modelo habilitado y disponible.'); return }
-    retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c))
+    retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c), kind)
   }
   return <>
     <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc} onScroll={live ? event => {
@@ -151,24 +153,24 @@ export function ConvView({ id }: { id: string }) {
             : <Markdown key={block.index} text={block.text} streaming={streaming} />)
             : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
           {!live && m.blocks.length === 0 && <span className="spinner" />}
-          {(!live || m.blocks.length > 0) && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || !alternatives.length || undefined : undefined} onClick={piChat
-            ? live && responseId && alternatives.length && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
+          {(!live || m.blocks.length > 0) && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || !alternatives.length || response?.retryable === false || undefined : undefined} onClick={piChat
+            ? live && responseId && alternatives.length && response?.retryable !== false && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
             {responseId && selected >= 0 && alternatives.length > 1 && <>
-              <button className="ib" data-tip="Respuesta anterior" aria-label="Respuesta anterior" disabled={locked || selected === 0}
-                onClick={() => selectChatReply(id, responseId, alternatives[selected - 1])}><Icon n="chevL" s={13} /></button>
+              <button className="ib" data-tip="Respuesta anterior" aria-label="Respuesta anterior" disabled={locked || selected === 0 || response?.retryable === false}
+                onClick={() => selectChatReply(id, responseId, alternatives[selected - 1], kind)}><Icon n="chevL" s={13} /></button>
               <span aria-label="Alternativa activa" aria-live="polite">{selected + 1}/{alternatives.length}</span>
-              <button className="ib" data-tip="Respuesta siguiente" aria-label="Respuesta siguiente" disabled={locked || selected === alternatives.length - 1}
-                onClick={() => selectChatReply(id, responseId, alternatives[selected + 1])}><Icon n="chevR" s={13} /></button>
+              <button className="ib" data-tip="Respuesta siguiente" aria-label="Respuesta siguiente" disabled={locked || selected === alternatives.length - 1 || response?.retryable === false}
+                onClick={() => selectChatReply(id, responseId, alternatives[selected + 1], kind)}><Icon n="chevR" s={13} /></button>
             </>}
           </div>}
         </div>})}
-      {live && chat.approval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => void decideChatApproval(id, chat.approval!.token, accept).then(ok => { if (!ok) toast('La aprobación ya no está vigente.') })} />}
+      {live && chat.approval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => void decideChatApproval(id, chat.approval!.token, accept, kind).then(ok => { if (!ok) toast('La aprobación ya no está vigente.') })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {live && chat.execution && <ExecutionStatus {...chat.execution} />}
     </div></div>
     <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
-      onAttachmentSubmit={piChat ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />
-      <div className="foot">{c.kind === 'code' ? <span className="fl"><span>Simulado</span><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>{live ? 'Respuestas de Pi' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
+      onAttachmentSubmit={realCapable ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />
+      <div className="foot">{c.kind === 'code' ? <span className="fl"><span>{live ? 'Respuestas de Pi' : 'Simulado'}</span><span><Icon n="folder" s={15} />{c.env ?? 'proyecto'}</span><span><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</span><span><Icon n="branch" s={15} />{c.branch ?? 'main'}</span></span> : <span>{live ? 'Respuestas de Pi' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} pending={live} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
 
 export function Projects() {

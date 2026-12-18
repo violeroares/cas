@@ -1,8 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, ChatScope, ChatTitle, ExecutionOutcome } from './chat-contract'
+import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome } from './chat-contract'
 
 const desktop = (window as Window & { desktop?: {
   chat: ChatBridge
+  code: ChatBridge
   onChatDelta: (listener: (delta: ChatDelta) => void) => () => void
 } }).desktop
 interface ChatView {
@@ -13,6 +14,7 @@ interface ChatView {
   error?: string
   execution?: { startedAt: number; phase: ActiveExecutionPhase | ExecutionOutcome; finishedAt?: number }
 }
+const bridge = (kind: AgentKind) => kind === 'code' ? desktop?.code : desktop?.chat
 const empty: ChatView = { messages: [] }
 const views = new Map<string, ChatView>()
 const listeners = new Set<() => void>()
@@ -28,9 +30,9 @@ const update = (id: string, next: ChatView) => {
 
 let titleListener: ((id: string, title: ChatTitle) => void) | undefined
 export const onChatTitle = (listener: (id: string, title: ChatTitle) => void) => { titleListener = listener }
-export async function renameChat(id: string, title: string) {
+export async function renameChat(id: string, title: string, kind: AgentKind = 'chat') {
   try {
-    const reply = await desktop?.chat({ action: 'rename', id, title })
+    const reply = await bridge(kind)?.({ action: 'rename', id, title })
     if (reply?.title) { titleListener?.(id, reply.title); return true }
   } catch { /* The existing title remains available. */ }
   return false
@@ -73,23 +75,23 @@ desktop?.onChatDelta(event => {
   update(id, { ...state, messages: [...messages, { role: 'assistant', text, blocks: ordered }] })
 })
 
-export function useChat(id?: string) {
+export function useChat(id?: string, kind: AgentKind = 'chat') {
   const state = useSyncExternalStore(subscribers, () => id ? view(id) : empty)
   useEffect(() => {
     if (!id || views.has(id) || !desktop) return
     let mounted = true
-    void desktop.chat({ action: 'read', id }).then(reply => {
+    void bridge(kind)?.({ action: 'read', id }).then(reply => {
       if (reply.title) titleListener?.(id, reply.title)
       if (mounted && !views.has(id)) update(id, { messages: reply.messages ?? [], error: reply.error })
     }).catch(() => {
       if (mounted && !views.has(id)) update(id, { messages: [], error: 'No se pudo abrir la sesión de Chat.' })
     })
     return () => { mounted = false }
-  }, [id])
+  }, [id, kind])
   return state
 }
 
-function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | 'select' }>, preview: (messages: ChatMessage[]) => ChatMessage[], rejected?: () => void) {
+function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | 'select' }>, preview: (messages: ChatMessage[]) => ChatMessage[], rejected?: () => void, kind: AgentKind = 'chat') {
   const { id } = request
   const current = view(id)
   if (current.busy || current.navigating) return false
@@ -102,7 +104,7 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
     execution: navigating ? undefined : { phase: 'initializing', startedAt } })
   void (async () => {
     try {
-      const reply = await desktop?.chat(request)
+      const reply = await bridge(kind)?.(request)
       const error = reply ? reply.error : 'Abrí CAS en Electron para usar Chat.'
       update(id, {
         messages: reply?.messages ?? previous,
@@ -118,28 +120,28 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
   return true
 }
 
-export function sendChat(id: string, model: string, effort: string, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: () => void, scope?: ChatScope) {
+export function sendChat(id: string, model: string, effort: string, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: () => void, scope?: AgentScope, kind: AgentKind = 'chat') {
   return changeChat({ action: 'send', id, model, effort, text, uploads, scope },
-    previous => [...previous, { role: 'user', text: text.trim(), attachments }], rejected)
+    previous => [...previous, { role: 'user', text: text.trim(), attachments }], rejected, kind)
 }
 
-export function retryChat(id: string, response: string, model: string, effort: string, scope?: ChatScope) {
+export function retryChat(id: string, response: string, model: string, effort: string, scope?: AgentScope, kind: AgentKind = 'chat') {
   const index = view(id).messages.findIndex(message => message.id === response && message.role === 'assistant')
   if (index < 0) return false
-  return changeChat({ action: 'retry', id, response, model, effort, scope }, previous => previous.slice(0, index))
+  return changeChat({ action: 'retry', id, response, model, effort, scope }, previous => previous.slice(0, index), undefined, kind)
 }
 
-export function selectChatReply(id: string, response: string, target: string) {
-  return changeChat({ action: 'select', id, response, target }, previous => previous)
+export function selectChatReply(id: string, response: string, target: string, kind: AgentKind = 'chat') {
+  return changeChat({ action: 'select', id, response, target }, previous => previous, undefined, kind)
 }
 
-export function stopChat(id: string) {
-  void desktop?.chat({ action: 'stop', id }).catch(() => {
+export function stopChat(id: string, kind: AgentKind = 'chat') {
+  void bridge(kind)?.({ action: 'stop', id }).catch(() => {
     const state = view(id)
     if (state.busy) update(id, { ...state, error: 'No se pudo solicitar la cancelación.' })
   })
 }
 
-export async function decideChatApproval(id: string, token: string, accept: boolean) {
-  try { const reply = await desktop?.chat({ action: 'approve', id, token, accept }); return !!reply && !reply.error } catch { return false }
+export async function decideChatApproval(id: string, token: string, accept: boolean, kind: AgentKind = 'chat') {
+  try { const reply = await bridge(kind)?.({ action: 'approve', id, token, accept }); return !!reply && !reply.error } catch { return false }
 }

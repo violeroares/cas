@@ -14,7 +14,7 @@ export function localExecutionService(protection: ExecutionProtection) {
   let closing = false
 
   return {
-    async prepare(spaces: ReturnType<typeof workspaces>, sessionId: string, execution: ExecutionSelection, chat = false) {
+    async prepare(spaces: ReturnType<typeof workspaces>, sessionId: string, execution: ExecutionSelection, chat = false, allowUnmarked = chat) {
       if (execution.environmentId !== LOCAL_ENVIRONMENT_ID || execution.mode !== 'local-trusted') throw new Error('Modalidad de ejecución no disponible.')
       if (closing || !sessionId || sessions.has(sessionId) || closingSessions.has(sessionId)) throw new Error('La sesión de ejecución no está disponible.')
       const { workspaceId, folderId, folderIds } = execution
@@ -41,7 +41,7 @@ export function localExecutionService(protection: ExecutionProtection) {
         const tools = [defineTool({ ...read, defaultActive: false }), defineTool({ ...write, defaultActive: false }),
           defineTool({ ...edit, defaultActive: false }), defineTool({ ...ls, defaultActive: false }),
           defineTool({ ...find, defaultActive: false }), defineTool({ ...shell, defaultActive: false })] as const
-        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, destination: contextDestination(scopes, sessionId, stillActive, chat) }
+        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)
         throw error
