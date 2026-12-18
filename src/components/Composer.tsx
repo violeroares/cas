@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { BRANCHES, PERMS, PLUGINS, SLASH } from '../data'
 import { getState, openMenu, openModal, set, setPref, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
-import { chatPermissionMode, looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
+import { chatPermissionMode, codePermissionMode, looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
   unsupportedChatFile, binaryTextPattern, isLongPaste, PASTED_TEXT_NAME, type ChatAttachment, type ChatUpload } from '../chat-contract'
 import { DocumentCard, lineCount, openAttachmentPreview, type PreviewItem } from './Attachments'
 import { toggleEnvPin, savedEnvs, THIS_COMPUTER, type SavedEnv } from './EnvParts'
@@ -115,7 +115,8 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     } else openAttachmentPreview([item(target)], 0, opener)
   }
   const pickFiles = () => picker.current?.click()
-  const src: any = conv ?? (kind === 'code' ? { ...defs, ...local } : local) ?? defs
+  const codePref = useS(s => codePermissionMode(s.prefs.codePermission))
+  const src: any = conv ?? (kind === 'code' ? { ...defs, perm: codePref, ...local } : local) ?? defs
   const chatSessionId = piChat ? conv?.id ?? local?.id : undefined
   const selectedFolderId = typeof src.folderId === 'string' ? src.folderId : undefined
   const workspaceList = useS(s => s.prefs.envs as SavedEnv[] | undefined)
@@ -209,10 +210,15 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     setDraft('')
     setFiles(() => [])
   }
-  const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = piChat ? chatPermissionMode(src.perm ?? defs.perm) : src.perm ?? defs.perm
+  const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = piChat ? chatPermissionMode(src.perm ?? defs.perm) : kind === 'code' ? codePermissionMode(src.perm ?? codePref) : src.perm ?? defs.perm
   const col = !home && files.length > 0
   const slash = draft.startsWith('/') && !draft.includes(' ') && kind === 'code'
-  const permItem: MenuItem = { icon: 'lock', label: 'Modo de permisos', trail: perm, items: PERMS.map(p => ({ label: p.id, sub: p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })) }
+  // Code lists the modes in Claude Desktop's order and wording; stored identifiers are unchanged.
+  const CODE_PERMS = ['Automático', 'Manual', 'Aceptar ediciones', 'Plan']
+  const permName = (id: string) => id === 'Plan' ? 'Planificación' : id
+  const permItem: MenuItem = { icon: 'shieldLock', label: 'Modo de permisos', trail: permName(perm), submenuWidth: 385, items: [
+    ...CODE_PERMS.map(id => ({ label: permName(id), sub: id === 'Plan' ? 'Explora y presenta un plan antes de editar' : PERMS.find(p => p.id === id)?.d, checked: id === perm, onClick: () => { if (conv) updateConv(conv.id, { perm: id }); setPref('codePermission', id) } })),
+    { sep: true }, { label: 'Permitir “Omitir permisos” en Configuración', disabled: true }] }
   const chooseWorkspace = async (selection: WorkspaceSelection) => {
     if (home && !conv && kind === 'code') return workspaceOperation({ action: 'select-workspace', selection })
     const selected = await resolveWorkspaceSelection(selection)
@@ -245,7 +251,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     { icon: 'folder', label: 'Agregar a un proyecto', onClick: () => toast('Elige un proyecto en el selector inferior') },
     { icon: 'globe', label: 'Búsqueda web', toggle: getState().prefs.webSearch, keep: true, onToggle: v => set(s => ({ prefs: { ...s.prefs, webSearch: v } })) },
     { icon: 'plugin', label: 'Plugins', items: plugins.map(p => ({ label: p.name, checked: p.on, onClick: () => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: !x.on } : x) })) })) },
-  ])].map(item => piChat && item.label === 'Agregar a un proyecto' ? { ...item, disabled: !!busy, items: chatFolders, onClick: undefined } : item), 280)
+  ])].map(item => piChat && item.label === 'Agregar a un proyecto' ? { ...item, disabled: !!busy, items: chatFolders, onClick: undefined } : item), kind === 'code' ? 340 : 280)
   }
   const micMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, (piCode ? (items: MenuItem[]) => items.map(item => item.sep || item.header ? item : { ...item, disabled: true }) : pending)([{ header: 'Micrófono' }, { label: 'Predeterminado del sistema', checked: true }, { label: 'Realtek Audio' }, { sep: true }, { label: 'Configuración de voz', onClick: () => openModal({ k: 'settings', s: 'desktop' }) }]), 240)
   const mic = <><button className="ib" data-tip="Dictar" aria-disabled={piRuntime || undefined} onClick={piRuntime ? undefined : () => toast('Dictado simulado')}><Icon n="mic" s={16} /></button></>

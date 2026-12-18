@@ -151,7 +151,7 @@ export function createConv(kind: Kind, init: Partial<Conv> = {}) {
   const runtime = init.runtime ?? (kind === 'chat' || kind === 'code' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
   const id = runtime === 'pi' && kind === 'chat' ? init.id ?? crypto.randomUUID() : runtime === 'pi' ? crypto.randomUUID() : uid()
   const c: Conv = { id, kind, title: 'Nueva conversación', runtime, msgs: [], updated: Date.now(), model: s.defaults.model, effort: s.defaults.effort, perm: s.defaults.perm,
-    ...(kind === 'code' ? { env: s.defaults.env, where: s.defaults.where, folder: s.defaults.folder, folderId: s.defaults.folderId, folderIds: s.defaults.folderIds, workspaceId: s.defaults.workspaceId, branch: 'main' } : {}), ...init }
+    ...(kind === 'code' ? { perm: codePermissionMode(s.prefs.codePermission), env: s.defaults.env, where: s.defaults.where, folder: s.defaults.folder, folderId: s.defaults.folderId, folderIds: s.defaults.folderIds, workspaceId: s.defaults.workspaceId, branch: 'main' } : {}), ...init }
   set(st => ({ convs: [c, ...st.convs] })); go({ n: 'conv', id }, kind === 'code' ? 'code' : 'chat'); return id
 }
 export function deleteConv(id: string) {

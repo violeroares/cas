@@ -274,14 +274,29 @@ async function main() {
         { name: 'write', args: { path: 'code.txt', content: 'initial' } },
         { name: 'edit', args: { path: 'code.txt', edits: [{ oldText: 'initial', newText: 'edited' }] } },
         { name: 'read', args: { path: 'code.txt' } },
+        ...(process.platform === 'win32' ? [{ name: 'powershell', args: { command: 'Get-ChildItem -Name' } }] : []),
         { name: 'write', args: { path: path.join(firstRoot, 'escape.txt'), content: 'forbidden' } },
       ]
       const codeReply = await code.request({ ...value, id: codeId, scope: codeScope })
       assert.equal(codeReply.error, undefined)
+      // Code reuses Chat's titles: provisional first, then one generated title that persists with the session.
+      let codeTitle: Awaited<ReturnType<typeof code.request>>['title']
+      for (let i = 0; i < 100 && codeTitle?.titleSource !== 'generated'; i++) {
+        codeTitle = (await code.request({ action: 'read', id: codeId })).title
+        if (codeTitle?.titleSource !== 'generated') await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      assert.deepEqual(codeTitle, { title: 'Título de prueba', titleSource: 'generated' })
+      assert(!titleRequests.slice(-1)[0].tools)
+      assert.deepEqual((await code.request({ action: 'rename', id: codeId, title: 'Sesión renombrada' })).title, { title: 'Sesión renombrada', titleSource: 'manual' })
       assert.equal(await readFile(path.join(secondRoot, 'code.txt'), 'utf8'), 'edited')
       await assert.rejects(readFile(path.join(firstRoot, 'escape.txt')))
+      if (process.platform === 'win32') {
+        // Aceptar ediciones: a read-only command runs without authorization and its output reaches the model.
+        assert(!chatDelta.some(delta => delta.id === codeId && delta.kind === 'approval' && delta.approval))
+        assert(JSON.stringify(requests.slice(beforeCode).map(item => item.body)).includes('code.txt'))
+      }
       const names = (requests[beforeCode].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort()
-      assert.deepEqual(names, ['edit', 'find', 'ls', 'read', 'write'])
+      assert.deepEqual(names, process.platform === 'win32' ? ['edit', 'find', 'ls', 'powershell', 'read', 'write'] : ['edit', 'find', 'ls', 'read', 'write'])
       const codeResponse = codeReply.messages?.at(-1)
       assert(codeResponse?.id && codeResponse.retryable === false)
       assert((await code.request({ action: 'retry', id: codeId, model: model.id, effort: 'high', response: codeResponse.id, scope: codeScope })).error)
@@ -310,6 +325,73 @@ async function main() {
       assert((await manual).cancelled)
       await assert.rejects(readFile(path.join(secondRoot, 'manual.txt')))
       assert((await code.request({ action: 'approve', id: manualId, token: approval.token, accept: true })).error)
+      if (process.platform === 'win32') {
+        const shellId = randomUUID()
+        fixtureCalls = [{ name: 'powershell', args: { command: 'Set-Content -Path denied.txt -Value no' } }]
+        const shellRun = code.request({ ...value, id: shellId, scope: { ...codeScope, mode: 'Manual' } })
+        let shellApproval: typeof approval
+        for (let i = 0; i < 150 && !shellApproval; i++) {
+          const event = chatDelta.filter(delta => delta.id === shellId && delta.kind === 'approval').at(-1)
+          if (event?.kind === 'approval') shellApproval = event.approval
+          if (!shellApproval) await new Promise(resolve => setTimeout(resolve, 20))
+        }
+        assert(shellApproval && shellApproval.tool === 'powershell' && shellApproval.requestedCommand?.includes('denied.txt'))
+        await code.request({ action: 'approve', id: shellId, token: shellApproval.token, accept: false })
+        await shellRun
+        await assert.rejects(readFile(path.join(secondRoot, 'denied.txt')))
+        const longId = randomUUID(), longCommand = "Set-Content -Path long.txt -Value ok # " + 'x'.repeat(5000)
+        fixtureCalls = [{ name: 'powershell', args: { command: longCommand } }]
+        const longRun = code.request({ ...value, id: longId, scope: { ...codeScope, mode: 'Manual' } })
+        let longApproval: typeof approval
+        for (let i = 0; i < 150 && !longApproval; i++) {
+          const event = chatDelta.filter(delta => delta.id === longId && delta.kind === 'approval').at(-1)
+          if (event?.kind === 'approval') longApproval = event.approval
+          if (!longApproval) await new Promise(resolve => setTimeout(resolve, 20))
+        }
+        assert.equal(longApproval?.requestedCommand, longCommand)
+        await code.request({ action: 'approve', id: longId, token: longApproval!.token, accept: false })
+        await longRun
+        const hugeId = randomUUID()
+        fixtureCalls = [{ name: 'powershell', args: { command: 'Set-Content -Path huge.txt -Value ok # ' + 'x'.repeat(25000) } }]
+        await code.request({ ...value, id: hugeId, scope: { ...codeScope, mode: 'Manual' } })
+        assert(!chatDelta.some(delta => delta.id === hugeId && delta.kind === 'approval' && delta.approval))
+        await assert.rejects(readFile(path.join(secondRoot, 'huge.txt')))
+        // Aceptar ediciones: commands that are not verifiably read-only ask, inside and outside the project.
+        const outsideDir = await mkdtemp(path.join(temp, 'cas-outside-'))
+        const editsScope = { ...codeScope, mode: 'Aceptar ediciones' as const }
+        const askFor = async (id: string) => {
+          for (let i = 0; i < 300; i++) {
+            const event = chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1)
+            if (event?.kind === 'approval' && event.approval) return event.approval
+            await new Promise(resolve => setTimeout(resolve, 20))
+          }
+          throw new Error('La autorización de PowerShell no llegó.')
+        }
+        const outsideFile = path.join(outsideDir, 'outside.txt')
+        for (const [file, command] of [[path.join(secondRoot, 'inside.txt'), 'New-Item -ItemType File inside.txt'], [outsideFile, `New-Item -ItemType File '${outsideFile}'`]] as const) {
+          const askId = randomUUID()
+          fixtureCalls = [{ name: 'powershell', args: { command } }]
+          const askRun = code.request({ ...value, id: askId, scope: editsScope })
+          const pending = await askFor(askId)
+          assert(pending.tool === 'powershell' && pending.requestedCommand === command)
+          await code.request({ action: 'approve', id: askId, token: pending.token, accept: false })
+          await askRun
+          await assert.rejects(readFile(file))
+        }
+        const grantedId = randomUUID()
+        fixtureCalls = [{ name: 'powershell', args: { command: 'New-Item -ItemType File granted.txt' } }]
+        const grantedRun = code.request({ ...value, id: grantedId, scope: editsScope })
+        await code.request({ action: 'approve', id: grantedId, token: (await askFor(grantedId)).token, accept: true })
+        await grantedRun
+        assert.equal(await readFile(path.join(secondRoot, 'granted.txt'), 'utf8'), '')
+        // Native write and edit never ask in this mode, and a read-only command with an obfuscated name still runs unattended.
+        const quietId = randomUUID()
+        fixtureCalls = [{ name: 'write', args: { path: 'quiet.txt', content: 'q' } }, { name: 'edit', args: { path: 'quiet.txt', edits: [{ oldText: 'q', newText: 'quiet' }] } }, { name: 'powershell', args: { command: 'gci -Name | Measure-Object -Line' } }]
+        assert.equal((await code.request({ ...value, id: quietId, scope: editsScope })).error, undefined)
+        assert(!chatDelta.some(delta => delta.id === quietId && delta.kind === 'approval' && delta.approval))
+        assert.equal(await readFile(path.join(secondRoot, 'quiet.txt'), 'utf8'), 'quiet')
+        await rm(outsideDir, { recursive: true, force: true })
+      }
       console.log('Code: native edit, scope, plan, retry and session isolation OK')
       console.log('Chat: herramientas nativas, confianza temporal/persistente, permisos y destino OK')
     } finally { await chat.stop(); await rm(toolRoot, { recursive: true, force: true }) }
@@ -1372,6 +1454,21 @@ async function main() {
       return true
     })().catch(error => String(error.stack))`)
     assert.equal(conversationSelection, true)
+    assert.equal(folderPrompts, 6)
+    // The sidebar group's "+" starts a new Code session that keeps the group's folders without selecting them again.
+    const groupStart = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 100; i++) { const result = predicate(); if (result) return result; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      const before = (await desktop.environment({ action: 'workspaces' })).workspaceState.selection
+      const add = await until(() => document.querySelector('.sec.grp [aria-label^="Nueva sesión en"]'))
+      if (!add) return 'missing group new-session button'
+      if (!document.querySelector('.sec.grp [aria-label^="Opciones de"]')) return 'missing group options button'
+      add.click()
+      if (!await until(() => document.querySelector('.ctx')?.textContent === 'Nueva sesión' && document.activeElement?.matches('textarea[aria-label=Mensaje]'))) return 'home not opened'
+      let after = before
+      for (let i = 0; i < 100 && !after.folderIds; i++) { await new Promise(resolve => setTimeout(resolve, 30)); after = (await desktop.environment({ action: 'workspaces' })).workspaceState.selection }
+      return JSON.stringify({ before: before.folderIds?.length ?? 1, after: after.folderIds?.length ?? 1 })
+    })().catch(error => String(error.stack))`)
+    assert.equal(groupStart, '{"before":1,"after":2}')
     assert.equal(folderPrompts, 6)
     pickedFolder = profile
     if (process.argv.includes('--show-code-selectors')) {

@@ -6,7 +6,6 @@ import './settings-dark.css'
 import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
-import { PERMS } from '../data'
 import { ProfileAvatar } from './ProfileAvatar'
 import { closeModal, createConv, deleteConv, getState, go, openMenu, openModal, renameConversation, set, setPref, toast, updateConv, updateProject, useS } from '../store'
 import { Overlay, Toggle } from './ui'
@@ -62,7 +61,6 @@ function CodeSettings() {
     <Row t="Estilo de salida"><Sel value="Predeterminado" label="Estilo de salida" /></Row>
     <Row t={<>settings.json<Badge>Solo local</Badge></>}><Soon label="Editar settings.json">Editar</Soon></Row>
     <h3 className="sec2">Code</h3>
-    <Row t="Modo de permisos predeterminado"><Dd value={def.perm} opts={PERMS.map(x => x.id)} on={v => set({ defaults: { ...def, perm: v } })} /></Row>
     <Row t="Prefijo de rama"><input className="input" style={{ width: 220 }} aria-label="Prefijo de rama" value={p.branchPrefix} onChange={e => setPref('branchPrefix', e.target.value)} /></Row>
     <Row t="Etiquetar sesiones por estado" d="Aumenta un poco tu uso."><Off label="Etiquetar sesiones por estado" /></Row>
     <Row t="Vista de transcripción predeterminada"><div className="cs-seg" role="radiogroup" aria-label="Vista de transcripción predeterminada (todavía no disponible)">{VIEWS.map(v => <button key={v} type="button" role="radio" aria-checked={v === 'Normal'} className={v === 'Normal' ? 'on' : ''} disabled>{v}</button>)}</div></Row>

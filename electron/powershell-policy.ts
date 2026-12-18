@@ -1,0 +1,177 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import path from 'node:path'
+import { getPowerShellConfig } from '@earendil-works/pi-coding-agent'
+import { toolEnvironment, type ExecutionProtection } from './execution-protection'
+
+/**
+ * Conservative read-only classification of PowerShell commands for "Aceptar ediciones".
+ * PowerShell's own parser (System.Management.Automation.Language.Parser) builds the syntax tree without executing anything.
+ * Main decides from that tree. Anything that cannot be verified as read-only is reported as not read-only,
+ * and the caller then asks the user for authorization.
+ */
+
+export interface ParsedElement { k: 'p' | 's' | 'c' | 'v' | 'o'; n?: string; hasArg?: boolean; av?: string | null; v?: string; splat?: boolean; t?: string }
+export interface ParsedCommand {
+  name: string | null
+  op: string
+  resolved?: { name: string; module: string; type: string }
+  elements: ParsedElement[]
+}
+export interface ParsedPowerShell { errors: number; types: string[]; commands: ParsedCommand[] }
+
+interface CommandPolicy { canonical: string; params: readonly string[]; modules: readonly string[] }
+const management = ['Microsoft.PowerShell.Management'], utility = ['Microsoft.PowerShell.Utility']
+const common = ['erroraction']
+
+// Initial reduced list. Parameters are matched by full name only: abbreviations, unknown parameters and every
+// parameter that can write, execute or wait are intentionally absent.
+const POLICIES: readonly CommandPolicy[] = [
+  { canonical: 'Get-ChildItem', modules: management, params: ['path', 'literalpath', 'filter', 'include', 'exclude', 'recurse', 'depth', 'force', 'name', 'file', 'directory', 'hidden', 'readonly', 'system', ...common] },
+  { canonical: 'Get-Content', modules: management, params: ['path', 'literalpath', 'totalcount', 'tail', 'raw', 'encoding', ...common] },
+  { canonical: 'Get-Item', modules: management, params: ['path', 'literalpath', 'force', ...common] },
+  { canonical: 'Get-Location', modules: management, params: [...common] },
+  { canonical: 'Test-Path', modules: management, params: ['path', 'literalpath', 'pathtype', ...common] },
+  { canonical: 'Select-String', modules: utility, params: ['pattern', 'path', 'literalpath', 'simplematch', 'casesensitive', 'context', 'list', 'quiet', 'notmatch', ...common] },
+  { canonical: 'Measure-Object', modules: utility, params: ['property', 'line', 'word', 'character', 'sum', 'average', 'maximum', 'minimum', ...common] },
+  { canonical: 'Select-Object', modules: utility, params: ['first', 'last', 'skip', 'property', 'expandproperty', 'unique', ...common] },
+  { canonical: 'Sort-Object', modules: utility, params: ['property', 'descending', 'unique', ...common] },
+]
+const ALIASES: Readonly<Record<string, string>> = {
+  gci: 'Get-ChildItem', ls: 'Get-ChildItem', dir: 'Get-ChildItem', gc: 'Get-Content', cat: 'Get-Content', type: 'Get-Content',
+  gi: 'Get-Item', gl: 'Get-Location', pwd: 'Get-Location', sls: 'Select-String', measure: 'Measure-Object', select: 'Select-Object', sort: 'Sort-Object',
+}
+const byName = new Map<string, CommandPolicy>()
+for (const policy of POLICIES) byName.set(policy.canonical.toLowerCase(), policy)
+const policyFor = (name: string) => byName.get((ALIASES[name.toLowerCase()] ?? name).toLowerCase())
+/** Names whose effective resolution the parser process verifies. Nothing else is looked up, so no module is auto-loaded. */
+export const knownCommandNames = [...byName.keys(), ...Object.keys(ALIASES)]
+
+// Only syntax with no side effects and no code blocks: no assignments, redirections, method calls, types,
+// script blocks, sub-expressions, functions, hashtables or loops. Nested commands are classified separately.
+const ALLOWED_NODE_TYPES = new Set(['ScriptBlockAst', 'NamedBlockAst', 'PipelineAst', 'CommandAst', 'CommandExpressionAst', 'CommandParameterAst',
+  'StringConstantExpressionAst', 'ConstantExpressionAst', 'ExpandableStringExpressionAst', 'VariableExpressionAst', 'ParenExpressionAst', 'ArrayLiteralAst'])
+
+/** Pure decision over the parsed tree. `isProtected` reports paths that must never be read automatically. */
+export function isReadOnlyCommand(parsed: ParsedPowerShell, isProtected: (value: string) => boolean = () => false): boolean {
+  if (!parsed || parsed.errors !== 0 || !Array.isArray(parsed.types) || !Array.isArray(parsed.commands) || !parsed.commands.length) return false
+  if (!parsed.types.every(type => ALLOWED_NODE_TYPES.has(type))) return false
+  const unsafeValue = (value: string | null | undefined) => value != null && (/^[\\/]{2}/.test(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value) || isProtected(value))
+  for (const command of parsed.commands) {
+    if (command.name === null || command.op !== 'Unknown') return false
+    const policy = policyFor(command.name)
+    const resolved = command.resolved
+    if (!policy || !resolved || resolved.type !== 'Cmdlet' || resolved.name.toLowerCase() !== policy.canonical.toLowerCase() || !policy.modules.includes(resolved.module)) return false
+    for (const element of command.elements) {
+      if (element.k === 'p') {
+        if (!element.n || !policy.params.includes(element.n.toLowerCase()) || unsafeValue(element.av)) return false
+      } else if (element.k === 's') {
+        if (unsafeValue(element.v)) return false
+      } else if (element.k === 'v') {
+        if (element.splat) return false
+      } else if (element.k === 'o') {
+        if (!['ParenExpressionAst', 'ExpandableStringExpressionAst', 'ArrayLiteralAst'].includes(element.t ?? '')) return false
+      } else if (element.k !== 'c') return false
+    }
+  }
+  return true
+}
+
+const PARSER_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
+try {
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+  $text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($request.command))
+  $known = @($request.known)
+  $tokens = $null; $errors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
+  $nodes = @($ast.FindAll({ $true }, $true))
+  $types = @($nodes | ForEach-Object { $_.GetType().Name } | Sort-Object -Unique)
+  $commands = @($nodes | Where-Object { $_ -is [System.Management.Automation.Language.CommandAst] } | ForEach-Object {
+    $name = $_.GetCommandName()
+    $resolved = $null
+    if ($name -and ($known -contains $name.ToLowerInvariant())) {
+      $found = $ExecutionContext.InvokeCommand.GetCommand($name, 'Alias,Function,Cmdlet')
+      if ($found -and $found.CommandType -eq 'Alias') {
+        $target = [string]$found.Definition
+        if ($target -and ($known -contains $target.ToLowerInvariant())) { $found = $ExecutionContext.InvokeCommand.GetCommand($target, 'Cmdlet') } else { $found = $null }
+      }
+      if ($found) { $resolved = @{ name = [string]$found.Name; module = [string]$found.ModuleName; type = [string]$found.CommandType } }
+    }
+    $elements = @($_.CommandElements | Select-Object -Skip 1 | ForEach-Object {
+      $e = $_
+      if ($e -is [System.Management.Automation.Language.CommandParameterAst]) {
+        $arg = $e.Argument
+        $av = $null
+        if ($arg -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $av = $arg.Value }
+        @{ k = 'p'; n = $e.ParameterName; hasArg = ($null -ne $arg); av = $av }
+      } elseif ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { @{ k = 's'; v = $e.Value }
+      } elseif ($e -is [System.Management.Automation.Language.ConstantExpressionAst]) { @{ k = 'c' }
+      } elseif ($e -is [System.Management.Automation.Language.VariableExpressionAst]) { @{ k = 'v'; splat = [bool]$e.Splatted }
+      } else { @{ k = 'o'; t = $e.GetType().Name } }
+    })
+    @{ name = $name; op = [string]$_.InvocationOperator; resolved = $resolved; elements = $elements }
+  })
+  @{ errors = @($errors).Count; types = $types; commands = $commands } | ConvertTo-Json -Compress -Depth 8
+} catch { @{ error = [string]$_ } | ConvertTo-Json -Compress }
+`
+
+/** Main-only classifier. Spawns the same PowerShell executable Pi uses, directly, only to parse. */
+export function powerShellClassifier(protection: ExecutionProtection, timeoutMs = 8000) {
+  const children = new Map<ChildProcess, string>()
+  let closed = false
+  const encoded = Buffer.from(PARSER_SCRIPT, 'utf16le').toString('base64')
+
+  function parse(command: string, sessionId: string, signal?: AbortSignal): Promise<ParsedPowerShell | undefined> {
+    if (process.platform !== 'win32' || closed || signal?.aborted) return Promise.resolve(undefined)
+    return new Promise(resolve => {
+      let child: ChildProcess
+      try {
+        const { shell } = getPowerShellConfig()
+        child = spawn(shell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+          windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: toolEnvironment(process.env, protection),
+        })
+      } catch { resolve(undefined); return }
+      children.set(child, sessionId)
+      let output = ''
+      let settled = false
+      const finish = (value: ParsedPowerShell | undefined) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
+        children.delete(child)
+        if (child.exitCode === null) child.kill()
+        resolve(value)
+      }
+      const abort = () => finish(undefined)
+      const timer = setTimeout(abort, timeoutMs)
+      signal?.addEventListener('abort', abort, { once: true })
+      child.stdout!.setEncoding('utf8')
+      child.stdout!.on('data', chunk => { output += chunk; if (output.length > 4_000_000) abort() })
+      child.once('error', abort)
+      child.once('close', () => {
+        try {
+          const value = JSON.parse(output.trim().split(/\r?\n/).at(-1) ?? '')
+          finish(value && typeof value === 'object' && !('error' in value) ? value as ParsedPowerShell : undefined)
+        } catch { finish(undefined) }
+      })
+      child.stdin!.on('error', abort)
+      child.stdin!.end(JSON.stringify({ command: Buffer.from(command, 'utf8').toString('base64'), known: knownCommandNames }))
+    })
+  }
+
+  return {
+    /** True only when the command is verifiably read-only. Any failure, timeout or doubt returns false. */
+    async readOnly(command: string, cwd: string, sessionId: string, signal?: AbortSignal): Promise<boolean> {
+      try {
+        const parsed = await parse(command, sessionId, signal)
+        if (!parsed) return false
+        return isReadOnlyCommand(parsed, value => {
+          try { return protection.protectedPath(path.resolve(cwd, value)) } catch { return true }
+        })
+      } catch { return false }
+    },
+    close(sessionId: string) { for (const [child, id] of children) if (id === sessionId) child.kill() },
+    shutdown() { closed = true; for (const child of children.keys()) child.kill() },
+  }
+}

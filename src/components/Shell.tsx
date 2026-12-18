@@ -1,10 +1,15 @@
+import { useEffect, useRef, useState } from 'react'
 import { Icon, DuetFace } from '../icons'
 import { actToggle } from './Activity'
 import { profileName } from '../profile-contract'
 import { ProfileAvatar } from './ProfileAvatar'
-import { panelVisible, back, createConv, deleteConv, forward, go, isDocked, isNarrow, openMenu, openModal, set, setMode, toast, toggleSidebar, togglePanel, updateConv, updateProject, useS } from '../store'
-import type { Conv } from '../types'
+import { getState, setPref, panelVisible, back, createConv, deleteConv, forward, go, isDocked, isNarrow, openMenu, openModal, set, setMode, toast, toggleSidebar, togglePanel, updateConv, updateProject, useS } from '../store'
+import type { Conv, MenuItem } from '../types'
+import { workspaceOperation } from '../environment'
+import type { WorkspaceSelection } from '../environment-contract'
 import { IB } from './ui'
+import { PERMS } from '../data'
+import { codePermissionMode } from '../chat-contract'
 import { PIcon } from '../views/Project'
 
 export function Titlebar() {
@@ -14,6 +19,18 @@ export function Titlebar() {
   const sbVisible = s.docked || s.drawer
   const act = useS(x => !!x.prefs.actOpen)
   const isProj = !!proj
+  // Code: the title ends where the right-hand controls begin, so long titles truncate instead of overlapping them.
+  const rightRef = useRef<HTMLDivElement>(null)
+  const [rightEdge, setRightEdge] = useState<number>()
+  useEffect(() => {
+    const node = rightRef.current
+    if (!node || s.mode !== 'code') { setRightEdge(undefined); return }
+    const measure = () => setRightEdge(Math.max(0, innerWidth - node.getBoundingClientRect().left + 12))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node); observer.observe(document.body)
+    return () => observer.disconnect()
+  })
   const isPage = ['library', 'projects', 'plugins', 'explore', 'scheduled'].includes(s.view.n)
   const title = proj ? '' : s.view.n === 'home' ? (s.mode === 'code' ? 'Nueva sesión' : '') : s.view.n === 'conv' ? conv?.title ?? '' : ''
   const ctxLeft = s.docked ? s.sw + 20 : 157
@@ -30,7 +47,7 @@ export function Titlebar() {
         <IB icon="back" tip="Atrás" kbd="Alt+←" disabled={!s.h} onClick={back} s={14} /><IB icon="fwd" tip="Adelante" kbd="Alt+→" disabled={!s.f} onClick={forward} s={14} />
       </div>
       <div className="drag" style={{  marginRight: 0, marginLeft: sbVisible ? Math.max(0, (s.narrow ? Math.min(390, innerWidth * 0.85) : s.sw) - 140) : 0 }} />
-      {!isProj && !isPage && <div className="tb-right">
+      {!isProj && !isPage && <div className="tb-right" ref={rightRef}>
         {s.mode === 'code' && !s.narrow && !s.panel && <button className="link" onClick={() => openModal({ k: 'whatsnew' })}>Novedades</button>}
         {s.view.n === 'conv' && s.mode === 'code' && <button className="ib" style={{ width: 'auto', padding: '0 8px', gap: 6, display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }} onClick={() => openModal({ k: 'share', id: (s.view as any).id })}><Icon n="share" s={15} />{!s.narrow && 'Compartir'}</button>}
         {s.view.n === 'conv' && (s.mode === 'code' ? <IB icon="list" tip="Panel de actividad" on={act} onClick={actToggle} /> : <IB icon="list" tip="Esquema de la conversación" onClick={() => toast('Esquema de la conversación')} />)}{s.view.n === 'home' && s.mode === 'chat' && <IB icon="user" tip="Chat temporal" onClick={() => toast('Chat temporal activado')} />}
@@ -38,15 +55,35 @@ export function Titlebar() {
       </div>}
     </div>
     {!sbVisible || !s.drawer ? null : null}
-    {title && !s.drawer && <div className={'ctx' + (conv?.kind === 'chat' ? ' chat-context' : '')} style={{ left: ctxLeft, ...(s.narrow ? { right: 260, maxWidth: 'none' } : {}) }}>
+    {title && !s.drawer && <div className={'ctx' + (conv ? ' chat-context' : '')} style={{ left: ctxLeft, ...(s.mode === 'code' && rightEdge !== undefined ? { right: rightEdge, maxWidth: 'none' } : s.narrow ? { right: 260, maxWidth: 'none' } : {}) }}>
       {s.docked && <span style={{ position: 'absolute', left: -20, top: 12, bottom: 12 }} />}
-      {proj && <PIcon p={proj} s={26} />}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', color: proj ? 'var(--fg)' : undefined }}>{title}</span>
+      {proj && <PIcon p={proj} s={26} />}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, color: proj ? 'var(--fg)' : undefined }}>{title}</span>
       {proj && <button className="ib" aria-label="Opciones del proyecto" style={{ color: "var(--fg)" }} onClick={e => openMenu(e.currentTarget, [{ icon: "pin", label: proj.pinned ? "Desfijar" : "Fijar", onClick: () => updateProject(proj.id, { pinned: !proj.pinned }) }, { icon: "gear2", label: "Configuración del proyecto", onClick: () => openModal({ k: "projectEdit", id: proj.id, s: "General" }) }, { sep: true }, { icon: "trash", label: "Eliminar", danger: true, onClick: () => openModal({ k: "delete", id: proj.id, what: "project" }) }], 240)}><Icon n="more" s={15} /></button>}
-      {conv && <button className="ib" aria-label="Opciones" style={{ color: 'var(--fg)' }} onClick={e => convMenu(e, conv)}><Icon n="more" s={15} /></button>}
+      {conv && <button className="ib" aria-label="Opciones" style={{ color: 'var(--fg)' }} onClick={e => convMenu(e, conv, true)}><Icon n="more" s={15} /></button>}
     </div>}
   </>
 }
-export const convMenu = (e: React.MouseEvent | { currentTarget: HTMLElement }, c: Conv) => openMenu((e as any).currentTarget, [
+/** Code sessions use Claude Desktop's session menu; entries without a CAS feature yet stay visible but disabled. */
+const codeConvMenu = (anchor: HTMLElement | { x: number; y: number }, c: Conv, header: boolean) => {
+  const perm = codePermissionMode(c.perm)
+  const permName = (id: string) => id === 'Plan' ? 'Planificación' : id
+  openMenu(anchor, [
+    { label: 'Abrir PR', kbd: 'G', disabled: true }, { label: 'Abrir en', items: [], disabled: true }, { sep: true },
+    { label: c.pinned ? 'Desfijar' : 'Fijar', kbd: 'P', onClick: () => updateConv(c.id, { pinned: !c.pinned }) },
+    { label: 'Marcar como no leído', kbd: 'U', disabled: true },
+    { label: 'Cambiar nombre', kbd: 'R', onClick: () => openModal({ k: 'rename', id: c.id, value: c.title }) }, { sep: true },
+    { label: 'Mover', items: [], disabled: true }, { sep: true },
+    { label: 'Bifurcar', kbd: 'F', disabled: true }, { label: 'Continuar en la nube', disabled: true },
+    ...(header ? [
+      { label: 'Compartir', onClick: () => openModal({ k: 'share', id: c.id }) },
+      { label: 'Modo de permisos', trail: permName(perm), submenuWidth: 385, items: ['Automático', 'Manual', 'Aceptar ediciones', 'Plan'].map(id => ({ label: permName(id),
+        sub: id === 'Plan' ? 'Explora y presenta un plan antes de editar' : PERMS.find(p => p.id === id)?.d, checked: id === perm, onClick: () => { updateConv(c.id, { perm: id }); setPref('codePermission', id) } })) } as MenuItem,
+    ] : []),
+    { label: 'Más', items: [], disabled: true }, { sep: true },
+    { label: 'Archivar', kbd: 'A', onClick: () => { updateConv(c.id, { archived: true }); toast('Archivado') } },
+    { label: 'Eliminar', kbd: 'Retroceso', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }], 310)
+}
+export const convMenu = (e: React.MouseEvent | { currentTarget: HTMLElement }, c: Conv, header = false) => c.kind === 'code' ? codeConvMenu((e as any).currentTarget, c, header) : openMenu((e as any).currentTarget, [
   { icon: 'pin', label: c.pinned ? 'Desfijar' : 'Fijar', onClick: () => updateConv(c.id, { pinned: !c.pinned }) }, { icon: 'edit', label: 'Cambiar nombre', onClick: () => openModal({ k: 'rename', id: c.id, value: c.title }) },
   { icon: 'projects', label: 'Agregar al proyecto', items: useProjectsFor(c) }, { icon: 'share', label: 'Compartir', onClick: () => openModal({ k: 'share', id: c.id }) }, { sep: true },
   { icon: 'file', label: 'Archivar', onClick: () => { updateConv(c.id, { archived: true }); toast('Archivado') } }, { icon: 'trash', label: 'Eliminar', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }], 220)
@@ -54,7 +91,7 @@ function useProjectsFor(c: Conv) { return (window as any).__projects?.map((p: an
 
 function Item({ c, on, sm, indent }: { c: Conv; on: boolean; sm?: boolean; indent?: boolean }) {
   return <div className={'item' + (on ? ' on' : '') + (sm ? ' small' : '') + (indent ? ' indent' : '')} tabIndex={0} onClick={() => go({ n: 'conv', id: c.id })} onKeyDown={e => e.key === 'Enter' && go({ n: 'conv', id: c.id })}
-    onContextMenu={e => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }, [{ label: c.pinned ? 'Desfijar' : 'Fijar', onClick: () => updateConv(c.id, { pinned: !c.pinned }) }, { label: 'Cambiar nombre', onClick: () => openModal({ k: 'rename', id: c.id, value: c.title }) }, { label: 'Archivar', onClick: () => updateConv(c.id, { archived: true }) }, { label: 'Eliminar', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }], 200) }}>
+    onContextMenu={e => { e.preventDefault(); if (c.kind === 'code') { codeConvMenu({ x: e.clientX, y: e.clientY }, c, false); return }; openMenu({ x: e.clientX, y: e.clientY }, [{ label: c.pinned ? 'Desfijar' : 'Fijar', onClick: () => updateConv(c.id, { pinned: !c.pinned }) }, { label: 'Cambiar nombre', onClick: () => openModal({ k: 'rename', id: c.id, value: c.title }) }, { label: 'Archivar', onClick: () => updateConv(c.id, { archived: true }) }, { label: 'Eliminar', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }], 200) }}>
     <span className="t">{c.title}</span>{c.warn && <Icon n="warn" s={15} style={{ color: 'var(--muted)' }} />}
     <button className="dots" aria-label="Opciones" onClick={e => { e.stopPropagation(); convMenu(e, c) }}><Icon n="more" s={15} /></button>
   </div>
@@ -75,6 +112,27 @@ export function Sidebar() {
   const list = s.convs.filter(c => c.kind === (code ? 'code' : 'chat') && !c.pinned && !c.archived).sort((a, b) => b.updated - a.updated)
   const groups = code ? ENV_GROUPS(list) : []
   const sec = (k: string, label: string, right?: React.ReactNode) => <button className="sec" onClick={() => set(x => ({ collapsed: { ...x.collapsed, [k]: !x.collapsed[k] } }))}>{label}<Icon n={s.collapsed[k] ? 'chevR' : 'chevD'} s={13} /><span className="sp" />{right}</button>
+  const startInGroup = async (c: Conv) => {
+    const selection: WorkspaceSelection = c.workspaceId ? { workspaceId: c.workspaceId } : c.folderIds?.length ? { folderIds: c.folderIds } : c.folderId ? { folderId: c.folderId } : {}
+    if (!await workspaceOperation({ action: 'select-workspace', selection })) return
+    go({ n: 'home' }, 'code')
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label=Mensaje]')?.focus(), 50)
+  }
+  const groupMenu = (el: HTMLButtonElement) => {
+    const header = el.closest('.sec'); header?.classList.add('open'); el.classList.add('open')
+    const current = (label: string) => [{ label, checked: true }]
+    openMenu(el, [
+      { label: 'Agrupar por', trail: 'Carpeta', items: [...current('Carpeta'), { label: 'Proyecto', disabled: true }, { label: 'Estado', disabled: true }, { label: 'Ninguno', disabled: true }] },
+      { label: 'Ordenar por', trail: 'Última actualización', items: [...current('Última actualización'), { label: 'Fecha de creación', disabled: true }] },
+      { label: 'Última actividad', trail: 'Siempre', items: [...current('Siempre'), { label: 'Últimas 24 horas', disabled: true }, { label: 'Últimos 7 días', disabled: true }] },
+      { label: 'Mostrar', disabled: true }, { sep: true },
+      { label: 'Nueva sección', disabled: true }, { sep: true },
+      { label: 'Restablecer valores predeterminados', disabled: true },
+      { label: 'Ver todo', onClick: () => openModal({ k: 'search', tab: 'Sesiones' }) },
+      { label: 'Ver archivadas', disabled: true },
+    ], 300)
+    const i = setInterval(() => { if (getState().menu?.anchor !== el) { header?.classList.remove('open'); el.classList.remove('open'); clearInterval(i) } }, 150)
+  }
   return <>
     {narrow && <div className="scrim" onMouseDown={() => set({ drawerOpen: false })} />}
     <aside className={'sidebar' + (narrow ? ' drawer' : '')} style={{ width: narrow ? Math.min(390, innerWidth * 0.85) : s.sidebarW }} aria-label="Barra lateral">
@@ -94,7 +152,11 @@ export function Sidebar() {
         {!s.collapsed.pinned && <>{pinnedProj.map(p => <button key={p.id} className="item" onClick={() => go({ n: 'project', id: p.id })}><Icon n="projects" s={17} style={{ color: 'var(--green)' }} /><span className="t">{p.name}</span></button>)}{pinned.map(c => <Item key={c.id} c={c} on={v.n === 'conv' && v.id === c.id} sm={code} />)}</>}
         <div style={{ height: 20 }} />
         {code ? groups.map(([env, cs]) => <div key={env} className="sgroup">
-          <button className="sec" style={{ color: 'var(--fg)', fontWeight: 400, fontSize: 13 }} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}>{env}<Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
+          <div className="sec grp" style={{ color: 'var(--fg)', fontWeight: 400, fontSize: 13 }}>
+            <button className="glabel" aria-expanded={!s.collapsed['g' + env]} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}>{env}<Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
+            <button className="ib more" aria-label={'Opciones de ' + env} data-tip="Opciones" data-tipr="" onClick={e => groupMenu(e.currentTarget)}><Icon n="filter" s={17} /></button>
+            <button className="ib more" aria-label={'Nueva sesión en ' + env} data-tip="Nueva sesión" data-tipr="" onClick={() => void startInGroup(cs[0])}><Icon n="plus" s={17} /></button>
+          </div>
           {!s.collapsed['g' + env] && cs.map(c => <Item key={c.id} c={c} sm indent on={v.n === 'conv' && v.id === c.id} />)}</div>)
           : <>{sec('recents', 'Recientes', <span className="ib" style={{ width: 24, height: 24 }} role="button" aria-label="Filtrar" onClick={e => { e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, [{ label: 'Todos los chats', checked: true }, { label: 'Solo proyectos' }, { label: 'Favoritos' }], 200) }}><Icon n="filter" s={17} /></span>)}
             {!s.collapsed.recents && <>{list.slice(0, 5).map(c => <Item key={c.id} c={c} on={v.n === 'conv' && v.id === c.id} />)}<button className="viewall" onClick={() => openModal({ k: 'search', tab: 'Sesiones' })}>Ver todo</button></>}</>}
