@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
 import { getPowerShellConfig } from '@earendil-works/pi-coding-agent'
 import { toolEnvironment, type ExecutionProtection } from './execution-protection'
+import { classifyGitArguments, repositoryAllowsAgentRead } from './git-read-policy'
 
 /**
  * Conservative read-only classification of PowerShell commands for "Aceptar ediciones".
@@ -10,14 +11,14 @@ import { toolEnvironment, type ExecutionProtection } from './execution-protectio
  * and the caller then asks the user for authorization.
  */
 
-export interface ParsedElement { k: 'p' | 's' | 'c' | 'v' | 'o'; n?: string; hasArg?: boolean; av?: string | null; v?: string; splat?: boolean; t?: string }
+export interface ParsedElement { k: 'p' | 's' | 'c' | 'v' | 'o'; n?: string; hasArg?: boolean; av?: string | null; v?: string; splat?: boolean; t?: string; x?: string }
 export interface ParsedCommand {
   name: string | null
   op: string
-  resolved?: { name: string; module: string; type: string }
+  resolved?: { name: string; module: string; type: string; source?: string }
   elements: ParsedElement[]
 }
-export interface ParsedPowerShell { errors: number; types: string[]; commands: ParsedCommand[] }
+export interface ParsedPowerShell { errors: number; types: string[]; commands: ParsedCommand[]; text?: string }
 
 interface CommandPolicy { canonical: string; params: readonly string[]; modules: readonly string[] }
 const management = ['Microsoft.PowerShell.Management'], utility = ['Microsoft.PowerShell.Utility']
@@ -44,12 +45,33 @@ const byName = new Map<string, CommandPolicy>()
 for (const policy of POLICIES) byName.set(policy.canonical.toLowerCase(), policy)
 const policyFor = (name: string) => byName.get((ALIASES[name.toLowerCase()] ?? name).toLowerCase())
 /** Names whose effective resolution the parser process verifies. Nothing else is looked up, so no module is auto-loaded. */
-export const knownCommandNames = [...byName.keys(), ...Object.keys(ALIASES)]
+export const knownCommandNames = [...byName.keys(), ...Object.keys(ALIASES), 'git']
 
 // Only syntax with no side effects and no code blocks: no assignments, redirections, method calls, types,
 // script blocks, sub-expressions, functions, hashtables or loops. Nested commands are classified separately.
 const ALLOWED_NODE_TYPES = new Set(['ScriptBlockAst', 'NamedBlockAst', 'PipelineAst', 'CommandAst', 'CommandExpressionAst', 'CommandParameterAst',
   'StringConstantExpressionAst', 'ConstantExpressionAst', 'ExpandableStringExpressionAst', 'VariableExpressionAst', 'ParenExpressionAst', 'ArrayLiteralAst'])
+
+/** Arguments exactly as git receives them, or null when any element could be expanded, evaluated or reinterpreted by PowerShell. */
+function gitArguments(command: ParsedCommand): string[] | null {
+  const args: string[] = []
+  for (const element of command.elements) {
+    if (element.k === 'p') {
+      if (!element.n || element.hasArg || element.av != null || element.x !== '-' + element.n) return null
+      args.push(element.x)
+    } else if (element.k === 's') {
+      const { v, x } = element
+      if (v === undefined || x === undefined) return null
+      const quoted = x.length === v.length + 2 && (x[0] === '"' || x[0] === "'") && x.at(-1) === x[0] && x.slice(1, -1) === v
+      if (x !== v && !quoted) return null
+      args.push(v)
+    } else if (element.k === 'c') {
+      if (!element.x || !/^\d{1,6}$/.test(element.x)) return null
+      args.push(element.x)
+    } else return null
+  }
+  return args
+}
 
 /** Pure decision over the parsed tree. `isProtected` reports paths that must never be read automatically. */
 export function isReadOnlyCommand(parsed: ParsedPowerShell, isProtected: (value: string) => boolean = () => false): boolean {
@@ -58,6 +80,14 @@ export function isReadOnlyCommand(parsed: ParsedPowerShell, isProtected: (value:
   const unsafeValue = (value: string | null | undefined) => value != null && (/^[\\/]{2}/.test(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value) || isProtected(value))
   for (const command of parsed.commands) {
     if (command.name === null || command.op !== 'Unknown') return false
+    if (command.name.toLowerCase() === 'git') {
+      // E4.3.3: only `git` resolved to the real application, with verified read-only arguments (the repository itself is checked by the caller).
+      const app = command.resolved
+      if (!app || app.type !== 'Application' || !/^git(?:\.exe)?$/i.test(app.name) || !app.source || !/[\\/]git\.exe$/i.test(app.source) || /--%/.test(parsed.text ?? '--%')) return false
+      const args = gitArguments(command)
+      if (!args || !classifyGitArguments(args, isProtected)) return false
+      continue
+    }
     const policy = policyFor(command.name)
     const resolved = command.resolved
     if (!policy || !resolved || resolved.type !== 'Cmdlet' || resolved.name.toLowerCase() !== policy.canonical.toLowerCase() || !policy.modules.includes(resolved.module)) return false
@@ -90,12 +120,12 @@ try {
     $name = $_.GetCommandName()
     $resolved = $null
     if ($name -and ($known -contains $name.ToLowerInvariant())) {
-      $found = $ExecutionContext.InvokeCommand.GetCommand($name, 'Alias,Function,Cmdlet')
+      $found = $ExecutionContext.InvokeCommand.GetCommand($name, 'Alias,Function,Cmdlet,Application')
       if ($found -and $found.CommandType -eq 'Alias') {
         $target = [string]$found.Definition
         if ($target -and ($known -contains $target.ToLowerInvariant())) { $found = $ExecutionContext.InvokeCommand.GetCommand($target, 'Cmdlet') } else { $found = $null }
       }
-      if ($found) { $resolved = @{ name = [string]$found.Name; module = [string]$found.ModuleName; type = [string]$found.CommandType } }
+      if ($found) { $resolved = @{ name = [string]$found.Name; module = [string]$found.ModuleName; type = [string]$found.CommandType; source = [string]$found.Source } }
     }
     $elements = @($_.CommandElements | Select-Object -Skip 1 | ForEach-Object {
       $e = $_
@@ -103,15 +133,15 @@ try {
         $arg = $e.Argument
         $av = $null
         if ($arg -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $av = $arg.Value }
-        @{ k = 'p'; n = $e.ParameterName; hasArg = ($null -ne $arg); av = $av }
-      } elseif ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { @{ k = 's'; v = $e.Value }
-      } elseif ($e -is [System.Management.Automation.Language.ConstantExpressionAst]) { @{ k = 'c' }
+        @{ k = 'p'; n = $e.ParameterName; hasArg = ($null -ne $arg); av = $av; x = $e.Extent.Text }
+      } elseif ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { @{ k = 's'; v = $e.Value; x = $e.Extent.Text }
+      } elseif ($e -is [System.Management.Automation.Language.ConstantExpressionAst]) { @{ k = 'c'; x = $e.Extent.Text }
       } elseif ($e -is [System.Management.Automation.Language.VariableExpressionAst]) { @{ k = 'v'; splat = [bool]$e.Splatted }
       } else { @{ k = 'o'; t = $e.GetType().Name } }
     })
     @{ name = $name; op = [string]$_.InvocationOperator; resolved = $resolved; elements = $elements }
   })
-  @{ errors = @($errors).Count; types = $types; commands = $commands } | ConvertTo-Json -Compress -Depth 8
+  @{ errors = @($errors).Count; types = $types; commands = $commands; text = $text } | ConvertTo-Json -Compress -Depth 8
 } catch { @{ error = [string]$_ } | ConvertTo-Json -Compress }
 `
 
@@ -166,9 +196,15 @@ export function powerShellClassifier(protection: ExecutionProtection, timeoutMs 
       try {
         const parsed = await parse(command, sessionId, signal)
         if (!parsed) return false
-        return isReadOnlyCommand(parsed, value => {
+        if (!isReadOnlyCommand(parsed, value => {
           try { return protection.protectedPath(path.resolve(cwd, value)) } catch { return true }
-        })
+        })) return false
+        const git = parsed.commands.filter(item => item.name?.toLowerCase() === 'git')
+        if (!git.length) return true
+        // The executable must live outside the working folder, and the repository must not carry configuration that makes git run programs.
+        const inside = (file: string) => { const relative = path.relative(path.resolve(cwd), path.resolve(file)); return !relative.startsWith('..') && !path.isAbsolute(relative) }
+        if (git.some(item => !item.resolved?.source || inside(item.resolved.source))) return false
+        return await repositoryAllowsAgentRead(protection, cwd, signal, git[0]!.resolved!.source)
       } catch { return false }
     },
     close(sessionId: string) { for (const [child, id] of children) if (id === sessionId) child.kill() },
