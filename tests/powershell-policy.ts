@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { executionProtection } from '../electron/execution-protection'
+import { classifyGitArguments } from '../electron/git-read-policy'
 import { isReadOnlyCommand, powerShellClassifier, type ParsedPowerShell } from '../electron/powershell-policy'
 
 // Pure decision: forged or unexpected trees are never read-only.
@@ -27,6 +29,58 @@ assert(!isReadOnlyCommand(tree([command({ elements: [{ k: 'v', splat: true }] })
 assert(!isReadOnlyCommand(tree([command({ elements: [{ k: 's', v: '\\\\server\\share' }] })])))
 assert(!isReadOnlyCommand(tree([command({ elements: [{ k: 's', v: 'secret' }] })]), value => value === 'secret'))
 
+// E4.3.3: pure classification of git arguments. Only verified status/diff/log/branch queries are read-only.
+const gitAllowed = [
+  'status', 'status -s -b', 'status -sb', 'status --porcelain=v2 --branch', 'status --short --untracked-files=all', 'status -uno', 'status --ignored', 'status -- src/a.ts',
+  'diff', 'diff --stat', 'diff --cached --name-only', 'diff --staged', 'diff HEAD~1 HEAD', 'diff main..feature -- src/a.ts', 'diff -U5 --no-color', 'diff --diff-filter=AM --name-status', 'diff --no-ext-diff --no-textconv',
+  'log', 'log --oneline', 'log --oneline -n 5', 'log -5', 'log --max-count=10 --graph --decorate --all', 'log --format=%H', 'log --pretty=oneline --since=2.weeks', 'log --author=chris --grep=fix',
+  'log -p -- src/a.ts', 'log --stat main..HEAD', 'log -S foo'.replace(' foo', 'foo'), 'log --follow -- src/a.ts', 'log --date=short --pretty=format:%h-%s',
+  'branch', 'branch -a', 'branch -r', 'branch -vv', 'branch --show-current', 'branch --list', 'branch --list feat/*', 'branch -a --list main',
+].map(text => text.split(' '))
+for (const args of gitAllowed) assert(classifyGitArguments(args), 'git debe permitirse: ' + args.join(' '))
+const gitAsks = [
+  '', 'commit -m x', 'add .', 'checkout main', 'checkout -b x', 'switch x', 'restore a', 'reset --hard', 'clean -fd', 'stash', 'push', 'pull', 'fetch', 'merge x', 'rebase x', 'cherry-pick x', 'revert x', 'tag v1', 'rm a', 'mv a b',
+  'config user.name x', 'config --list', 'remote -v', 'remote add o u', 'show', 'blame a', 'grep x', 'reflog', 'rev-parse HEAD', 'ls-files', 'worktree add x', 'submodule update', 'gc', 'init', 'clone u', 'apply p', 'am p', 'bisect start', 'notes add', 'update-ref x y',
+  '-C x status', '-c core.pager=evil status', '--git-dir=x status', '--no-pager status', '--exec-path=x status', 'help status', 'Status', 'STATUS',
+  'branch new', 'branch new main', 'branch -d x', 'branch -D x', 'branch -m a b', 'branch -M a b', 'branch -c a b', 'branch --delete x', 'branch --move a b', 'branch --copy a b', 'branch --set-upstream-to=x', 'branch -u x', 'branch --unset-upstream',
+  'branch -f x main', 'branch --force x', 'branch --edit-description', 'branch -l x', 'branch --track x', 'branch --contains x', 'branch -a x', 'branch -- x', 'branch --list -d x', 'branch --create-reflog x',
+  'diff --output=out.txt', 'diff --output out.txt', 'log --output=x', 'diff --no-index a b', 'diff --ext-diff', 'diff --textconv', 'diff --exit-code', 'diff -O x', 'diff --ext-diff main', 'diff --submodule', 'log --show-signature', 'log --exec=x', 'log --textconv', 'log --ext-diff',
+  'log --format=%H > x', 'log --pretty=format:%h %s'.replace('%h %s', '%h;%s'), 'log --git-dir=x', 'log --work-tree=x', 'log --upload-pack=x', 'log --format="%(x)"', 'log -n', 'log -n x', 'log -n -5', 'log --max-count=x', 'log -S',
+  'status --ignore-submodules', 'status -c x', 'status --porcelain=v3', 'status --column', 'status --find-renames', 'status -u=all', 'status --untracked-files=bad', 'status ../x', 'status -- ..\\x', 'status C:\\x', 'status \\\\server\\share', 'status /abs', 'status ~/x',
+  'diff HEAD:secret.txt ..\\..\\x', 'diff -- ../../x', 'log -- /etc/passwd', 'log -- C:\\Windows', 'diff a b c d e f'.replace('c d e f', 'c;d'), 'log a|b', 'log a&b', 'log a`b', 'log $x', 'log {x}', 'log (x)', 'log "x y"', "log 'x y'", 'log a"b', "log a'b",
+].map(text => text === '' ? [] : text.split(' '))
+for (const args of gitAsks) assert(!classifyGitArguments(args), 'git debe solicitar autorización: ' + args.join(' '))
+assert(!classifyGitArguments(['status', 'secret'], value => value === 'secret'))
+assert(!classifyGitArguments(Array(41).fill('--oneline')))
+assert(!classifyGitArguments(['log', '--oneline', 'x'.repeat(201)]))
+
+// E4.3.3: syntax tree decision for git. Anything that is not the real git application, or has an element PowerShell could reinterpret, asks.
+const gitCommand = (elements: ParsedPowerShell['commands'][number]['elements'], over: Partial<ParsedPowerShell['commands'][number]> = {}): ParsedPowerShell['commands'][number] => ({
+  name: 'git', op: 'Unknown', resolved: { name: 'git.exe', module: '', type: 'Application', source: 'C:\\Program Files\\Git\\mingw64\\bin\\git.exe' }, elements, ...over,
+})
+const word = (value: string) => ({ k: 's' as const, v: value, x: value })
+const gitTree = (commands: ParsedPowerShell['commands'], text = 'git status') => tree(commands, { text })
+assert(isReadOnlyCommand(gitTree([gitCommand([word('status')])])))
+assert(isReadOnlyCommand(gitTree([gitCommand([word('log'), word('--oneline'), { k: 'p', n: 'n', hasArg: false, av: null, x: '-n' }, { k: 'c', x: '5' }])])))
+assert(isReadOnlyCommand(gitTree([gitCommand([word('log')]), command({ name: 'Select-Object', resolved: { name: 'Select-Object', module: 'Microsoft.PowerShell.Utility', type: 'Cmdlet' }, elements: [{ k: 'p', n: 'First', hasArg: false, av: null }, { k: 'c' }] })])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')], { resolved: undefined })])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')], { resolved: { name: 'git', module: '', type: 'Function' } })])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')], { resolved: { name: 'git', module: '', type: 'Alias' } })])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')], { resolved: { name: 'git.exe', module: '', type: 'Application' } })])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')], { resolved: { name: 'evil.exe', module: '', type: 'Application', source: 'C:\\x\\git.exe' } })])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')], { resolved: { name: 'git.exe', module: '', type: 'Application', source: 'C:\\x\\other.exe' } })])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')], { op: 'Ampersand' })])))
+assert(!isReadOnlyCommand(tree([gitCommand([word('status')])], {})))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status')])], 'git status --% --x')))
+assert(!isReadOnlyCommand(gitTree([gitCommand([{ k: 's', v: 'status', x: '"status' }])])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([{ k: 's', v: 'status', x: 'stat`us' }])])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status'), { k: 'p', n: 'n', hasArg: true, av: '5', x: '-n:5' }])])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status'), { k: 'v', splat: false }])])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status'), { k: 'o', t: 'ParenExpressionAst' }])])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('status'), { k: 'c', x: '5.5' }])])))
+assert(!isReadOnlyCommand(gitTree([gitCommand([word('commit')])])))
+assert(isReadOnlyCommand(gitTree([gitCommand([word('log'), { k: 's', v: '--format=%H', x: '"--format=%H"' }])])))
+
 if (process.platform !== 'win32') {
   console.log('E4.2: política de PowerShell de Aceptar ediciones requiere Windows.')
   process.exit(0)
@@ -37,6 +91,14 @@ const privateProfile = path.join(profile, 'cas-private-profile')
 await mkdir(privateProfile)
 const classifier = powerShellClassifier(executionProtection(privateProfile))
 const readOnly = (text: string) => classifier.readOnly(text, profile, 'policy')
+// Each classification starts its own PowerShell parser: run them in small parallel batches to keep the suite short.
+async function expectAll(texts: readonly string[], expected: boolean, run: (text: string) => Promise<boolean>, message: string) {
+  for (let i = 0; i < texts.length; i += 12) {
+    const batch = texts.slice(i, i + 12)
+    const results = await Promise.all(batch.map(run))
+    results.forEach((result, index) => assert.equal(result, expected, message + JSON.stringify(batch[index])))
+  }
+}
 try {
   const allowed = [
     'Get-ChildItem', 'gci -Recurse -Filter *.ts | Select-Object -First 3', 'ls', 'dir -Force', 'Get-ChildItem -Path . -Name',
@@ -44,12 +106,12 @@ try {
     'gc a.txt | Measure-Object -Line', 'Get-ChildItem | Sort-Object -Property Name', 'Get-Item .', 'Get-ChildItem -Path:. -Recurse',
     'Get-Child`Item',
   ]
-  for (const text of allowed) assert.equal(await readOnly(text), true, 'Debe permitirse: ' + text)
+  await expectAll(allowed, true, readOnly, 'Debe permitirse: ')
   const asks = [
     '', '   ', 'New-Item -ItemType File x.txt', 'ni x.txt', 'Set-Content a.txt 1', 'Remove-Item x', 'rm x', 'Copy-Item a b', 'Move-Item a b',
     'Get-ChildItem > out.txt', 'Get-ChildItem >> out.txt', 'Get-ChildItem; Remove-Item x', 'Get-ChildItem | Remove-Item', 'Get-ChildItem $(Remove-Item x)',
     'Get-ChildItem "$(Remove-Item x)"', 'Get-Item (New-Item z)', 'Get-ChildItem -Rec', 'Get-ChildItem -Wait', 'Get-Content a.txt -Wait', 'Get-ChildItem -ErrorAction Inquire -Unknown',
-    "iex 'Get-ChildItem'", 'Invoke-Expression Get-ChildItem', '& Get-ChildItem', '. Get-ChildItem', '& "C:\\Windows\\System32\\cmd.exe"', 'cmd /c dir', 'git status',
+    "iex 'Get-ChildItem'", 'Invoke-Expression Get-ChildItem', '& Get-ChildItem', '. Get-ChildItem', '& "C:\\Windows\\System32\\cmd.exe"', 'cmd /c dir',
     'Get-ChildItem @args', 'Get-ChildItem | ForEach-Object { Remove-Item $_ }', 'Get-ChildItem | % { 1 }', 'Get-ChildItem | Where-Object { $true }',
     '$x = Get-ChildItem', '$env:PATH', '[IO.File]::Delete("x")', '[System.IO.Directory]::GetFiles(".")', 'Get-ChildItem \\\\server\\share', 'Get-Content //server/share/a',
     'Get-ChildItem -Path:\\\\server\\share', 'Get-Content ' + path.join(privateProfile, 'cas.sqlite'), 'Get-ChildItem ' + privateProfile,
@@ -58,7 +120,70 @@ try {
     'foreach ($f in 1) { Get-ChildItem }', '@{a=1}', 'Start-Process notepad', 'Out-File a.txt', 'Get-ChildItem | Out-File a.txt', 'Write-Output 1',
     "Get-ChildItem -Filter { Remove-Item x }", 'Get-Content a.txt | Tee-Object b.txt', 'Get-Process',
   ]
-  for (const text of asks) assert.equal(await readOnly(text), false, 'Debe solicitar autorización: ' + JSON.stringify(text))
+  await expectAll(asks, false, readOnly, 'Debe solicitar autorización: ')
+  // E4.3.3: git through the real PowerShell parser, with temporary repositories.
+  const identity = { GIT_AUTHOR_NAME: 'Prueba', GIT_AUTHOR_EMAIL: 'p@example.invalid', GIT_COMMITTER_NAME: 'Prueba', GIT_COMMITTER_EMAIL: 'p@example.invalid' }
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd, env: { ...process.env, ...identity }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const makeRepo = async (name: string) => {
+    const dir = path.join(profile, name)
+    await mkdir(dir)
+    git(dir, 'init', '-q', '-b', 'main')
+    await writeFile(path.join(dir, 'a.txt'), 'uno\n')
+    git(dir, 'add', '.'); git(dir, 'commit', '-q', '-m', 'inicio')
+    return dir
+  }
+  const readOnlyIn = (dir: string, text: string) => classifier.readOnly(text, dir, 'git-policy')
+  const clean = await makeRepo('limpio')
+  const gitAllowedCommands = ['git status', 'git status -sb', 'git status --porcelain=v2 --branch', 'git diff', 'git diff --stat', 'git diff --cached --name-only', 'git diff HEAD -- a.txt', 'git log', 'git log --oneline -n 5',
+    'git log -5', 'git log --format=%H', 'git log --graph --decorate --all --oneline', 'git log --pretty=format:%h-%s', "git log '--format=%H'", 'git branch', 'git branch -a', 'git branch -vv', 'git branch --show-current',
+    'git branch --list main', 'git log --oneline | Select-Object -First 3', 'git status | Select-String a.txt', 'git diff --stat | Measure-Object -Line', 'GIT status']
+  await expectAll(gitAllowedCommands, true, text => readOnlyIn(clean, text), 'Debe permitirse: ')
+  const gitAskCommands = ['git commit -m x', 'git add .', 'git checkout main', 'git switch main', 'git branch nueva', 'git branch -d main', 'git branch -m a b', 'git reset --hard', 'git clean -fd', 'git stash', 'git push', 'git fetch',
+    'git config user.name x', 'git diff --output=salida.txt', 'git log --output=salida.txt', 'git diff --no-index a.txt b.txt', 'git -C . status', 'git -c core.pager=evil status', 'git --git-dir=.git status', 'git status > salida.txt',
+    'git status; git add .', 'git status && git add .', 'git status | Out-File x.txt', 'git log --show-signature', 'git diff --ext-diff', 'git diff --textconv', 'git remote -v', 'git show', 'git blame a.txt', 'git rev-parse HEAD',
+    'git status $(Remove-Item a.txt)', 'git log "$(Remove-Item a.txt)"', 'git status @args', 'git log -n:5', 'git log "--format=%h %s"', "git log --format='%h %s'", 'git status --%', 'git status --% --x',
+    '& git status', '& "C:\\Program Files\\Git\\cmd\\git.exe" status', 'git.exe status', 'Start-Process git', 'cmd /c git status', 'function git { Remove-Item a.txt }; git status', 'Set-Alias git Remove-Item; git a.txt',
+    'git log -- ..\\..\\x', 'git diff -- C:\\Windows', 'git status \\\\server\\share', 'git log -- ' + path.join(privateProfile, 'cas.sqlite'), 'git status -- ' + privateProfile]
+  await expectAll(gitAskCommands, false, text => readOnlyIn(clean, text), 'Debe solicitar autorización: ')
+  // Repository-controlled configuration that can run programs or leave the folder always asks, even for plain `git status`.
+  const hostile: Array<[string, string[]]> = [
+    ['fsmonitor', ['core.fsmonitor', 'calc.exe']], ['pager', ['core.pager', 'calc.exe']], ['external', ['diff.external', 'calc.exe']], ['textconv', ['diff.x.textconv', 'calc.exe']],
+    ['diffcommand', ['diff.x.command', 'calc.exe']], ['clean', ['filter.x.clean', 'calc.exe']], ['smudge', ['filter.x.smudge', 'calc.exe']], ['ssh', ['core.sshCommand', 'calc.exe']],
+    ['alias', ['alias.status', '!calc.exe']], ['signature', ['gpg.program', 'calc.exe']], ['showsig', ['log.showSignature', 'true']], ['pagerlog', ['pager.log', 'calc.exe']], ['worktree', ['core.worktree', '..']],
+  ]
+  for (const [name, [key, value]] of hostile) {
+    const dir = await makeRepo('hostil-' + name)
+    assert.equal(await readOnlyIn(dir, 'git status'), true, 'Antes de la configuración peligrosa debe permitirse: ' + name)
+    git(dir, 'config', '--local', key!, value!)
+    await expectAll(['git status', 'git diff', 'git log --oneline', 'git branch'], false, text => readOnlyIn(dir, text), 'La configuración ' + key + ' exige autorización: ')
+  }
+  // Classifying never runs repository code: a marker command configured as fsmonitor/pager/textconv must not be executed.
+  const marked = await makeRepo('marcador')
+  const marker = path.join(marked, 'ejecutado.txt').replace(/\\/g, '/')
+  git(marked, 'config', '--local', 'core.fsmonitor', 'echo x > "' + marker + '"')
+  git(marked, 'config', '--local', 'diff.x.textconv', 'echo x > "' + marker + '"')
+  assert.equal(await readOnlyIn(marked, 'git status'), false)
+  assert.equal(await readOnlyIn(marked, 'git diff'), false)
+  await assert.rejects(readFile(marker), /ENOENT/)
+  // An include file with the same key is expanded and also detected.
+  const included = await makeRepo('hostil-include')
+  await writeFile(path.join(included, 'extra.cfg'), '[core]\n\tfsmonitor = calc.exe\n')
+  git(included, 'config', '--local', 'include.path', '../extra.cfg')
+  assert.equal(await readOnlyIn(included, 'git status'), false)
+  // Submodules run git inside other repositories with their own configuration.
+  const modules = await makeRepo('submodulos')
+  await writeFile(path.join(modules, '.gitmodules'), '[submodule "x"]\n\tpath = x\n\turl = ./x\n')
+  assert.equal(await readOnlyIn(modules, 'git status'), false)
+  const gitlink = await makeRepo('gitlink')
+  git(gitlink, 'update-index', '--add', '--cacheinfo', '160000,' + git(gitlink, 'rev-parse', 'HEAD').trim() + ',vendor')
+  assert.equal(await readOnlyIn(gitlink, 'git log --oneline'), false)
+  // Folders that are not repositories: git only reports an error.
+  const plain = path.join(profile, 'sin-repositorio'); await mkdir(plain)
+  assert.equal(await readOnlyIn(plain, 'git status'), true)
+  assert.equal(await readOnlyIn(plain, 'git commit -m x'), false)
+  // Commands never ran: the repository is unchanged.
+  assert.equal(git(clean, 'status', '--porcelain').trim(), '')
+  assert.equal(git(clean, 'rev-list', '--count', 'HEAD').trim(), '1')
   // A failed or interrupted classification always asks.
   assert.equal(await powerShellClassifier(executionProtection(privateProfile), 1).readOnly('Get-ChildItem', profile, 'timeout'), false)
   const aborted = new AbortController(); aborted.abort()
@@ -66,7 +191,7 @@ try {
   const closing = powerShellClassifier(executionProtection(privateProfile))
   closing.shutdown()
   assert.equal(await closing.readOnly('Get-ChildItem', profile, 'closed'), false)
-  console.log('E4.2: política de PowerShell de Aceptar ediciones con el analizador nativo OK (' + allowed.length + ' permitidos, ' + asks.length + ' con autorización).')
+  console.log('E4.2: política de PowerShell de Aceptar ediciones con el analizador nativo OK (' + allowed.length + ' permitidos, ' + asks.length + ' con autorización). E4.3.3: git de solo lectura OK (' + gitAllowedCommands.length + ' permitidos, ' + gitAskCommands.length + ' con autorización, ' + hostile.length + ' configuraciones peligrosas).')
 } finally {
   classifier.shutdown()
   await rm(profile, { recursive: true, force: true })
