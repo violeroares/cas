@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { executionProtection } from '../electron/execution-protection'
-import { classifyGitArguments } from '../electron/git-read-policy'
+import { classifyGitArguments, mentionsGit } from '../electron/git-read-policy'
 import { isReadOnlyCommand, powerShellClassifier, type ParsedPowerShell } from '../electron/powershell-policy'
 
 // Pure decision: forged or unexpected trees are never read-only.
@@ -80,6 +80,10 @@ assert(!isReadOnlyCommand(gitTree([gitCommand([word('status'), { k: 'o', t: 'Par
 assert(!isReadOnlyCommand(gitTree([gitCommand([word('status'), { k: 'c', x: '5.5' }])])))
 assert(!isReadOnlyCommand(gitTree([gitCommand([word('commit')])])))
 assert(isReadOnlyCommand(gitTree([gitCommand([word('log'), { k: 's', v: '--format=%H', x: '"--format=%H"' }])])))
+
+// E4.3.4: "Automático" asks for anything that mentions git and is not verified read-only. The mention test is a word match.
+for (const text of ['git status', 'git switch x', '& git switch x', 'cmd /c git switch x', 'git.exe switch x', 'GIT commit', 'Get-ChildItem; git add .', '& "C:\\Program Files\\Git\\cmd\\git.exe" status', 'echo hola | git apply', '(git branch)', 'git']) assert(mentionsGit(text), 'Debe mencionar git: ' + text)
+for (const text of ['', 'Get-ChildItem', 'Get-Content .gitignore', 'Get-Content .git/config.bak'.replace('.git/', 'x.git/'), 'Select-String github', 'Get-ChildItem digit', 'ls git-lfs', 'Get-Content gitconfig', 'Write-Output legit', 'cat a_git_b']) assert(!mentionsGit(text), 'No debe mencionar git: ' + text)
 
 if (process.platform !== 'win32') {
   console.log('E4.2: política de PowerShell de Aceptar ediciones requiere Windows.')
@@ -181,6 +185,16 @@ try {
   const plain = path.join(profile, 'sin-repositorio'); await mkdir(plain)
   assert.equal(await readOnlyIn(plain, 'git status'), true)
   assert.equal(await readOnlyIn(plain, 'git commit -m x'), false)
+  // E4.3.4: the rule Automático applies. Verified read-only git runs; every other mention of git asks, including indirect spellings.
+  const asksInAutomatic = async (text: string) => mentionsGit(text) && !await readOnlyIn(clean, text)
+  await expectAll(['git switch main', 'git checkout main', 'git checkout -b nueva', 'git switch -c nueva', 'git branch nueva', 'git commit -m x', 'git add .', 'git stash', 'git stash pop', 'git switch -f main', 'git checkout -f main',
+    'git switch --discard-changes main', 'git restore a.txt', 'git reset --hard', 'git merge main', 'git rebase main', 'git push', '& git switch main', 'cmd /c git switch main', 'git.exe switch main', 'Get-ChildItem; git switch main',
+    'powershell -Command "git switch main"', 'git status; git switch main', 'git log | Out-File x.txt', 'git config core.fsmonitor calc'], true, asksInAutomatic, 'Automático debe solicitar autorización: ')
+  await expectAll(['git status', 'git status -sb', 'git diff --stat', 'git log --oneline -n 5', 'git branch --list', 'git branch --show-current', 'git log --oneline | Select-Object -First 3', 'Get-ChildItem', 'Get-Content a.txt', 'Get-Content .gitignore'],
+    false, asksInAutomatic, 'Automático no debe solicitar autorización para lectura: ')
+  // A repository with configuration that runs programs also makes Automático ask, even for status.
+  const dangerous = await makeRepo('automatico-peligroso'); git(dangerous, 'config', '--local', 'core.fsmonitor', 'calc.exe')
+  assert.equal(await readOnlyIn(dangerous, 'git status'), false)
   // Commands never ran: the repository is unchanged.
   assert.equal(git(clean, 'status', '--porcelain').trim(), '')
   assert.equal(git(clean, 'rev-list', '--count', 'HEAD').trim(), '1')

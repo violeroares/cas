@@ -25,6 +25,8 @@ export interface GitChange {
   staged: GitChangeKind | null
   unstaged: GitChangeKind | null
 }
+/** Operation left unfinished in the repository. Switching branches while one is in progress is never offered. */
+export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect'
 export interface GitStatus {
   repository: GitRepository
   head: GitHead
@@ -33,6 +35,7 @@ export interface GitStatus {
   behind: number | null
   changes: GitChange[]
   conflicts: number
+  operation: GitOperation | null
   clean: boolean
   truncated: boolean
 }

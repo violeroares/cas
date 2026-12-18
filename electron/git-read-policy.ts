@@ -15,6 +15,12 @@ import { toolEnvironment, type ExecutionProtection } from './execution-protectio
  * Git is never executed to classify anything except `git config --list`, `rev-parse` and `ls-files`, which run no repository code.
  */
 
+/**
+ * True when the command text mentions the `git` program as a word. Used by "Automático" to ask for anything that mentions git
+ * and is not verified read-only. It cannot see git invoked indirectly from a script, alias or another program's own logic.
+ */
+export const mentionsGit = (command: string): boolean => /(?:^|[^A-Za-z0-9_.-])git(?:\.exe)?(?![A-Za-z0-9_-])/i.test(command)
+
 // A single argument as it reaches git. No spaces, quotes, `$`, backticks, braces, pipes or redirections.
 const TOKEN = /^[A-Za-z0-9._/\\:~^@%,=+-]+$/
 const BRANCH_PATTERN = /^[A-Za-z0-9._/\\:~^@%,=+*-]+$/

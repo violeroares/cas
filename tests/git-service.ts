@@ -7,6 +7,10 @@ import path from 'node:path'
 import { executionProtection } from '../electron/execution-protection'
 import { GIT_LIMITS, gitService, type GitResult } from '../electron/git-service'
 import type { WorkspaceFolderScope } from '../electron/workspaces'
+import { branchChangeRequest, canChangeBranch, otherSessionRunning, sessionFolderIds } from '../src/git-branch'
+import type { GitStatus } from '../src/git-contract'
+import type { WorkspaceRecord } from '../src/environment-contract'
+import type { Conv } from '../src/types'
 
 try { execFileSync('git', ['--version'], { stdio: 'ignore' }) } catch { console.log('E4.3.1: Git no está instalado; se omite el servicio Git.'); process.exit(0) }
 
@@ -94,6 +98,42 @@ try {
   const conflicted = await service.status(scopeFor(merge)); ok(conflicted)
   assert.equal(conflicted.status.conflicts, 1)
   assert.deepEqual(conflicted.status.changes.map(change => [change.path, change.kind]), [['a.txt', 'unmerged']])
+  assert.equal(conflicted.status.operation, 'merge')
+  // Unfinished operations are reported even without conflicts (E4.3.4), and cleared once finished or aborted.
+  const quiet = await repo('operaciones')
+  git(quiet, 'checkout', '-q', '-b', 'lado'); await writeFile(path.join(quiet, 'b.txt'), 'lado\n'); git(quiet, 'add', '.'); git(quiet, 'commit', '-q', '-m', 'lado')
+  git(quiet, 'checkout', '-q', 'main')
+  const operation = async () => { const result = await service.status(scopeFor(quiet)); ok(result); return result.status }
+  assert.equal((await operation()).operation, null)
+  git(quiet, 'merge', '--no-commit', '--no-ff', 'lado')
+  const pendingMerge = await operation(); assert.equal(pendingMerge.operation, 'merge'); assert.equal(pendingMerge.conflicts, 0)
+  git(quiet, 'merge', '--abort'); assert.equal((await operation()).operation, null)
+  git(quiet, 'bisect', 'start'); assert.equal((await operation()).operation, 'bisect'); git(quiet, 'bisect', 'reset'); assert.equal((await operation()).operation, null)
+  const rebasing = await repo('rebase')
+  git(rebasing, 'checkout', '-q', '-b', 'otra'); await writeFile(path.join(rebasing, 'a.txt'), 'otra\n'); git(rebasing, 'commit', '-q', '-am', 'otra')
+  git(rebasing, 'checkout', '-q', 'main'); await writeFile(path.join(rebasing, 'a.txt'), 'main\n'); git(rebasing, 'commit', '-q', '-am', 'main')
+  git(rebasing, 'checkout', '-q', 'otra')
+  try { git(rebasing, 'rebase', 'main') } catch { /* Conflict expected. */ }
+  assert.equal((await service.status(scopeFor(rebasing)) as { status: { operation: string } }).status.operation, 'rebase')
+  const picking = await repo('cherry')
+  git(picking, 'checkout', '-q', '-b', 'otra'); await writeFile(path.join(picking, 'a.txt'), 'otra\n'); git(picking, 'commit', '-q', '-am', 'otra')
+  git(picking, 'checkout', '-q', 'main'); await writeFile(path.join(picking, 'a.txt'), 'main\n'); git(picking, 'commit', '-q', '-am', 'main')
+  try { git(picking, 'cherry-pick', 'otra') } catch { /* Conflict expected. */ }
+  assert.equal((await service.status(scopeFor(picking)) as { status: { operation: string } }).status.operation, 'cherry-pick')
+
+  // E4.3.4: branch changes from the selector need confirmed branchState and nothing running on the same working tree.
+  const branchState = (await service.status(scopeFor(main)) as { status: GitStatus }).status
+  assert(canChangeBranch(branchState, false, false))
+  assert(!canChangeBranch(branchState, true, false) && !canChangeBranch(branchState, false, true) && !canChangeBranch(undefined, false, false))
+  assert(!canChangeBranch({ ...branchState, operation: 'merge' }, false, false) && !canChangeBranch({ ...branchState, operation: 'rebase' }, false, false))
+  assert(!canChangeBranch(conflicted.status, false, false) && !canChangeBranch({ ...branchState, head: { ...branchState.head, unborn: true } }, false, false))
+  const envs = [{ id: 'e1', folderIds: { 'C:/a': 'f1', 'C:/b': 'f2' } }] as unknown as WorkspaceRecord[]
+  const conv = (id: string, extra: Partial<Conv>) => ({ id, ...extra }) as Conv
+  const mine = conv('a', { folderId: 'f1' }), same = conv('b', { workspaceId: 'e1' }), other = conv('c', { folderIds: ['f9'] })
+  assert.deepEqual(sessionFolderIds(same, envs), ['f1', 'f2'])
+  assert(otherSessionRunning(mine, [mine, same, other], ['b'], envs))
+  assert(!otherSessionRunning(mine, [mine, same, other], ['c'], envs) && !otherSessionRunning(mine, [mine, same, other], ['a'], envs) && !otherSessionRunning(mine, [mine, same, other], [], envs))
+  assert.equal(branchChangeRequest('desarrollo'), 'Cambia a la rama `desarrollo`.')
 
   // Detached HEAD, unborn repository, upstream tracking.
   git(main, 'checkout', '-q', '--detach', 'HEAD~1')

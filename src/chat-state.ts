@@ -75,6 +75,14 @@ desktop?.onChatDelta(event => {
   update(id, { ...state, messages: [...messages, { role: 'assistant', text, blocks: ordered }] })
 })
 
+/** Ids of the sessions with a run in progress (sorted, joined by a comma so the snapshot is a stable primitive). */
+const busyKey = () => [...views].filter(([, state]) => state.busy).map(([id]) => id).sort().join(',')
+export const busyChatIds = (): string[] => { const key = busyKey(); return key ? key.split(',') : [] }
+export function useBusyChats(): string[] {
+  const key = useSyncExternalStore(subscribers, busyKey)
+  return key ? key.split(',') : []
+}
+
 export function useChat(id?: string, kind: AgentKind = 'chat') {
   const state = useSyncExternalStore(subscribers, () => id ? view(id) : empty)
   useEffect(() => {

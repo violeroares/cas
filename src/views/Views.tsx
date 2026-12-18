@@ -111,6 +111,14 @@ export function ConvView({ id }: { id: string }) {
     if (followStream.current) viewport.scrollTop = viewport.scrollHeight
     previousStream.current = { id, busy }
   }, [live, id, busy, scrollSend, chat.messages, chat.execution?.phase])
+  // A pending authorization must be fully visible above the composer, wherever the reader had scrolled to.
+  const approvalToken = live ? chat.approval?.token : undefined
+  useLayoutEffect(() => {
+    const viewport = sc.current
+    if (!approvalToken || !viewport) return
+    followStream.current = true
+    viewport.scrollTop = viewport.scrollHeight
+  }, [approvalToken])
   useEffect(() => { if (!live && sc.current && scrollSend) sc.current.scrollTop = sc.current.scrollHeight }, [live, nmsgs, id, busy, scrollSend])
   useEffect(() => {
     if (live || !busy) return
