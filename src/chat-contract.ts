@@ -18,8 +18,17 @@ export interface ChatScope { folderIds: string[]; mode: ChatPermissionMode }
 export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string }
 export const chatPermissionMode = (mode: unknown): ChatPermissionMode => mode === 'Manual' ? 'Manual' : 'Automático'
 
+export type ChatTitleSource = 'provisional' | 'generated' | 'manual'
+export interface ChatTitle { title: string; titleSource: ChatTitleSource }
+export const MAX_CHAT_TITLE_CHARS = 120
+export function provisionalChatTitle(text: string): string {
+  const normalized = text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()
+  return normalized.length > 80 ? normalized.slice(0, 77).trimEnd() + '…' : normalized || 'Chat con adjuntos'
+}
+
 export type ChatRequest =
   | { action: 'read'; id: string }
+  | { action: 'rename'; id: string; title: string }
   | { action: 'stop'; id: string }
   | { action: 'approve'; id: string; token: string; accept: boolean }
   | { action: 'select'; id: string; response: string; target: string }
@@ -28,6 +37,7 @@ export type ChatRequest =
 
 export interface ChatReply {
   messages?: ChatMessage[]
+  title?: ChatTitle
   error?: string
   cancelled?: boolean
 }
@@ -35,6 +45,7 @@ export type ActiveExecutionPhase = 'initializing' | 'connecting' | 'waiting' | '
 export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'
 export type ChatDelta = { id: string } & (
   | { kind: 'phase'; phase: ActiveExecutionPhase }
+  | ({ kind: 'title' } & ChatTitle)
   | { kind: 'assistant' }
   | { kind: 'approval'; approval: ChatApproval | null }
   | { kind: 'text' | 'reasoning'; index: number; text: string }

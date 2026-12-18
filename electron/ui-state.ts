@@ -42,6 +42,7 @@ function conversations(value: unknown) {
       ...(c.kind !== 'chat' && text(c.workspaceId, 36) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(c.workspaceId) ? { workspaceId: c.workspaceId } : {}),
       ...copyBool(c, ['pinned', 'archived', 'worktree']),
       ...(c.runtime === 'pi' || c.runtime === 'prototype' ? { runtime: c.runtime } : {}),
+      ...(c.runtime === 'pi' && ['provisional', 'generated', 'manual'].includes(String(c.titleSource)) ? { titleSource: c.titleSource } : {}),
       model: modelIdentity(c.model) ? c.model : '', effort: text(c.effort, 100) ? c.effort : '',
       updated: num(c.updated) ? c.updated : 0, msgs: c.runtime === 'pi' ? [] : messages,
     }]

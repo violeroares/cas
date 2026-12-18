@@ -38,6 +38,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .maincol{flex:1;min-width:0;height:100%;display:flex;position:relative}
 .main{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;padding-top:44px;position:relative;background:var(--main)}
 .ctx{position:absolute;top:0;height:44px;display:flex;align-items:center;gap:6px;color:var(--muted);z-index:25;font-size:14px;white-space:nowrap;max-width:50%;pointer-events:none}.ctx>*{pointer-events:auto}
+/* The Chat menu must receive clicks above the titlebar drag region; the title remains draggable. */
+.ctx.chat-context{z-index:51}.ctx.chat-context>span{pointer-events:none}
 .tb-right{display:flex;align-items:center;gap:6px;margin-right:146px;height:100%}.link{color:var(--blue);font-size:14px;padding:4px 6px;border-radius:6px}.link:hover{background:var(--hover)}
 .panel{flex:none;border-left:1px solid var(--bd);height:100%;background:var(--main);display:flex;flex-direction:column;position:relative;padding-top:0}
 .panel .ph{height:44px;display:flex;align-items:center;gap:4px;padding:0 8px;flex:none}.ptab{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;color:var(--muted)}.ptab.on{background:var(--hover);color:var(--fg)}.ptab:hover{background:var(--hover)}

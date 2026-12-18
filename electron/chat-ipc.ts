@@ -6,6 +6,7 @@ export function validChatRequest(value: unknown): value is ChatRequest {
   if (typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(request.id)) return false
   if (request.action === 'approve') return Object.keys(request).every(key => ['action', 'id', 'token', 'accept'].includes(key)) && typeof request.token === 'string' && /^[0-9a-f-]{36}$/.test(request.token) && typeof request.accept === 'boolean'
   const only = (keys: string[]) => Object.keys(request).every(key => keys.includes(key))
+  if (request.action === 'rename') return only(['action', 'id', 'title']) && typeof request.title === 'string' && !!request.title.trim() && request.title.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(request.title)
   if (request.action === 'read' || request.action === 'stop') return only(['action', 'id'])
   const entry = (id: unknown) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)
   if (request.action === 'select') return only(['action', 'id', 'response', 'target']) && entry(request.response) && entry(request.target)

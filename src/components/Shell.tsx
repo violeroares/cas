@@ -38,7 +38,7 @@ export function Titlebar() {
       </div>}
     </div>
     {!sbVisible || !s.drawer ? null : null}
-    {title && !s.drawer && <div className="ctx" style={{ left: ctxLeft, ...(s.narrow ? { right: 260, maxWidth: 'none' } : {}) }}>
+    {title && !s.drawer && <div className={'ctx' + (conv?.kind === 'chat' ? ' chat-context' : '')} style={{ left: ctxLeft, ...(s.narrow ? { right: 260, maxWidth: 'none' } : {}) }}>
       {s.docked && <span style={{ position: 'absolute', left: -20, top: 12, bottom: 12 }} />}
       {proj && <PIcon p={proj} s={26} />}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', color: proj ? 'var(--fg)' : undefined }}>{title}</span>
       {proj && <button className="ib" aria-label="Opciones del proyecto" style={{ color: "var(--muted)" }} onClick={e => openMenu(e.currentTarget, [{ icon: "pin", label: proj.pinned ? "Desfijar" : "Fijar", onClick: () => updateProject(proj.id, { pinned: !proj.pinned }) }, { icon: "gear2", label: "Configuración del proyecto", onClick: () => openModal({ k: "projectEdit", id: proj.id, s: "General" }) }, { sep: true }, { icon: "trash", label: "Eliminar", danger: true, onClick: () => openModal({ k: "delete", id: proj.id, what: "project" }) }], 240)}><Icon n="more" s={15} /></button>}

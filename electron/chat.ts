@@ -3,6 +3,7 @@ import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { mkdir, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { chatTitles } from './chat-titles'
 import { hasProtectedContext } from './context-destination'
 import type { localExecutionService } from './local-execution'
 import type { ActiveExecutionPhase, ChatDelta, ChatReply, ChatRequest } from '../src/chat-contract'
@@ -70,6 +71,8 @@ export function chatService(
     repo.setChatFile(id, path.basename(file))
     return manager
   }
+
+  const titles = chatTitles(repo, managerFor, id => active?.id === id, (id, title) => sendDelta({ id, kind: 'title', ...title }))
 
   async function generate(request: Extract<ChatRequest, { action: 'send' | 'retry' }>, run: Run): Promise<ChatReply> {
     let manager: SessionManager | undefined
@@ -140,6 +143,7 @@ export function chatService(
           return complete({ error: error instanceof Error ? error.message : 'No se pudo autorizar el contexto de las carpetas.' })
         }
       } else approved.delete(request.id)
+      if (request.action === 'send') titles.initialize(manager, text)
       const tools = prepared ? [prepared.tools[0], prepared.tools[3], prepared.tools[4]] : []
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
@@ -334,7 +338,9 @@ export function chatService(
       if (providerMessage !== undefined) return complete({ error: generationError(providerMessage) })
       if (outputLimit) return complete({ error: 'La respuesta alcanzó el límite de salida del modelo.' })
       if (!receivedText) return complete({ error: 'El modelo no devolvió texto.' })
-      return complete({}, true)
+      const reply = complete({}, true)
+      titles.schedule(manager, resolution.runtime, resolution.model, messagesFor(manager).find(message => message.role === 'user')?.text ?? text)
+      return reply
     } catch (error) {
       if (manager && retryEntry && previousLeaf) finishRetry(manager, previousLeaf)
       return { ...(run.controller.signal.aborted ? stopped() : { error: error instanceof AttachmentError ? error.message : generationError(error) }),
@@ -347,6 +353,7 @@ export function chatService(
         prepared?.destination.finishSend()
         if (prepared) await execution?.closeSession(request.id).catch(() => {})
         if (active === run) active = undefined
+        void titles.flush(request.id)
       }
     }
   }
@@ -359,8 +366,12 @@ export function chatService(
         try {
           const manager = await managerFor(value.id, false)
           if (manager) recoverRetry(manager, false)
-          return { messages: manager ? messagesFor(manager) : [] }
+          return { messages: manager ? messagesFor(manager) : [], ...(manager ? { title: titles.read(manager) } : {}) }
         } catch { return { error: 'No se pudo leer la sesión de Pi.' } }
+      }
+      if (value.action === 'rename') {
+        const title = await titles.rename(value.id, value.title)
+        return title ? { title } : { error: 'No se encontró la conversación.' }
       }
       if (value.action === 'approve') {
         const pending = active?.id === value.id ? active.approval : undefined
@@ -384,7 +395,7 @@ export function chatService(
           }
           return { messages: messagesFor(manager) }
         } catch { return { error: 'No se pudo cambiar la rama de Pi.' } }
-        finally { if (active === run) active = undefined }
+        finally { if (active === run) active = undefined; void titles.flush(value.id) }
       })() : generate(value, run)
       return run.promise
     },
@@ -393,6 +404,7 @@ export function chatService(
       const run = active
       run?.controller.abort()
       await run?.promise
+      await titles.stop()
     },
   }
 }

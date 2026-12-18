@@ -33,6 +33,10 @@ async function main() {
   await app.whenReady()
   const requests: { authorization?: string; body: Record<string, unknown> }[] = []
   const chatDelta: ChatDelta[] = []
+  const titleRequests: Record<string, unknown>[] = []
+  let heldTitle: (() => void) | undefined
+  let holdNextTitle = false
+  let failNextTitle = false
   let fail: number | undefined
   let hold = false
   let answerSuffix = 'desde Pi'
@@ -59,7 +63,20 @@ async function main() {
     } else if (request.url === '/v1/chat/completions') {
       let input = ''
       for await (const chunk of request) input += chunk
-      requests.push({ authorization: request.headers.authorization, body: JSON.parse(input) })
+      const body = JSON.parse(input)
+      if (input.includes('Generate a short conversation title')) {
+        titleRequests.push(body)
+        if (failNextTitle) { failNextTitle = false; response.writeHead(400).end('title unavailable'); return }
+        const sendTitle = () => {
+          if (response.destroyed) return
+          response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+          response.write('data: ' + JSON.stringify({ id: 'title-fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat', choices: [{ index: 0, delta: { content: 'Título de prueba' }, finish_reason: 'stop' }] }) + '\n\n')
+          response.end('data: [DONE]\n\n')
+        }
+        if (holdNextTitle) { holdNextTitle = false; heldTitle = sendTitle; return }
+        sendTitle(); return
+      }
+      requests.push({ authorization: request.headers.authorization, body })
       if (fail) {
         response.writeHead(fail, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: privateServerError } }))
         return
@@ -151,6 +168,22 @@ async function main() {
     assert(!chatDelta.some(delta => delta.kind === 'reasoning'))
     assert.equal(requests[0].body.reasoning_effort, 'high')
     assert(!requests[0].body.tools)
+    const waitForTitle = async (sessionId: string, source: string) => {
+      for (let i = 0; i < 100; i++) {
+        const result = await chat!.request({ action: 'read', id: sessionId })
+        if (result.title?.titleSource === source) return result.title
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      throw new Error('No se obtuvo el título ' + source)
+    }
+    assert.deepEqual(await waitForTitle(id, 'generated'), { title: 'Título de prueba', titleSource: 'generated' })
+    assert.equal(titleRequests.length, 1)
+    assert.equal(titleRequests[0].model, 'fixture-chat')
+    assert(!titleRequests[0].tools)
+    assert(JSON.stringify(titleRequests[0].messages).includes(value.text))
+    assert(chatDelta.some(delta => delta.kind === 'title' && delta.id === id && delta.titleSource === 'provisional'))
+    assert(!chatDelta.some(delta => delta.kind === 'text' && delta.text.includes('Título de prueba')))
+
     const toolRoot = await mkdtemp(path.join(temp, 'cas-chat-tools-test-'))
     try {
       const secondRoot = path.join(toolRoot, 'second'); await mkdir(secondRoot)
@@ -174,7 +207,7 @@ async function main() {
       assert.equal(requests.length, beforeTools)
       const waitApproval = async () => {
         for (let i = 0; i < 150; i++) {
-          const pending = chatDelta.at(-1)
+          const pending = chatDelta.filter(delta => delta.id === scopedId && delta.kind === 'approval').at(-1)
           if (pending?.kind === 'approval' && pending.approval) return pending.approval
           await new Promise(resolve => setTimeout(resolve, 20))
         }
@@ -233,7 +266,7 @@ async function main() {
     const sessionFile = repo.chatFile(id)!
     assert((await readFile(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile), 'utf8')).includes(value.text))
     const nativeSession = SessionManager.open(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile))
-    const assistant = nativeSession.getLeafEntry()
+    const assistant = nativeSession.getBranch().reverse().find(entry => entry.type === 'message' && entry.message.role === 'assistant')
     assert(assistant?.type === 'message' && assistant.message.role === 'assistant')
     const ordered = SessionManager.inMemory(profile)
     const orderedId = ordered.appendMessage({ ...assistant.message, content: [
@@ -720,6 +753,56 @@ async function main() {
       return typeof require === 'undefined'
     })()`)
     assert.equal(copiedAndRetried, true)
+    const headerMenu = await window.webContents.executeJavaScript(`(async () => {
+      const wait = async selector => { for(let i=0;i<100;i++){ const item=document.querySelector(selector); if(item)return item; await new Promise(r=>setTimeout(r,20)) } throw new Error('Menu unavailable') }
+      const button = await wait('.ctx.chat-context button[aria-label="Opciones"]')
+      const bounds = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      if (!button.contains(hit)) return 'titlebar overlays the menu button'
+      hit.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      const menu = await wait('.menu')
+      const labels = [...menu.querySelectorAll('.mi .txt')].map(item => item.textContent)
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+      await new Promise(r=>setTimeout(r,50))
+      const sidebar = await wait('.sidebar .item.on .dots')
+      sidebar.click()
+      const sidebarMenu = await wait('.menu')
+      const sidebarLabels = [...sidebarMenu.querySelectorAll('.mi .txt')].map(item=>item.textContent)
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+      return { labels, sidebarLabels }
+    })()`)
+    assert.deepEqual(headerMenu.labels, ['Fijar', 'Cambiar nombre', 'Agregar al proyecto', 'Compartir', 'Archivar', 'Eliminar'])
+    assert.deepEqual(headerMenu.labels, headerMenu.sidebarLabels)
+    const titleUi = await window.webContents.executeJavaScript(`(async () => {
+      const until = async check => { for(let i=0;i<100;i++){ const result=check(); if(result)return result; await new Promise(r=>setTimeout(r,20)) } throw new Error('UI title timeout') }
+      await until(()=>document.querySelector('.ctx.chat-context')?.textContent.includes('Título de prueba'))
+      await until(()=>document.querySelector('.sidebar .item.on')?.textContent.includes('Título de prueba'))
+      document.querySelector('.ctx.chat-context button').click()
+      const rename = await until(()=>[...document.querySelectorAll('.menu .mi')].find(item=>item.textContent.includes('Cambiar nombre')))
+      rename.click()
+      const input = await until(()=>document.querySelector('[role="dialog"][aria-label="Cambiar nombre"] input'))
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Nombre elegido por el usuario')
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+      const save = [...document.querySelectorAll('[role="dialog"][aria-label="Cambiar nombre"] button')].find(item=>item.textContent==='Guardar')
+      save.click()
+      await until(()=>document.querySelector('.ctx.chat-context')?.textContent.includes('Nombre elegido por el usuario'))
+      await until(()=>document.querySelector('.sidebar .item.on')?.textContent.includes('Nombre elegido por el usuario'))
+      ;[...document.querySelectorAll('.sb-nav button')].find(button=>button.textContent.includes('Tu biblioteca')).click()
+      await until(()=>document.querySelector('.lib')?.textContent.includes('Nombre elegido por el usuario'))
+      ;[...document.querySelectorAll('.sidebar .item')].find(item=>item.textContent.includes('Nombre elegido por el usuario')).click()
+      await until(()=>document.querySelector('.ctx.chat-context')?.textContent.includes('Nombre elegido por el usuario'))
+      return true
+    })().catch(error=>String(error.stack))`)
+    assert.equal(titleUi, true)
+    const named = (repo.ui().convs as { title: string; titleSource?: string }[]).find(item => item.title === 'Nombre elegido por el usuario')
+    assert.equal(named?.titleSource, 'manual')
+    const cachedConversations = repo.ui().convs as Record<string, unknown>[]
+    const renamed = cachedConversations.find(item => item.title === 'Nombre elegido por el usuario')!
+    repo.saveUi({ convs: cachedConversations.map(item => item.id === renamed.id ? { ...item, title: 'Snapshot anterior', titleSource: 'provisional' } : item) })
+    assert.equal(repo.chatTitle(String(renamed.id))?.title, 'Nombre elegido por el usuario')
+
+
+
     assert.equal(requests.length - requestsBeforeUi, 2, 'Only the accepted multimodal send and retry should reach Pi')
     const multimodalContent = (request: typeof requests[number]) =>
       (request.body.messages as { role: string; content: unknown }[]).find(message => message.role === 'user')?.content
@@ -1297,6 +1380,32 @@ async function main() {
     assert.equal(chatFolderPrompts, 2)
     assert(await folderRegistry.trustedRoot(uiFolderBRecord.folder.selection.folderId))
     console.log('Chat: selector múltiple, nombre y ruta, estrella, permisos independientes y confirmaciones reales en Electron OK')
+    const raceId = randomUUID()
+    holdNextTitle = true
+    assert.equal((await chat.request({ ...value, id: raceId, text: 'Una pregunta en castellano' })).error, undefined)
+    assert.deepEqual(await waitForTitle(raceId, 'provisional'), { title: 'Una pregunta en castellano', titleSource: 'provisional' })
+    for (let i = 0; i < 100 && !heldTitle; i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert(heldTitle, 'The title request must be pending while Chat can continue')
+    const titleCount = titleRequests.length
+    assert.equal((await chat.request({ ...value, id: raceId, text: 'Continuar mientras se genera el título' })).error, undefined)
+    assert.equal(titleRequests.length, titleCount)
+    assert.deepEqual((await chat.request({ action: 'rename', id: raceId, title: 'Nombre manual' })).title, { title: 'Nombre manual', titleSource: 'manual' })
+    heldTitle(); heldTitle = undefined
+    assert.deepEqual(await waitForTitle(raceId, 'manual'), { title: 'Nombre manual', titleSource: 'manual' })
+    const reopenedTitles = chatService(profile, repo, catalog.chatModel, () => {})
+    assert.deepEqual((await reopenedTitles.request({ action: 'read', id: raceId })).title, { title: 'Nombre manual', titleSource: 'manual' })
+    let failedId = randomUUID()
+    failNextTitle = true
+    assert.equal((await chat.request({ ...value, id: failedId, text: 'Título de reserva' })).error, undefined)
+    for (let i = 0; i < 100 && failNextTitle; i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert(!failNextTitle)
+    assert.deepEqual(await waitForTitle(failedId, 'provisional'), { title: 'Título de reserva', titleSource: 'provisional' })
+    const failedCount = titleRequests.length
+    assert.equal((await reopenedTitles.request({ ...value, id: failedId, text: 'Otra pregunta después de reiniciar' })).error, undefined)
+    assert.equal(titleRequests.length, failedCount)
+    await reopenedTitles.stop()
+    console.log('Chat: título provisional, generación nativa asíncrona única, persistencia, edición manual y fallback OK')
+
     console.log('Selección múltiple de carpetas en Electron, confianza única y retiro de una raíz de sesión OK')
     console.log('E3.3: administración global, confirmación, cancelación, revocación y nueva confianza en Electron OK')
     console.log('Chat con Pi: multimodal, adjuntos múltiples, historial, reintentos, rechazo y borrador. Streaming, razonamiento, cancelación y Composer OK')

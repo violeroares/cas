@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, ChatScope, ExecutionOutcome } from './chat-contract'
+import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, ChatScope, ChatTitle, ExecutionOutcome } from './chat-contract'
 
 const desktop = (window as Window & { desktop?: {
   chat: ChatBridge
@@ -26,8 +26,19 @@ const update = (id: string, next: ChatView) => {
   for (const listener of listeners) listener()
 }
 
+let titleListener: ((id: string, title: ChatTitle) => void) | undefined
+export const onChatTitle = (listener: (id: string, title: ChatTitle) => void) => { titleListener = listener }
+export async function renameChat(id: string, title: string) {
+  try {
+    const reply = await desktop?.chat({ action: 'rename', id, title })
+    if (reply?.title) { titleListener?.(id, reply.title); return true }
+  } catch { /* The existing title remains available. */ }
+  return false
+}
+
 desktop?.onChatDelta(event => {
   const { id } = event
+  if (event.kind === 'title') { titleListener?.(id, { title: event.title, titleSource: event.titleSource }); return }
   const state = view(id)
   if (!state.busy || !state.execution) return
   if (event.kind === 'approval') { update(id, { ...state, approval: event.approval ?? undefined }); return }
@@ -68,6 +79,7 @@ export function useChat(id?: string) {
     if (!id || views.has(id) || !desktop) return
     let mounted = true
     void desktop.chat({ action: 'read', id }).then(reply => {
+      if (reply.title) titleListener?.(id, reply.title)
       if (mounted && !views.has(id)) update(id, { messages: reply.messages ?? [], error: reply.error })
     }).catch(() => {
       if (mounted && !views.has(id)) update(id, { messages: [], error: 'No se pudo abrir la sesión de Chat.' })
