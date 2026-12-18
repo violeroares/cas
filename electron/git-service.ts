@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process'
-import { copyFile, lstat, mkdtemp, open, rm } from 'node:fs/promises'
+import { access, copyFile, lstat, mkdtemp, open, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { redactText, toolEnvironment, type ExecutionProtection } from './execution-protection'
 import type { WorkspaceFolderScope } from './workspaces'
-import type { GitBranch, GitChange, GitChangeKind, GitCommit, GitDiffFile, GitFailure, GitHead, GitRepository, GitResult, GitStatus } from '../src/git-contract'
+import type { GitBranch, GitChange, GitChangeKind, GitCommit, GitDiffFile, GitFailure, GitHead, GitOperation, GitRepository, GitResult, GitStatus } from '../src/git-contract'
 
 /**
  * Read-only Git inspection in Main (E4.3.1). Pi has no Git API, so CAS runs `git` directly with fixed arguments:
@@ -13,7 +13,7 @@ import type { GitBranch, GitChange, GitChangeKind, GitCommit, GitDiffFile, GitFa
  * bounded in size and redacted. Anything that cannot be confirmed is reported as unknown (`null`) or as an explicit failure.
  */
 
-export type { GitBranch, GitChange, GitChangeKind, GitCommit, GitDiffFile, GitFailure, GitHead, GitRepository, GitResult, GitStatus }
+export type { GitBranch, GitChange, GitChangeKind, GitCommit, GitDiffFile, GitFailure, GitHead, GitOperation, GitRepository, GitResult, GitStatus }
 
 export const GIT_LIMITS = Object.freeze({ timeoutMs: 15_000, maxOutputBytes: 1_048_576, maxChanges: 500, maxCommits: 100, defaultCommits: 30, maxBranches: 300, maxDiffBytes: 262_144, maxPathLength: 1024, maxUntrackedBytes: 1_048_576 })
 
@@ -101,6 +101,17 @@ export function gitService(protection: ExecutionProtection, options: { executabl
     const prefix = rest.join('\n').trim().replace(/\\/g, '/').replace(/\/$/, '')
     return { ok: true, repository: { atRoot: prefix === '', prefix } }
   }
+  // Merge, rebase, cherry-pick, revert or bisect left unfinished: marker files inside the repository's own git directory.
+  async function unfinishedOperation(cwd: string, signal?: AbortSignal): Promise<GitOperation | null> {
+    const dir = await run(cwd, ['rev-parse', '--absolute-git-dir'], signal)
+    if (failure(dir)) return null
+    const gitDir = path.normalize(dir.stdout.toString('utf8').trim())
+    const present = (name: string) => access(path.join(gitDir, name)).then(() => true, () => false)
+    for (const [name, operation] of [['MERGE_HEAD', 'merge'], ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['BISECT_LOG', 'bisect']] as const) {
+      if (await present(name)) return operation
+    }
+    return null
+  }
   const text = async (value: Buffer) => redactText(value.toString('utf8'), await protection.secrets())
   const cleanPath = (candidate: string) => {
     if (!candidate || candidate.length > GIT_LIMITS.maxPathLength || /[\u0000-\u001f]/.test(candidate)) return
@@ -176,11 +187,12 @@ export function gitService(protection: ExecutionProtection, options: { executabl
           if (changes.length >= GIT_LIMITS.maxChanges) { truncated = true; continue }
           changes.push(change)
         }
+        const operation = await unfinishedOperation(cwd, signal)
         const redacted = await protection.secrets()
         const prefix = detected.repository.prefix
         const local = (file: string) => redactText(prefix ? path.posix.relative(prefix, file) : file, redacted)
         for (const change of changes) { change.path = local(change.path); if (change.from) change.from = local(change.from) }
-        return { ok: true, status: { repository: detected.repository, head, upstream, ahead, behind, changes, conflicts, clean: !changes.length && !truncated, truncated } }
+        return { ok: true, status: { repository: detected.repository, head, upstream, ahead, behind, changes, conflicts, operation, clean: !changes.length && !truncated, truncated } }
       } catch { return { ok: false, reason: 'failed' } }
     },
 

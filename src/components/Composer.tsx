@@ -270,7 +270,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     const folders = (await folderRegistry().catch(() => [])).filter(item => item.status.availability?.status === 'available' || item.status.trust === 'revoked' && item.status.availability?.reason === 'revoked')
     const folderItem = (f: typeof folders[number], icon = 'folder'): MenuItem => ({ icon, label: f.path.split(/[\\/]/).pop() || f.path, title: f.path, checked: selectedIds.includes(f.folderId), find: true,
       onClick: () => void chooseFolders([f.folderId]), actions: [{ icon: selectedIds.includes(f.folderId) ? 'x' : 'plus', label: selectedIds.includes(f.folderId) ? 'Quitar de esta sesión' : 'Agregar a esta sesión', onClick: () => void chooseFolders(selectedIds.includes(f.folderId) ? selectedIds.filter(id => id !== f.folderId) : [...selectedIds, f.folderId]) }] })
-    const openFolder = async () => { const selected = await pickLocalFolder(true); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) }
+    const openFolder = async () => { const selected = await pickLocalFolder(true); if (selected) await chooseFolders([selected.selection.folderId]) }
     const selectedFolders = selectedIds.flatMap(id => folders.filter(folder => folder.folderId === id))
     const recentFolders = [...selectedFolders, ...folders.filter(folder => !selectedIds.includes(folder.folderId) && folder.status.trust === 'granted')].slice(0, Math.max(3, selectedFolders.length))
     const recentEnvs = selectedWorkspace ? [selectedWorkspace, ...envs.filter(env => env.id !== selectedWorkspace.id).slice(0, 1)] : envs.slice(0, 2)
@@ -353,7 +353,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       <div className="comp-act">
         {(home || col) && <button className="ib" data-tip="Adjuntar" data-kbd="Ctrl+U" onClick={attach}><Icon n="plus" s={16} /></button>}<div className="sp" />
         {has ? <><button className="ib" data-tip="Modo de voz" aria-disabled={piRuntime || undefined}><Wave /></button>{mic}{chev}</> : kind === 'code' ? <>{mic}<button className="ib" data-tip="Modo de voz" aria-disabled={piRuntime || undefined} onClick={piRuntime ? undefined : () => toast('Modo de voz simulado')}><Wave /></button>{chev}</> : <>{mic}{chev}<button className="ib" data-tip="Modo de voz" aria-disabled={piRuntime || undefined} onClick={piRuntime ? undefined : () => toast('Modo de voz simulado')}><Wave /></button></>}
-        {busy ? <button className={'send' + (kind === 'code' ? '' : ' chat')} aria-label="Detener" onClick={() => conv && stop(conv.id)}><Icon n="stop" s={13} /></button>
+        {busy ? <button className="send stop" aria-label="Detener" onClick={() => conv && stop(conv.id)}><Icon n="stop" s={13} /></button>
           : has && <button className="send" aria-label="Enviar" onClick={submit}><Icon n="send" s={16} /></button>}
       </div>
     </div>

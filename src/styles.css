@@ -52,7 +52,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .composer{background:var(--comp);border:1px solid var(--compbd);border-radius:16px;min-height:105px;padding:14px 16px 10px;display:flex;flex-direction:column;box-shadow:0 1px 6px rgba(0,0,0,.05);position:relative}.composer:focus-within{box-shadow:0 2px 14px rgba(0,0,0,.09)}
 .composer textarea{resize:none;width:100%;font-size:15px;line-height:1.5;color:var(--fg);min-height:30px;max-height:240px;flex:1}.composer textarea::placeholder{color:#767676}
 .comp-act{display:flex;align-items:center;gap:2px;margin:6px -6px -2px}.comp-act .sp{flex:1}.send{width:28px;height:28px;border-radius:8px;background:var(--accent);color:#fff;display:grid;place-items:center;margin-left:4px}.send:hover{filter:brightness(.93)}
-.send.chat{background:var(--fg);color:var(--main)}.mascot{position:absolute;right:56px;top:-20px}
+.send.chat{background:var(--fg);color:var(--main)}.send.stop,.send.stop:hover{background:transparent;color:var(--fg);filter:none}.send.stop svg{display:none}.send.stop::after{content:'';width:14px;height:14px;border-radius:4px;background:currentColor}.mascot{position:absolute;right:56px;top:-20px}
 .selrow{display:flex;align-items:center;gap:2px;padding:8px 0 0}.selrow .sp{flex:1}
 .sel{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:8px;color:var(--fg);white-space:nowrap}.sel:hover,.sel.open{background:#d8d8d8}[data-theme=dark] .sel:hover,[data-theme=dark] .sel.open{background:#3a3a3a}.sel .m{color:var(--muted)}.sel.plain:hover{background:var(--hover)}
 .links{display:flex;flex-direction:column;gap:2px;padding:14px 8px}.links button{display:flex;align-items:center;gap:12px;height:34px;padding:0 10px;color:var(--fg2);border-radius:8px}.links button:hover{background:var(--hover)}
@@ -100,11 +100,11 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 /* Compact Code context and location selectors. Shared menus retain their existing measurements. */
 .code-selectors{padding-top:6px;gap:2px}
 .code-selectors .sel{height:28px;padding:0 8px;gap:6px}
-.code-selector-menu{border-radius:14px;padding:6px;font-size:13px}
+.code-selector-menu{border-radius:14px;padding:6px;font-size:14px}
 .code-selector-menu .mi{min-height:28px;padding:3px 10px;gap:10px;border-radius:7px}
 .code-selector-menu .mi.two{min-height:44px}
-.code-selector-menu .mhd{padding:6px 10px 3px;font-size:12px}
-.code-selector-menu .msearch{height:36px;padding:0 10px;margin:-2px -2px 4px;font-size:13px}
+.code-selector-menu .mhd{padding:6px 10px 3px;font-size:14px}
+.code-selector-menu .msearch{height:36px;padding:0 10px;margin:-2px -2px 4px;font-size:14px}
 .code-selector-menu .msearch>svg{display:none}
 .code-selector-menu .msep{margin:4px 10px}
 .code-selector-menu .mi .txt,.code-selector-menu .mi .tr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -8,6 +8,8 @@ import { hasProtectedContext } from './context-destination'
 import type { localExecutionService } from './local-execution'
 import type { ActiveExecutionPhase, AgentKind, ChatDelta, ChatReply, ChatRequest, CodeScope } from '../src/chat-contract'
 import type { Repositories } from './repositories'
+import { mentionsGit } from './git-read-policy'
+import { branchGuard } from './branch-guard'
 import { validChatRequest } from './chat-ipc'
 import { attachmentManifests, beginRetry, chatBranches, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
@@ -185,7 +187,7 @@ export function chatService(
         resourceLoader: {
           getExtensions: () => extensions,
           getSkills: empty, getPrompts: empty, getThemes: empty, getAgentsFiles: () => ({ agentsFiles: [] }),
-          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. You can run Windows PowerShell commands with the powershell tool inside the authorized roots; read their output and continue working from the results. Git and worktree operations are not yet offered as dedicated tools.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
+          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. You can run Windows PowerShell commands with the powershell tool inside the authorized roots; read their output and continue working from the results. Git and worktree operations are not yet offered as dedicated tools. When asked to change branch use git switch. If Git refuses the change, do not try anything else: explain the reason to the user.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
           getSystemPromptSource: () => undefined, getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
           extendResources: () => {}, reload: async () => {},
         },
@@ -206,16 +208,28 @@ export function chatService(
         session.agent.streamFunction = destination.guardStream(nativeStream)
         const nativeBefore = session.agent.beforeToolCall
         session.agent.toolExecution = 'sequential'
+        // A refused or denied branch change locks the rest of this run to read-only calls (E4.3.4).
+        const guard = branchGuard()
+        const nativeAfter = session.agent.afterToolCall
+        session.agent.afterToolCall = async (context, signal) => {
+          const command = context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
+          guard.settle(context.toolCall.name, command, context.isError)
+          return nativeAfter?.(context, signal)
+        }
         session.agent.beforeToolCall = async (context, signal) => {
           const prior = await nativeBefore?.(context, signal)
           if (prior?.block) return prior
           const name = context.toolCall.name
           if (!tools.some(tool => tool.name === name)) return { block: true, reason: 'Herramienta no autorizada.' }
           try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
+          const lockedCommand = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
+          const lockReason = await guard.check(name, lockedCommand, () => prepared!.commands.readOnly(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])])))
+          if (lockReason) return { block: true, reason: lockReason }
           // Aceptar ediciones: PowerShell runs without asking only when its syntax tree is verifiably read-only.
-          const askCommand = kind === 'code' && permissionMode === 'Aceptar ediciones' && name === 'powershell' &&
-            !await prepared!.commands.readOnly(context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : '',
-              AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
+          // Automático: until a risk classifier exists, any command that mentions git and is not verified read-only also asks (E4.3.4).
+          const commandText = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
+          const askCommand = kind === 'code' && name === 'powershell' && (permissionMode === 'Aceptar ediciones' || permissionMode === 'Automático' && mentionsGit(commandText)) &&
+            !await prepared!.commands.readOnly(commandText, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
           if (permissionMode === 'Manual' && (kind === 'code' || !allowed.has(name)) || askCommand) {
             setPhase('authorization')
             const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
@@ -240,7 +254,7 @@ export function chatService(
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
               else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand } })
             })
-            if (!accepted) return { block: true, reason: 'El usuario denegó la herramienta.' }
+            if (!accepted) { guard.settle(name, commandText, true); return { block: true, reason: 'El usuario denegó la herramienta.' } }
             try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
             allowed.add(name)
             setPhase('tools')

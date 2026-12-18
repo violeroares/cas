@@ -355,6 +355,48 @@ async function main() {
         assert.equal(longApproval?.requestedCommand, longCommand)
         await code.request({ action: 'approve', id: longId, token: longApproval!.token, accept: false })
         await longRun
+        // E4.3.4: Automático asks for any git command not verified read-only, and still runs everything else without asking.
+        const autoApproval = async (command: string, accept: boolean, after: typeof fixtureCalls = []) => {
+          const id = randomUUID()
+          fixtureCalls = [{ name: 'powershell', args: { command } }, ...after]
+          const run = code.request({ ...value, id, scope: { ...codeScope, mode: 'Automático' } })
+          let found: typeof approval
+          for (let i = 0; i < 40 && !found; i++) {
+            const event = chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1)
+            if (event?.kind === 'approval') found = event.approval
+            if (!found) await new Promise(resolve => setTimeout(resolve, 20))
+          }
+          if (found) await code.request({ action: 'approve', id, token: found.token, accept })
+          await run
+          return found
+        }
+        const switched = await autoApproval('git switch otra-rama', false)
+        assert(switched && switched.tool === 'powershell' && switched.requestedCommand === 'git switch otra-rama')
+        assert.equal(await autoApproval('Get-ChildItem -Name', false), undefined)
+        // E4.3.4: once a branch change is refused (Git fails or the user denies it), a model that keeps going cannot edit files,
+        // write through PowerShell or try other options. Only reads continue. A new request starts with a fresh guard.
+        const guarded = path.join(secondRoot, 'guardado.txt')
+        await writeFile(guarded, 'original')
+        const attempts = [
+          { name: 'edit', args: { path: 'guardado.txt', edits: [{ oldText: 'original', newText: 'tocado por el modelo' }] } },
+          { name: 'write', args: { path: 'guardado.txt', content: 'sobrescrito' } },
+          { name: 'powershell', args: { command: 'Set-Content -Path guardado.txt -Value powershell' } },
+          { name: 'powershell', args: { command: 'git switch -f otra-rama' } },
+          { name: 'powershell', args: { command: 'git stash' } },
+          { name: 'powershell', args: { command: 'git commit -am x' } },
+        ]
+        const before = requests.length
+        // Git refuses (the folder is not a repository, so the switch exits with an error); the user allowed the command.
+        assert(await autoApproval('git switch otra-rama', true, attempts))
+        assert.equal(await readFile(guarded, 'utf8'), 'original')
+        assert(JSON.stringify(requests.slice(before).map(item => item.body)).includes('El cambio de rama no se completó'))
+        // A denied branch change locks the run too.
+        assert(await autoApproval('git checkout otra-rama', false, attempts.slice(0, 3)))
+        assert.equal(await readFile(guarded, 'utf8'), 'original')
+        // Reads still work while locked, and a new request (without a branch change) edits normally again.
+        fixtureCalls = [{ name: 'edit', args: { path: 'guardado.txt', edits: [{ oldText: 'original', newText: 'editado' }] } }]
+        await code.request({ ...value, id: randomUUID(), scope: { ...codeScope, mode: 'Automático' } })
+        assert.equal(await readFile(guarded, 'utf8'), 'editado')
         const hugeId = randomUUID()
         fixtureCalls = [{ name: 'powershell', args: { command: 'Set-Content -Path huge.txt -Value ok # ' + 'x'.repeat(25000) } }]
         await code.request({ ...value, id: hugeId, scope: { ...codeScope, mode: 'Manual' } })
