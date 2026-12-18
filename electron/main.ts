@@ -17,6 +17,7 @@ import { localFolders } from './local-folders'
 import { workspaces } from './workspaces'
 import { folderConfirmation } from './folder-confirmation'
 import { localExecutionService } from './local-execution'
+import { worktreeLinks } from './worktree-links'
 import { encryptedCredentials } from './credentials'
 import { executionProtection } from './execution-protection'
 import { gitService } from './git-service'
@@ -55,7 +56,8 @@ const getCredentials = () => {
   return credentialStore
 }
 const protection = executionProtection(profilePath, getCredentials)
-const processes = localExecutionService(protection)
+let worktreeStore: ReturnType<typeof worktreeLinks> | undefined
+const processes = localExecutionService(protection, { worktrees: () => worktreeStore })
 const git = gitService(protection)
 const gitChanges = gitWatcher(() => {
   if (!closing && win && !win.isDestroyed() && !win.webContents.isDestroyed()) { try { win.webContents.send('git:changed') } catch { /* Renderer no longer available. */ } }
@@ -237,6 +239,7 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else void app.whenReady().then(async () => {
   const profile = app.getPath('userData')
   database = openDatabase(profile)
+  worktreeStore = worktreeLinks(database)
   repo = repositories(database)
   folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged, id => { processes.revokeFolder(id); chat?.revokeFolder(id); code?.revokeFolder(id) })
   spaces = workspaces(database, folders, id => { processes.invalidateWorkspace(id); code?.invalidateWorkspace(id) })

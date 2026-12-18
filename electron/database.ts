@@ -120,6 +120,35 @@ const migrations = [
   UPDATE local_folders SET removed = previously_removed;
   ALTER TABLE local_folders DROP COLUMN previously_removed;
   `,
+  // E4.4.1: worktrees administered by CAS and their link to sessions. Only worktrees CAS creates are ever registered here.
+  `
+  CREATE TABLE IF NOT EXISTS worktrees (
+    id TEXT PRIMARY KEY,
+    repo_key TEXT NOT NULL,
+    source_folder_id TEXT NOT NULL REFERENCES local_folders(id),
+    path TEXT NOT NULL UNIQUE,
+    branch TEXT NOT NULL,
+    base_ref TEXT NOT NULL,
+    base_commit TEXT,
+    state TEXT NOT NULL CHECK (state IN ('creating', 'active', 'kept', 'missing', 'cleanup-error', 'removed')),
+    detail TEXT,
+    observed_branch TEXT,
+    observed_at INTEGER CHECK (observed_at IS NULL OR observed_at >= 0),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
+    updated_at INTEGER NOT NULL CHECK (updated_at >= 0)
+  ) STRICT;
+  CREATE UNIQUE INDEX IF NOT EXISTS worktrees_live_branch ON worktrees(repo_key, branch) WHERE state <> 'removed';
+  CREATE TABLE IF NOT EXISTS session_worktrees (
+    conversation_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL REFERENCES local_folders(id),
+    worktree_id TEXT NOT NULL REFERENCES worktrees(id),
+    relative_path TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    PRIMARY KEY (conversation_id, folder_id),
+    UNIQUE (conversation_id, position)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS session_worktrees_worktree ON session_worktrees(worktree_id);
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
