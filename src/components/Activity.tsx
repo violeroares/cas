@@ -40,7 +40,7 @@ export function Activity({ cid }: { cid: string }) {
   const na = '—'
   // Cambios: datos reales de Git contra HEAD (staged y unstaged) más las líneas de archivos nuevos sin seguimiento. Los binarios o archivos no legibles no se cuentan.
   const changes = live && git.status && git.diff ? git.diff.files.reduce((t, f) => ({ added: t.added + (f.added ?? 0), removed: t.removed + (f.removed ?? 0) }), { added: git.diff.untrackedAdded, removed: 0 }) : undefined
-  const counts = changes && <><span className="dpl">+{changes.added.toLocaleString('en-US')}</span><span className="dmi">−{changes.removed.toLocaleString('en-US')}</span></>
+  const counts = changes && <><span className="dpl">+{changes.added.toLocaleString('en-US')}</span>{' '}<span className="dmi">−{changes.removed.toLocaleString('en-US')}</span></>
   const statText = changes && <span className="dstat plain">{counts}</span>
   const stat = changes && <button type="button" className="dstat" data-tip="Abrir cambios" data-kbd="Ctrl+Mayús+D" data-tipup="" onClick={() => togglePanel('changes')}>{counts}</button>
   return <aside className={'act' + (pop ? ' pop' : '')} style={pop ? { right: (pv && !nar ? pw : 0) + 12 } : undefined} aria-label="Actividad de la sesión">
