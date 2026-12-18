@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -22,6 +23,9 @@ import { workspaces } from '../electron/workspaces'
 import { localExecutionService } from '../electron/local-execution'
 import { executionProtection } from '../electron/execution-protection'
 import { folderConfirmation } from '../electron/folder-confirmation'
+import { gitController } from '../electron/git-ipc'
+import { gitService } from '../electron/git-service'
+import { gitWatcher } from '../electron/git-watch'
 import type { ChatDelta } from '../src/chat-contract'
 
 async function main() {
@@ -540,6 +544,10 @@ async function main() {
       }),
     }, workspaceRegistry))
     ipcMain.handle('environment:trust-decision', (_event, decision) => folderConfirm.respond(decision))
+    const gitReader = gitService(executionProtection(profile))
+    const gitChanges = gitWatcher(() => window?.webContents.send('git:changed'), 100)
+    const gitIpc = gitController(workspaceRegistry, gitReader, gitChanges)
+    ipcMain.handle('git:request', (_event, request) => gitIpc.request(request))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('code:request', (_event, request) => code!.request(request))
     ipcMain.handle('theme:set', () => false)
@@ -1470,6 +1478,208 @@ async function main() {
     })().catch(error => String(error.stack))`)
     assert.equal(groupStart, '{"before":1,"after":2}')
     assert.equal(folderPrompts, 6)
+    // Real Git in the real renderer: the activity panel, footer branch and Changes panel work on a repository, and the app never goes blank.
+    const gitRepo = await mkdtemp(path.join(temp, 'cas-chat-gitrepo-'))
+    const gitRun = (...args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: gitRepo, stdio: 'ignore',
+      env: { ...process.env, GIT_AUTHOR_NAME: 'P', GIT_AUTHOR_EMAIL: 'p@example.invalid', GIT_COMMITTER_NAME: 'P', GIT_COMMITTER_EMAIL: 'p@example.invalid' } })
+    gitRun('init', '-q', '-b', 'feat/probe'); await writeFile(path.join(gitRepo, 'tracked.txt'), 'uno\n'); gitRun('add', '.'); gitRun('commit', '-q', '-m', 'inicio')
+    await writeFile(path.join(gitRepo, 'tracked.txt'), 'uno\ndos\n')
+    const gitFolder = await folderRegistry.register(async () => gitRepo)
+    assert('folder' in gitFolder)
+    assert('folder' in await folderRegistry.reauthorize(gitFolder.folder.selection.folderId, async () => true))
+    const gitName = path.basename(gitRepo)
+    const gitUi = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 150; i++) { const result = predicate(); if (result) return result; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      const alive = () => !!document.querySelector('.tb') && !!document.querySelector('#root')?.children.length
+      const selector = await until(() => document.querySelector('.selrow .sel'))
+      selector.click()
+      const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
+      scratch.click()
+      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
+      selector.click()
+      const folder = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === ${JSON.stringify(gitName)}))
+      if (!folder) return 'repository folder not listed'
+      folder.click()
+      if (!await until(() => selector.textContent.includes(${JSON.stringify(gitName)}))) return 'repository folder not selected'
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Fixture de Git')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => document.querySelector('.reply .foot'))) return 'conversation not opened'
+      if (document.querySelector('[aria-label=Detener]')) document.querySelector('[aria-label=Detener]').click()
+      if (!await until(() => document.querySelector('.reply .foot .fsel')?.parentElement?.textContent.includes('feat/probe'))) return 'footer branch missing: ' + document.querySelector('.reply .foot')?.textContent
+      // The activity panel opens and closes without blanking the application.
+      const toggle = document.querySelector('[aria-label="Panel de actividad"]')
+      for (let round = 0; round < 3; round++) {
+        toggle.click()
+        const panel = await until(() => document.querySelector('.act'))
+        if (!panel || !alive()) return 'activity panel failed to open (round ' + round + ')'
+        if (!await until(() => document.querySelector('.act')?.textContent.includes('feat/probe'))) return 'activity branch missing'
+        toggle.click()
+        if (!await until(() => !document.querySelector('.act')) || !alive()) return 'activity panel failed to close'
+      }
+      toggle.click(); await until(() => document.querySelector('.act'))
+      // The Changes panel shows the real working-tree difference.
+      document.querySelector('[aria-label="Mostrar panel lateral"]').click()
+      const changes = await until(() => Array.from(document.querySelectorAll('.pempty .lst button')).find(item => item.textContent.startsWith('Cambios')))
+      if (!changes) return 'changes tab missing'
+      changes.click()
+      if (!await until(() => (document.querySelector('.pb')?.textContent ?? '').includes('tracked.txt') && document.querySelector('.pb')?.textContent.includes('+1 −0') && document.querySelector('.pb')?.textContent.includes('+dos'))) return 'changes panel lacks the real diff: ' + document.querySelector('.pb')?.textContent
+      return alive() ? true : 'application went blank'
+    })().catch(error => String(error.stack))`)
+    assert.equal(gitUi, true)
+    // A branch switched outside CAS (for example by PowerShell) reaches the footer and the activity panel.
+    gitRun('checkout', '-q', '-b', 'feat/externa')
+    assert.equal(await window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 150; i++) {
+        if (document.querySelector('.reply .foot')?.textContent.includes('feat/externa') && document.querySelector('.act')?.textContent.includes('feat/externa')) return true
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return document.querySelector('.reply .foot')?.textContent + ' | ' + document.querySelector('.act')?.textContent
+    })()`), true)
+    // Activity > Changes shows the real totals of the repository and follows external edits.
+    const activityChanges = text => window.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 200; i++) {
+        const section = Array.from(document.querySelectorAll('.act .asec')).find(item => item.querySelector('.ahd')?.textContent.startsWith('Cambios'))
+        const body = section?.textContent ?? ''
+        if (body.includes(${JSON.stringify(text)}) && body.includes(${JSON.stringify(path.basename(gitRepo))}) && section.querySelector('button.btn')?.disabled) return true
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return Array.from(document.querySelectorAll('.act .ahd')).map(item => item.textContent).join('|') + ' :: ' + (document.querySelector('.act')?.textContent ?? '')
+    })()`)
+    assert.equal(await activityChanges('+1 −0'), true)
+    await writeFile(path.join(gitRepo, 'tracked.txt'), 'uno\ndos\ntres\ncuatro\n')
+    assert.equal(await activityChanges('+3 −0'), true)
+    await writeFile(path.join(gitRepo, 'tracked.txt'), 'dos\ntres\ncuatro\n')
+    assert.equal(await activityChanges('+3 −1'), true)
+    // With the activity panel left open, switching between a session with Git and one without must update the panel each time, in both directions.
+    const switching = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 150; i++) { const result = predicate(); if (result) return result; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      const plainName = ${JSON.stringify(path.basename(profile))}, gitName = ${JSON.stringify(gitName)}
+      document.querySelector('.sb-nav button[title="Ctrl+N"]').click()
+      const selector = await until(() => document.querySelector('.selrow .sel'))
+      selector.click()
+      const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
+      scratch.click()
+      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
+      selector.click()
+      const folder = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === plainName))
+      if (!folder) return 'plain folder not listed'
+      folder.click()
+      if (!await until(() => selector.textContent.includes(plainName))) return 'plain folder not selected'
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Fixture sin repositorio')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => document.querySelector('.reply .foot'))) return 'plain conversation not opened'
+      if (document.querySelector('[aria-label=Detener]')) document.querySelector('[aria-label=Detener]').click()
+      const open = async title => {
+        const item = await until(() => Array.from(document.querySelectorAll('.sb-scroll .item')).find(entry => entry.querySelector('.t')?.textContent.includes(title)))
+        if (!item) return 'missing session ' + title
+        item.click()
+      }
+      const activity = () => document.querySelector('.act')?.textContent ?? ''
+      const sessions = [['Fixture de Git', true], ['Fixture sin repositorio', false], ['Fixture de Git', true], ['Fixture sin repositorio', false]]
+      for (const [title, withGit] of sessions) {
+        if (!document.querySelector('.act') && !(document.querySelector('[aria-label="Panel de actividad"]').click(), await until(() => document.querySelector('.act')))) return 'activity panel closed'
+        const failed = await open(title)
+        if (failed) return failed
+        const expected = withGit ? gitName : plainName
+        const ok = await until(() => activity().includes(expected) && !activity().includes(withGit ? plainName + ' ·' : gitName + ' ·') && activity().includes('feat/externa') === withGit && activity().includes('Cambios') === withGit)
+        if (!ok) return 'activity not updated for ' + title + ': ' + activity()
+        if (!document.querySelector('.reply .foot .fsel') !== !withGit && withGit) return 'footer branch missing for ' + title
+      }
+      return true
+    })().catch(error => String(error.stack))`)
+    assert.equal(switching, true)
+    // Width of the activity panel and the new-session screen: Crear hides the panel and its icon temporarily; the open/closed state comes back with the session.
+    const newSession = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 150; i++) { const result = predicate(); if (result) return result; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      const panel = document.querySelector('.act')
+      if (!panel) return 'activity panel not open'
+      const width = Math.round(panel.getBoundingClientRect().width)
+      if (width !== (panel.classList.contains('pop') ? 310 : 325)) return 'unexpected activity width ' + width
+      document.querySelector('.sb-nav button[title="Ctrl+N"]').click()
+      if (!await until(() => !document.querySelector('.act') && !document.querySelector('[aria-label="Panel de actividad"]'))) return 'activity panel or icon still visible on the new session screen'
+      const item = await until(() => document.querySelector('.sb-scroll .item'))
+      item.click()
+      if (!await until(() => document.querySelector('[aria-label="Panel de actividad"]'))) return 'activity icon missing after opening a session'
+      // The open/closed state is kept: the panel that was open comes back with the session.
+      if (!await until(() => document.querySelector('.act'))) return 'activity panel state lost after returning'
+      document.querySelector('[aria-label="Panel de actividad"]').click()
+      if (!await until(() => !document.querySelector('.act'))) return 'activity panel did not close'
+      document.querySelector('.sb-nav button[title="Ctrl+N"]').click()
+      await until(() => !document.querySelector('[aria-label="Panel de actividad"]'))
+      ;(await until(() => document.querySelector('.sb-scroll .item'))).click()
+      if (!await until(() => document.querySelector('[aria-label="Panel de actividad"]'))) return 'activity icon missing after the second return'
+      await new Promise(resolve => setTimeout(resolve, 200))
+      if (document.querySelector('.act')) return 'closed activity panel reopened by itself'
+      document.querySelector('[aria-label="Panel de actividad"]').click()
+      return !!await until(() => document.querySelector('.act'))
+    })().catch(error => String(error.stack))`)
+    assert.equal(newSession, true)
+    gitChanges.stop(); gitReader.close()
+    await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Panel de actividad"]')?.click(); document.querySelector('[data-tip=Code]')?.click()`)
+    await rm(gitRepo, { recursive: true, force: true })
+    // Project side panel: opening another project directly (search) while the panel is open must show that project, in both directions.
+    const projectPanel = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 150; i++) { const result = predicate(); if (result) return result; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      const key = name => window.dispatchEvent(new KeyboardEvent('keydown', { key: name, ctrlKey: true, bubbles: true }))
+      document.querySelector('[data-tip=Chat]').click()
+      await new Promise(resolve => setTimeout(resolve, 400))
+      const newProject = async name => {
+        const list = await until(() => Array.from(document.querySelectorAll('.sb-nav .row')).find(item => item.textContent.includes('Proyectos')))
+        list.click()
+        const open = await until(() => Array.from(document.querySelectorAll('button.btn.dark')).find(item => item.textContent.includes('Nuevo proyecto')))
+        if (!open) return 'new project button missing'
+        open.click()
+        const input = await until(() => document.querySelector('.modal[aria-label="Nuevo proyecto"] input'))
+        if (!input) return 'new project form missing'
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, name)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        const submit = await until(() => Array.from(document.querySelectorAll('.modal button.btn.dark')).find(item => item.textContent === 'Crear proyecto' && !item.disabled))
+        submit.click()
+        if (!await until(() => !document.querySelector('.modal'))) return 'project not created'
+      }
+      const panel = () => document.querySelector('.panel.proj')
+      const context = async () => {
+        if (!panel()) key('.')
+        const tab = await until(() => Array.from(panel()?.querySelectorAll('.ptab') ?? []).find(item => item.textContent.includes('Contexto')))
+        if (!tab) return 'context tab missing'
+        tab.click()
+        await until(() => panel()?.querySelector('.cthd'))
+        await new Promise(resolve => setTimeout(resolve, 150))
+      }
+      const hasFile = () => (panel()?.textContent ?? '').includes('documento.pdf')
+      const openProject = async name => {
+        key('k')
+        const input = await until(() => document.querySelector('.modal.search input'))
+        if (!input) return 'search input missing'
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, name)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        if (!await until(() => document.querySelector('.modal.search .sr')?.textContent.includes(name))) return 'project not listed: ' + name
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        if (!await until(() => !document.querySelector('.modal'))) return 'search did not close'
+        return context()
+      }
+      let failed = await newProject('Panel A')
+      if (failed) return failed
+      if (failed = await context()) return failed
+      panel().querySelector('[data-tip="Agregar archivo"]').click()
+      if (!await until(hasFile)) return 'file was not added to project A'
+      if (failed = await newProject('Panel B')) return failed
+      if (failed = await context()) return failed
+      if (hasFile()) return 'project B starts with the files of project A'
+      // The panel stays open on both switches.
+      if (failed = await openProject('Panel A')) return failed
+      if (!hasFile()) return 'panel kept showing project B after opening project A'
+      if (failed = await openProject('Panel B')) return failed
+      if (hasFile()) return 'panel kept showing project A after opening project B'
+      key('.')
+      document.querySelector('.sb-nav button[title="Ctrl+N"]').click()
+      return true
+    })().catch(error => String(error.stack))`)
+    assert.equal(projectPanel, true)
     pickedFolder = profile
     if (process.argv.includes('--show-code-selectors')) {
       await window.webContents.executeJavaScript(`(async () => {

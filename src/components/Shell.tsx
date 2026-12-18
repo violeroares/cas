@@ -152,7 +152,7 @@ export function Sidebar() {
         {!s.collapsed.pinned && <>{pinnedProj.map(p => <button key={p.id} className="item" onClick={() => go({ n: 'project', id: p.id })}><Icon n="projects" s={17} style={{ color: 'var(--green)' }} /><span className="t">{p.name}</span></button>)}{pinned.map(c => <Item key={c.id} c={c} on={v.n === 'conv' && v.id === c.id} sm={code} />)}</>}
         <div style={{ height: 20 }} />
         {code ? groups.map(([env, cs]) => <div key={env} className="sgroup">
-          <div className="sec grp" style={{ color: 'var(--fg)', fontWeight: 400, fontSize: 13 }}>
+          <div className="sec grp" style={{ color: 'var(--fg)', fontWeight: 500, fontSize: 14 }}>
             <button className="glabel" aria-expanded={!s.collapsed['g' + env]} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}>{env}<Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
             <button className="ib more" aria-label={'Opciones de ' + env} data-tip="Opciones" data-tipr="" onClick={e => groupMenu(e.currentTarget)}><Icon n="filter" s={17} /></button>
             <button className="ib more" aria-label={'Nueva sesión en ' + env} data-tip="Nueva sesión" data-tipr="" onClick={() => void startInGroup(cs[0])}><Icon n="plus" s={17} /></button>
