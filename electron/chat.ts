@@ -6,14 +6,14 @@ import { randomUUID } from 'node:crypto'
 import { chatTitles } from './chat-titles'
 import { hasProtectedContext } from './context-destination'
 import type { localExecutionService } from './local-execution'
-import type { ActiveExecutionPhase, ChatDelta, ChatReply, ChatRequest } from '../src/chat-contract'
+import type { ActiveExecutionPhase, AgentKind, ChatDelta, ChatReply, ChatRequest, CodeScope } from '../src/chat-contract'
 import type { Repositories } from './repositories'
 import { validChatRequest } from './chat-ipc'
 import { attachmentManifests, beginRetry, chatBranches, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
 type ModelResolver = Awaited<ReturnType<typeof import('./catalog').createCatalog>>['chatModel']
-type Run = { approval?: { token: string; finish: (accept: boolean) => void }; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
+type Run = { workspaceId?: string; approval?: { token: string; finish: (accept: boolean) => void }; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
 
 /** Show bounded, user-facing diagnostics. Provider errors can contain tokens or response bodies. */
 function generationError(error: unknown): string {
@@ -36,21 +36,41 @@ function generationError(error: unknown): string {
 
 export function chatService(
   profile: string, repo: Repositories, resolveModel: ModelResolver, sendDelta: (delta: ChatDelta) => void,
-  execution?: { prepare: (id: string, folders: string[]) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void> },
+  execution?: { prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void> },
+  kind: AgentKind = 'chat',
 ) {
-  const root = path.join(profile, 'pi-cas-v1', 'chat')
+  const root = path.join(profile, 'pi-cas-v1', kind)
   const directory = path.join(root, 'sessions')
   // Display-only measurements. Pi remains the source of message content and branch order.
   const timings = new Map<string, Map<string, ReadonlyMap<number, number>>>()
-  const messagesFor = (manager: SessionManager) => chatBranches(manager, timings.get(manager.getSessionId())).messages
+  const mutationSince = (manager: SessionManager, user: string) => {
+    const descendants = new Set([user])
+    for (const entry of manager.getEntries()) {
+      if (!entry.parentId || !descendants.has(entry.parentId)) continue
+      descendants.add(entry.id)
+      if (entry.type === 'message' && entry.message.role === 'toolResult' && ['write', 'edit'].includes(entry.message.toolName)) return true
+    }
+    return false
+  }
+  const messagesFor = (manager: SessionManager) => {
+    const branches = chatBranches(manager, timings.get(manager.getSessionId()))
+    return kind === 'chat' ? branches.messages : branches.messages.map(message => {
+      const user = message.id && branches.userFor(message.id)
+      return user && mutationSince(manager, user) ? { ...message, retryable: false } : message
+    })
+  }
   let active: Run | undefined
   const approved = new Map<string, { scope: string; tools: Set<string> }>()
 
   async function managerFor(id: string, create: boolean) {
+    const conversationKind = repo.conversationKind(id)
+    if (conversationKind && conversationKind !== kind) throw new Error('Invalid session mode')
     const filename = repo.chatFile(id)
     if (filename) {
       if (filename !== path.basename(filename) || !filename.endsWith('_' + id + '.jsonl')) throw new Error('Invalid session reference')
       const file = path.join(directory, filename)
+      const other = path.join(profile, 'pi-cas-v1', kind === 'chat' ? 'code' : 'chat', 'sessions', filename)
+      if (await stat(other).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error })) throw new Error('Invalid session mode')
       const entry = await stat(file).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
         return undefined
@@ -102,6 +122,7 @@ export function chatService(
       recoverRetry(manager)
       const route = modelRoute(resolution.model)
       const user = request.action === 'retry' ? chatBranches(manager).userFor(request.response) : undefined
+      if (kind === 'code' && user && mutationSince(manager, user)) return { error: 'Esta respuesta incluye cambios de archivos. Continuá con un nuevo mensaje.' }
       if (request.action === 'retry' && !user) return { error: 'La respuesta ya no está en la rama activa.' }
       const manifests = attachmentManifests(manager)
       for (const entry of manager.getBranch(user)) {
@@ -131,20 +152,25 @@ export function chatService(
         return { ...result, messages: manager ? messagesFor(manager) : [] }
       }
       const folderIds = request.scope?.folderIds ?? []
-      if (!folderIds.length && hasProtectedContext(manager)) return complete({ error: 'Esta conversación contiene contexto de carpetas. Seleccioná nuevamente su alcance o iniciá un Chat nuevo.' })
-      if (folderIds.length) {
+      const workspaceId = kind === 'code' ? (request.scope as CodeScope | undefined)?.workspaceId : undefined
+      const scoped = !!folderIds.length || !!workspaceId
+      if (!scoped && hasProtectedContext(manager)) return complete({ error: 'Esta conversación contiene contexto de carpetas. Seleccioná nuevamente su alcance o iniciá un Chat nuevo.' })
+      if (scoped) {
         if ('modelTools' in resolution && resolution.modelTools === false) return complete({ error: 'El modelo seleccionado no admite herramientas. Elegí un modelo compatible o quitá las carpetas antes de enviar.' })
         if (!execution) return complete({ error: 'El acceso a carpetas no está disponible.' })
         run.roots = folderIds
+        run.workspaceId = workspaceId
         try {
-          prepared = await execution.prepare(request.id, folderIds)
+          prepared = await execution.prepare(request.id, folderIds, workspaceId)
+          run.roots = prepared.roots.map(root => root.folderId)
           await prepared.destination.authorizeSend(manager, resolution.model)
         } catch (error) {
           return complete({ error: error instanceof Error ? error.message : 'No se pudo autorizar el contexto de las carpetas.' })
         }
       } else approved.delete(request.id)
       if (request.action === 'send') titles.initialize(manager, text)
-      const tools = prepared ? [prepared.tools[0], prepared.tools[3], prepared.tools[4]] : []
+      const permissionMode = request.scope?.mode ?? 'Automático'
+      const tools = prepared ? (kind === 'code' && permissionMode !== 'Plan' && request.action !== 'retry' ? prepared.tools.slice(0, 5) : [prepared.tools[0], prepared.tools[3], prepared.tools[4]]) : []
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
       settingsManager.setCompactionEnabled(false)
@@ -159,7 +185,7 @@ export function chatService(
         resourceLoader: {
           getExtensions: () => extensions,
           getSkills: empty, getPrompts: empty, getThemes: empty, getAgentsFiles: () => ({ agentsFiles: [] }),
-          getSystemPrompt: () => 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : ''),
+          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. Terminal, Git and worktree execution are unavailable.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
           getSystemPromptSource: () => undefined, getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
           extendResources: () => {}, reload: async () => {},
         },
@@ -186,9 +212,9 @@ export function chatService(
           const name = context.toolCall.name
           if (!tools.some(tool => tool.name === name)) return { block: true, reason: 'Herramienta no autorizada.' }
           try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
-          if (request.scope?.mode === 'Manual' && !allowed.has(name)) {
+          if (permissionMode === 'Manual' && (kind === 'code' || !allowed.has(name))) {
             setPhase('authorization')
-            const requestedPath = name === 'read' && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
+            const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
               ? context.args.path : undefined
             const token = randomUUID()
             const accepted = await new Promise<boolean>(resolve => {
@@ -339,7 +365,7 @@ export function chatService(
       if (outputLimit) return complete({ error: 'La respuesta alcanzó el límite de salida del modelo.' })
       if (!receivedText) return complete({ error: 'El modelo no devolvió texto.' })
       const reply = complete({}, true)
-      titles.schedule(manager, resolution.runtime, resolution.model, messagesFor(manager).find(message => message.role === 'user')?.text ?? text)
+      if (kind === 'chat') titles.schedule(manager, resolution.runtime, resolution.model, messagesFor(manager).find(message => message.role === 'user')?.text ?? text)
       return reply
     } catch (error) {
       if (manager && retryEntry && previousLeaf) finishRetry(manager, previousLeaf)
@@ -360,7 +386,7 @@ export function chatService(
 
   return {
     async request(value: unknown): Promise<ChatReply> {
-      if (!validChatRequest(value)) return { error: 'Solicitud de Chat inválida.' }
+      if (!validChatRequest(value, kind)) return { error: 'Solicitud de Chat inválida.' }
       if (value.action === 'read') {
         if (active?.id === value.id) return { error: 'Esperá a que termine la respuesta.' }
         try {
@@ -390,6 +416,8 @@ export function chatService(
         try {
           const manager = await managerFor(value.id, false)
           if (manager) recoverRetry(manager)
+          const user = manager && chatBranches(manager).userFor(value.response)
+          if (kind === 'code' && manager && user && mutationSince(manager, user)) return { error: 'Esta respuesta incluye cambios de archivos. No se puede cambiar la rama.' }
           if (!manager || run.controller.signal.aborted || !chatBranches(manager).select(value.response, value.target)) {
             return { error: 'La respuesta alternativa ya no está disponible.' }
           }
@@ -400,6 +428,7 @@ export function chatService(
       return run.promise
     },
     revokeFolder(id: string) { if (active?.roots?.includes(id)) active.controller.abort() },
+    invalidateWorkspace(id: string) { if (active?.workspaceId === id) active.controller.abort() },
     async stop() {
       const run = active
       run?.controller.abort()

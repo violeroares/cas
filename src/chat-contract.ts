@@ -7,6 +7,7 @@ export type AssistantBlock =
 export interface ChatMessage {
   id?: string
   alternatives?: string[]
+  retryable?: boolean
   role: 'user' | 'assistant'
   text: string
   blocks?: AssistantBlock[]
@@ -15,6 +16,11 @@ export interface ChatMessage {
 
 export type ChatPermissionMode = 'Manual' | 'Automático'
 export interface ChatScope { folderIds: string[]; mode: ChatPermissionMode }
+export type CodePermissionMode = ChatPermissionMode | 'Aceptar ediciones' | 'Plan'
+export interface CodeScope { folderIds: string[]; workspaceId?: string; mode: CodePermissionMode }
+export type AgentScope = ChatScope | CodeScope
+export type AgentKind = 'chat' | 'code'
+export const codePermissionMode = (mode: unknown): CodePermissionMode => mode === 'Aceptar ediciones' || mode === 'Plan' || mode === 'Manual' ? mode : 'Automático'
 export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string }
 export const chatPermissionMode = (mode: unknown): ChatPermissionMode => mode === 'Manual' ? 'Manual' : 'Automático'
 
@@ -32,8 +38,8 @@ export type ChatRequest =
   | { action: 'stop'; id: string }
   | { action: 'approve'; id: string; token: string; accept: boolean }
   | { action: 'select'; id: string; response: string; target: string }
-  | ({ action: 'retry'; id: string; response: string; scope?: ChatScope } & InferenceSelection)
-  | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: ChatScope } & InferenceSelection)
+  | ({ action: 'retry'; id: string; response: string; scope?: AgentScope } & InferenceSelection)
+  | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: AgentScope } & InferenceSelection)
 
 export interface ChatReply {
   messages?: ChatMessage[]

@@ -25,7 +25,7 @@ export function Activity({ cid }: { cid: string }) {
   const c = useS(s => s.convs.find(x => x.id === cid)); const hidden = useS(s => (s.prefs.actHidden ?? []) as string[]); const remote = useS(s => !!s.prefs.actRemote)
   const pop = pv || nar
   useEffect(() => { if (!open || !pop) return; const f = (e: MouseEvent) => { const t = e.target as HTMLElement; if (!t.closest('.act') && !t.closest('[aria-label="Panel de actividad"]') && !t.closest('.menu')) setPref('actOpen', false) }; addEventListener('mousedown', f); return () => removeEventListener('mousedown', f) }, [open, pop])
-  if (!open || !c) return null
+  if (!open || !c || c.runtime === 'pi') return null
   const show = (n: string) => !hidden.includes(n)
   const folder = c.env ?? 'proyecto'
   return <aside className={'act' + (pop ? ' pop' : '')} style={pop ? { right: (pv && !nar ? pw : 0) + 12 } : undefined} aria-label="Actividad de la sesión">

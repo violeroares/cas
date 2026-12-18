@@ -33,7 +33,7 @@ export function Titlebar() {
       {!isProj && !isPage && <div className="tb-right">
         {s.mode === 'code' && !s.narrow && !s.panel && <button className="link" onClick={() => openModal({ k: 'whatsnew' })}>Novedades</button>}
         {s.view.n === 'conv' && s.mode === 'code' && <button className="ib" style={{ width: 'auto', padding: '0 8px', gap: 6, display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }} onClick={() => openModal({ k: 'share', id: (s.view as any).id })}><Icon n="share" s={15} />{!s.narrow && 'Compartir'}</button>}
-        {s.view.n === 'conv' && (s.mode === 'code' ? <IB icon="list" tip="Panel de actividad" on={act} onClick={actToggle} /> : <IB icon="list" tip="Esquema de la conversación" onClick={() => toast('Esquema de la conversación')} />)}{s.view.n === 'home' && s.mode === 'chat' && <IB icon="user" tip="Chat temporal" onClick={() => toast('Chat temporal activado')} />}
+        {s.view.n === 'conv' && (s.mode === 'code' ? <IB icon="list" tip="Panel de actividad" on={act && conv?.runtime !== 'pi'} disabled={conv?.runtime === 'pi'} onClick={actToggle} /> : <IB icon="list" tip="Esquema de la conversación" onClick={() => toast('Esquema de la conversación')} />)}{s.view.n === 'home' && s.mode === 'chat' && <IB icon="user" tip="Chat temporal" onClick={() => toast('Chat temporal activado')} />}
         <IB icon="panelR" tip={s.panel ? 'Ocultar panel lateral' : 'Mostrar panel lateral'} kbd="Ctrl+." on={s.panel} onClick={() => togglePanel()} tipr />
       </div>}
     </div>

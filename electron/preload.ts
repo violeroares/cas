@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('desktop', {
     return () => ipcRenderer.removeListener('environment:trust-changed', receive)
   },
   chat: ((request) => ipcRenderer.invoke('chat:request', request)) satisfies ChatBridge,
+  code: ((request) => ipcRenderer.invoke('code:request', request)) satisfies ChatBridge,
   onChatDelta: (listener: (delta: ChatDelta) => void) => {
     const receive = (_event: unknown, delta: ChatDelta) => listener(delta)
     ipcRenderer.on('chat:delta', receive)

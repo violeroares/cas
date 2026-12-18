@@ -1,7 +1,7 @@
 import { modelIdentity, record } from '../src/persistence-contract'
-import { MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_UPLOAD_BYTES, type ChatRequest } from '../src/chat-contract'
+import { MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_UPLOAD_BYTES, type AgentKind, type ChatRequest } from '../src/chat-contract'
 
-export function validChatRequest(value: unknown): value is ChatRequest {
+export function validChatRequest(value: unknown, kind: AgentKind = 'chat'): value is ChatRequest {
   const request = record(value)
   if (typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(request.id)) return false
   if (request.action === 'approve') return Object.keys(request).every(key => ['action', 'id', 'token', 'accept'].includes(key)) && typeof request.token === 'string' && /^[0-9a-f-]{36}$/.test(request.token) && typeof request.accept === 'boolean'
@@ -12,9 +12,10 @@ export function validChatRequest(value: unknown): value is ChatRequest {
   if (request.action === 'select') return only(['action', 'id', 'response', 'target']) && entry(request.response) && entry(request.target)
   if (request.scope !== undefined) {
     const scope = record(request.scope)
-    if (!Object.keys(scope).every(key => ['folderIds', 'mode'].includes(key)) || !Array.isArray(scope.folderIds) || scope.folderIds.length > 1000 ||
+    if (!Object.keys(scope).every(key => ['folderIds', 'mode', ...(kind === 'code' ? ['workspaceId'] : [])].includes(key)) || !Array.isArray(scope.folderIds) || scope.folderIds.length > 1000 ||
       new Set(scope.folderIds).size !== scope.folderIds.length || !scope.folderIds.every(id => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) ||
-      (scope.mode !== 'Manual' && scope.mode !== 'Automático')) return false
+      (scope.workspaceId !== undefined && (kind !== 'code' || scope.folderIds.length !== 0 || typeof scope.workspaceId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(scope.workspaceId))) ||
+      !['Manual', 'Automático', ...(kind === 'code' ? ['Aceptar ediciones', 'Plan'] : [])].includes(String(scope.mode))) return false
   }
   if (!modelIdentity(request.model) || typeof request.effort !== 'string' || request.effort.length > 100) return false
   if (request.action === 'retry') return only(['action', 'id', 'response', 'model', 'effort', 'scope']) && entry(request.response)

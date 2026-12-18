@@ -25,6 +25,7 @@ const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
 const trustedUrl = new URL(devPage ?? pathToFileURL(appPage).href).href
 let catalog: ReturnType<typeof createCatalog> | undefined
 let chat: ReturnType<typeof chatService> | undefined
+let code: ReturnType<typeof chatService> | undefined
 
 // Mínimo medido en la referencia: cliente 598x393 lógicos.
 const MIN_W = 598, MIN_H = 393
@@ -100,9 +101,9 @@ function create() {
     return { action: 'deny' }
   })
   win.on('closed', () => { cancelFolderSelection(); cancelCatalogLogin() })
-  win.webContents.on('render-process-gone', () => { cancelFolderSelection(); void chat?.stop() })
+  win.webContents.on('render-process-gone', () => { cancelFolderSelection(); void chat?.stop(); void code?.stop() })
   win.webContents.on('did-start-navigation', event => {
-    if (event.isMainFrame && !event.isSameDocument) { cancelFolderSelection(); void chat?.stop() }
+    if (event.isMainFrame && !event.isSameDocument) { cancelFolderSelection(); void chat?.stop(); void code?.stop() }
   })
   if (devPage) void win.loadURL(devPage)
   else void win.loadFile(appPage)
@@ -207,6 +208,16 @@ ipcMain.handle('chat:request', async (event, value: unknown) => {
   try { return await chat.request(value) }
   catch { return { error: 'No se pudo completar la operación de Chat.' } }
 })
+ipcMain.handle('code:request', async (event, value: unknown) => {
+  if (closing || !trusted(event) || !repo || !spaces || !validChatRequest(value, 'code')) return { error: 'Solicitud de Code inválida.' }
+  const repositories = repo
+  code ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
+    (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
+      if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
+    }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession }, 'code')
+  try { return await code.request(value) }
+  catch { return { error: 'No se pudo completar la operación de Code.' } }
+})
 let closed = false
 app.setPath('userData', profilePath)
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -214,8 +225,8 @@ else void app.whenReady().then(async () => {
   const profile = app.getPath('userData')
   database = openDatabase(profile)
   repo = repositories(database)
-  folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged, id => { processes.revokeFolder(id); chat?.revokeFolder(id) })
-  spaces = workspaces(database, folders, processes.invalidateWorkspace)
+  folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged, id => { processes.revokeFolder(id); chat?.revokeFolder(id); code?.revokeFolder(id) })
+  spaces = workspaces(database, folders, id => { processes.invalidateWorkspace(id); code?.invalidateWorkspace(id) })
   await importFiles(profile, repo)
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)
   starting = false
@@ -253,7 +264,7 @@ app.on('before-quit', event => {
   cancelFolderSelection()
   void cancelCatalogLogin()
   void Promise.all([drainRenderer(), processes.shutdown()]).then(async () => {
-    await chat?.stop()
+    await Promise.all([chat?.stop(), code?.stop()])
     const service = await catalog?.catch(() => undefined)
     await service?.close().catch(() => {})
     closed = true

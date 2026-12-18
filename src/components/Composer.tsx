@@ -47,6 +47,8 @@ interface Props { kind: Kind; conv?: Conv; draftKey: string; home?: boolean; pla
   local?: any; setLocal?: (p: any) => void }
 export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubmit, onAttachmentSubmit, local, setLocal }: Props) {
   const piChat = kind === 'chat' && (home || conv?.runtime === 'pi' || (conv?.runtime !== 'prototype' && !conv?.projectId))
+  const piCode = kind === 'code' && (home || conv?.runtime === 'pi')
+  const piRuntime = piChat || piCode
   const pending = (items: MenuItem[]) => piChat
     ? items.map(item => item.sep || item.header || item.search ? item : { ...item, disabled: true })
     : items
@@ -233,20 +235,20 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       const selected = await pickLocalFolder()
       if (selected) {
         await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])])
-        toast('Carpeta agregada. Las herramientas siguen pendientes.')
+        toast('Carpeta agregada.')
       }
     } },
-    { icon: 'github', label: 'Importar incidencia de GitHub', onClick: () => toast('Conecta GitHub primero') },
+    { icon: 'github', label: 'Importar incidencia de GitHub', disabled: piCode, onClick: () => toast('Conecta GitHub primero') },
     { icon: 'slash', label: 'Comandos de barra', onClick: () => setDraft('/') },
-    { icon: 'plugin', label: 'Plugins', items: plugins.map(p => ({ label: p.name, checked: p.on, keep: true, onClick: () => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: !x.on } : x) })) })) }, permItem,
+    { icon: 'plugin', label: 'Plugins', disabled: piCode, items: plugins.map(p => ({ label: p.name, checked: p.on, keep: true, onClick: () => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: !x.on } : x) })) })) }, permItem,
   ] : [
     { icon: 'folder', label: 'Agregar a un proyecto', onClick: () => toast('Elige un proyecto en el selector inferior') },
     { icon: 'globe', label: 'Búsqueda web', toggle: getState().prefs.webSearch, keep: true, onToggle: v => set(s => ({ prefs: { ...s.prefs, webSearch: v } })) },
     { icon: 'plugin', label: 'Plugins', items: plugins.map(p => ({ label: p.name, checked: p.on, onClick: () => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: !x.on } : x) })) })) },
   ])].map(item => piChat && item.label === 'Agregar a un proyecto' ? { ...item, disabled: !!busy, items: chatFolders, onClick: undefined } : item), 280)
   }
-  const micMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, pending([{ header: 'Micrófono' }, { label: 'Predeterminado del sistema', checked: true }, { label: 'Realtek Audio' }, { sep: true }, { label: 'Configuración de voz', onClick: () => openModal({ k: 'settings', s: 'desktop' }) }]), 240)
-  const mic = <><button className="ib" data-tip="Dictar" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Dictado simulado')}><Icon n="mic" s={16} /></button></>
+  const micMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, (piCode ? (items: MenuItem[]) => items.map(item => item.sep || item.header ? item : { ...item, disabled: true }) : pending)([{ header: 'Micrófono' }, { label: 'Predeterminado del sistema', checked: true }, { label: 'Realtek Audio' }, { sep: true }, { label: 'Configuración de voz', onClick: () => openModal({ k: 'settings', s: 'desktop' }) }]), 240)
+  const mic = <><button className="ib" data-tip="Dictar" aria-disabled={piRuntime || undefined} onClick={piRuntime ? undefined : () => toast('Dictado simulado')}><Icon n="mic" s={16} /></button></>
   const chev = <button className="ib" style={{ width: 16 }} aria-label="Opciones de dictado" onClick={micMenu}><Icon n="chevD" s={10} /></button>
   const trig = (el: HTMLButtonElement, items: MenuItem[], w: number, compact = false) => { el.classList.add('open'); openMenu(el, items, w, false, compact); const off = () => { el.classList.remove('open'); removeEventListener('mouseup', off) }; setTimeout(() => { const i = setInterval(() => { if (!getState().menu) { el.classList.remove('open'); clearInterval(i) } }, 150) }, 0) }
   const proj = (src.projectId && getState().projects.find(p => p.id === src.projectId)?.name) || null
@@ -275,9 +277,9 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       { sep: true }, { header: 'Otras máquinas' }, { icon: 'terminal', label: 'Ubuntu', disabled: true }, { icon: 'desktop', label: 'CHRIS-PC', disabled: true },
       { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'plus', label: 'Agregar una computadora', onClick: () => openModal({ k: 'newEnv' }) }] }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: openFolder }], 300, true)
   }
-  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', title: 'Permisos de tu usuario del sistema operativo. Las herramientas siguen pendientes.', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
+  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', title: 'Permisos de tu usuario del sistema operativo. Terminal y Git pendientes.', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
     { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'terminal', label: 'Otras máquinas', items: [{ label: 'devbox (dev@devbox.internal)', disabled: true }, { label: 'WSL · Ubuntu', disabled: true }] },
-    { sep: true }, { icon: 'branch', label: 'Rama', trail: Object.values(selectedWorkspace?.worktrees ?? {})[0] ?? src.branch ?? 'Predeterminada', items: [{ label: 'Selección de rama', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, sub: 'Prototipo', keep: true, onToggle: v => put({ worktree: v }) }] }], 300, true)
+    { sep: true }, { icon: 'branch', label: 'Rama', trail: Object.values(selectedWorkspace?.worktrees ?? {})[0] ?? src.branch ?? 'Predeterminada', items: [{ label: 'Selección de rama', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, disabled: piCode && !src.worktree, sub: 'Prototipo', keep: true, onToggle: v => put({ worktree: v }) }] }], 300, true)
   async function chatFolderItems(): Promise<MenuItem[]> {
     const folders = await folderRegistry(chatSessionId).catch(() => [])
     const visible = folders.filter(item => !item.removed || selectedIds.includes(item.folderId))
@@ -344,7 +346,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }} />
       <div className="comp-act">
         {(home || col) && <button className="ib" data-tip="Adjuntar" data-kbd="Ctrl+U" onClick={attach}><Icon n="plus" s={16} /></button>}<div className="sp" />
-        {has ? <><button className="ib" data-tip="Modo de voz" aria-disabled={piChat || undefined}><Wave /></button>{mic}{chev}</> : kind === 'code' ? <>{mic}<button className="ib" data-tip="Modo de voz" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Modo de voz simulado')}><Wave /></button>{chev}</> : <>{mic}{chev}<button className="ib" data-tip="Modo de voz" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Modo de voz simulado')}><Wave /></button></>}
+        {has ? <><button className="ib" data-tip="Modo de voz" aria-disabled={piRuntime || undefined}><Wave /></button>{mic}{chev}</> : kind === 'code' ? <>{mic}<button className="ib" data-tip="Modo de voz" aria-disabled={piRuntime || undefined} onClick={piRuntime ? undefined : () => toast('Modo de voz simulado')}><Wave /></button>{chev}</> : <>{mic}{chev}<button className="ib" data-tip="Modo de voz" aria-disabled={piRuntime || undefined} onClick={piRuntime ? undefined : () => toast('Modo de voz simulado')}><Wave /></button></>}
         {busy ? <button className={'send' + (kind === 'code' ? '' : ' chat')} aria-label="Detener" onClick={() => conv && stop(conv.id)}><Icon n="stop" s={13} /></button>
           : has && <button className="send" aria-label="Enviar" onClick={submit}><Icon n="send" s={16} /></button>}
       </div>

@@ -46,7 +46,7 @@ Objetivo y dependencia. Sobre E1 y E2, establecer el límite común de entornos,
 
 Sobre E3. Pi aporta sesiones, herramientas, eventos y cancelación. CAS aplica política al checkout y usa Git para estado, historial, diferencias, ramas y worktrees. La terminal Local confiable depende de la autorización explícita y la supervisión verificadas en E3.5. Local aislado requiere aislamiento comprobado.
 
-- **E4.1** — Sesión real y herramientas locales autorizadas. Verificar lectura, edición permitida, streaming, cancelación y carpetas sin Git.
+- **E4.1** — Implementada, pendiente de validación y aprobación manual. Sesión real y herramientas locales autorizadas. Verificar lectura, edición permitida, streaming, cancelación y carpetas sin Git.
 - **E4.2** — Terminal controlada. Verificar procesos hijos, permisos, cancelación y conservación de efectos confirmados.
 - **E4.3** — Git local, ramas y commits autorizados. Probar detección, estado, historial, diferencias, checkout con cambios previos y conflictos.
 - **E4.4** — Worktrees optativos y recuperación individual básica. Probar carpeta y rama actuales, rama nueva y worktree, con reinicio o interrupción, cambios preservados y sin repetición de efectos confirmados.
