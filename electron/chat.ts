@@ -187,7 +187,7 @@ export function chatService(
         resourceLoader: {
           getExtensions: () => extensions,
           getSkills: empty, getPrompts: empty, getThemes: empty, getAgentsFiles: () => ({ agentsFiles: [] }),
-          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. You can run Windows PowerShell commands with the powershell tool inside the authorized roots; read their output and continue working from the results. Git and worktree operations are not yet offered as dedicated tools. When asked to change branch use git switch. If Git refuses the change, do not try anything else: explain the reason to the user.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
+          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. You can run Windows PowerShell commands with the powershell tool inside the authorized roots; read their output and continue working from the results. Git and worktree operations are not yet offered as dedicated tools. When asked to change branch use git switch. To commit, stage files with an explicit git add and then run one git commit -m with the message; use the identity Git already has and never change it. If Git refuses a branch change or a commit fails, do not try anything else: explain the reason to the user.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
           getSystemPromptSource: () => undefined, getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
           extendResources: () => {}, reload: async () => {},
         },
@@ -225,6 +225,11 @@ export function chatService(
           const lockedCommand = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
           const lockReason = await guard.check(name, lockedCommand, () => prepared!.commands.readOnly(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])])))
           if (lockReason) return { block: true, reason: lockReason }
+          // E4.3.5: a commit must have the accepted form and a repository in a state where it makes sense, before the user is even asked.
+          if (name === 'powershell' && lockedCommand) {
+            const commitReason = await prepared!.commands.commit(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
+            if (commitReason) return { block: true, reason: commitReason }
+          }
           // Aceptar ediciones: PowerShell runs without asking only when its syntax tree is verifiably read-only.
           // Automático: until a risk classifier exists, any command that mentions git and is not verified read-only also asks (E4.3.4).
           const commandText = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''

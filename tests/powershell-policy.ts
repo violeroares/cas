@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { executionProtection } from '../electron/execution-protection'
 import { classifyGitArguments, mentionsGit } from '../electron/git-read-policy'
+import { commitArgumentsProblem } from '../electron/git-commit-policy'
+import { isBranchChangeCommand, isCommitCommand } from '../electron/branch-guard'
 import { isReadOnlyCommand, powerShellClassifier, type ParsedPowerShell } from '../electron/powershell-policy'
 
 // Pure decision: forged or unexpected trees are never read-only.
@@ -84,6 +86,18 @@ assert(isReadOnlyCommand(gitTree([gitCommand([word('log'), { k: 's', v: '--forma
 // E4.3.4: "Automático" asks for anything that mentions git and is not verified read-only. The mention test is a word match.
 for (const text of ['git status', 'git switch x', '& git switch x', 'cmd /c git switch x', 'git.exe switch x', 'GIT commit', 'Get-ChildItem; git add .', '& "C:\\Program Files\\Git\\cmd\\git.exe" status', 'echo hola | git apply', '(git branch)', 'git']) assert(mentionsGit(text), 'Debe mencionar git: ' + text)
 for (const text of ['', 'Get-ChildItem', 'Get-Content .gitignore', 'Get-Content .git/config.bak'.replace('.git/', 'x.git/'), 'Select-String github', 'Get-ChildItem digit', 'ls git-lfs', 'Get-Content gitconfig', 'Write-Output legit', 'cat a_git_b']) assert(!mentionsGit(text), 'No debe mencionar git: ' + text)
+
+// E4.3.5: the accepted commit form is `git commit -m "<message>"` only; staging is explicit and separate.
+for (const args of [['commit', '-m', 'x'], ['commit', '--message', 'x'], ['commit', '--message=x'], ['commit', '-m', 'a', '-m', 'b'], ['commit', '-m', '-x']]) assert.equal(commitArgumentsProblem(args), undefined, 'Debe admitirse: ' + args.join(' '))
+for (const args of [['commit'], ['commit', '-m'], ['commit', '-m', ''], ['commit', '-m', '  '], ['commit', '-a', '-m', 'x'], ['commit', '-am', 'x'], ['commit', '--all', '-m', 'x'], ['commit', '-m', 'x', 'a.txt'], ['commit', '-m', 'x', '--', 'a.txt'],
+  ['commit', '--amend', '-m', 'x'], ['commit', '--no-verify', '-m', 'x'], ['commit', '-n', '-m', 'x'], ['commit', '--allow-empty', '-m', 'x'], ['commit', '--author=a <a@a>', '-m', 'x'], ['commit', '-F', 'msg.txt'], ['commit', '-C', 'HEAD'],
+  ['commit', '--fixup', 'HEAD', '-m', 'x'], ['commit', '-i', 'a.txt', '-m', 'x'], ['commit', '-o', 'a.txt', '-m', 'x'], ['commit', '--no-gpg-sign', '-m', 'x'], ['commit', '-S', '-m', 'x'], ['commit', '-e', '-m', 'x'], ['commit', '--edit', '-m', 'x'],
+  ['-c', 'user.name=x', 'commit', '-m', 'x'], ['-C', '..', 'commit', '-m', 'x'], ['status'], ['commit', '-m', 'x'.repeat(4001)], ['commit', ...Array.from({ length: 11 }, () => ['-m', 'x']).flat()]]) assert(commitArgumentsProblem(args), 'Debe rechazarse: ' + args.join(' ').slice(0, 60))
+// The lock after a failed or denied commit or branch change only reacts to those subcommands, not to words inside other commands.
+for (const text of ['git commit -m x', 'git -c core.hooksPath=x commit -m x', 'git.exe commit -m x', 'git add .; git commit -m x', 'cmd /c git commit -m x']) assert(isCommitCommand(text), 'Commit: ' + text)
+for (const text of ['git log --grep commit', 'git status', 'git add commit.txt', 'Get-Content commit.txt', 'git branch commit']) assert(!isCommitCommand(text), 'No es commit: ' + text)
+for (const text of ['git switch x', 'git checkout x', 'git -C dir switch x']) assert(isBranchChangeCommand(text), 'Cambio de rama: ' + text)
+for (const text of ['git log --grep checkout', 'git status', 'git branch switch']) assert(!isBranchChangeCommand(text), 'No es cambio de rama: ' + text)
 
 if (process.platform !== 'win32') {
   console.log('E4.2: política de PowerShell de Aceptar ediciones requiere Windows.')
@@ -195,6 +209,33 @@ try {
   // A repository with configuration that runs programs also makes Automático ask, even for status.
   const dangerous = await makeRepo('automatico-peligroso'); git(dangerous, 'config', '--local', 'core.fsmonitor', 'calc.exe')
   assert.equal(await readOnlyIn(dangerous, 'git status'), false)
+  // E4.3.5: commit guard over the real parser and real repositories (identity from repository configuration, files staged separately).
+  const commitReason = (dir: string, text: string) => classifier.commit(text, dir, 'commit-policy')
+  const staged = await makeRepo('commit-listo')
+  git(staged, 'config', '--local', 'user.name', 'Persona de Prueba'); git(staged, 'config', '--local', 'user.email', 'prueba@example.com')
+  await writeFile(path.join(staged, 'b.txt'), 'nuevo\n'); git(staged, 'add', 'b.txt')
+  await expectAll(['git commit -m "feat: algo"', "git commit -m 'feat: algo'", 'git commit --message "feat: algo"', 'git commit -m "titulo" -m "cuerpo"', 'git commit -m feat'], true, async text => (await commitReason(staged, text)) === undefined, 'Debe aceptarse el commit: ')
+  await expectAll(['git status', 'git log --grep commit', 'git add b.txt', 'git branch commit', 'Get-Content a.txt | Select-String "git commit"', 'Set-Content -Path nota.txt -Value "git commit despues"'], true, async text => (await commitReason(staged, text)) === undefined, 'No es un commit: ')
+  await expectAll(['git commit', 'git commit -a -m x', 'git commit -am x', 'git commit -m x b.txt', 'git commit -m x -- b.txt', 'git commit --amend -m x', 'git commit --no-verify -m x', 'git commit -n -m x', 'git commit --allow-empty -m x',
+    'git -c user.name=x commit -m x', 'git -C . commit -m x', 'git commit -m x; git push', 'git add b.txt; git commit -m x', 'git add b.txt && git commit -m x', 'git commit -m x | Out-Null', 'git commit -m x > salida.txt', 'git commit -m $env:PATH',
+    'git commit -m "$(Get-Date)"', 'git commit -m "x $env:USERNAME"', '& git commit -m x', 'cmd /c git commit -m x', 'powershell -Command "git commit -m x"', 'git.exe commit -m x', 'git commit --% -m x', 'Invoke-Expression "git commit -m x"',
+    'function git { }; git commit -m x', 'git commit -m "x" `\n -a'], true, async text => !!(await commitReason(staged, text)), 'Debe rechazarse el commit: ')
+  // Repository state: nothing staged, conflicts, unfinished operations and missing identity are rejected without touching anything.
+  const none = await makeRepo('commit-sin-nada'); git(none, 'config', '--local', 'user.name', 'P'); git(none, 'config', '--local', 'user.email', 'p@example.com')
+  assert(await commitReason(none, 'git commit -m x'))
+  await writeFile(path.join(none, 'a.txt'), 'cambio sin preparar\n'); assert(await commitReason(none, 'git commit -m x'), 'Sin preparar no hay nada que confirmar')
+  const noIdentity = await makeRepo('commit-sin-identidad'); git(noIdentity, 'config', '--local', 'user.name', ''); git(noIdentity, 'config', '--local', 'user.email', '')
+  await writeFile(path.join(noIdentity, 'b.txt'), 'x\n'); git(noIdentity, 'add', 'b.txt')
+  assert.match((await commitReason(noIdentity, 'git commit -m x')) ?? '', /identidad/)
+  const merging = await makeRepo('commit-merge'); git(merging, 'config', '--local', 'user.name', 'P'); git(merging, 'config', '--local', 'user.email', 'p@example.com')
+  git(merging, 'checkout', '-q', '-b', 'lado'); await writeFile(path.join(merging, 'a.txt'), 'lado\n'); git(merging, 'commit', '-q', '-am', 'lado')
+  git(merging, 'checkout', '-q', 'main'); await writeFile(path.join(merging, 'a.txt'), 'main\n'); git(merging, 'commit', '-q', '-am', 'main')
+  try { git(merging, 'merge', 'lado') } catch { /* Conflict expected. */ }
+  assert.match((await commitReason(merging, 'git commit -m x')) ?? '', /merge/)
+  const outside = path.join(profile, 'commit-no-repo'); await mkdir(outside)
+  assert(await commitReason(outside, 'git commit -m x'))
+  // The classification itself never committed: one commit in each repository, with the staged file still staged.
+  assert.equal(git(staged, 'rev-list', '--count', 'HEAD').trim(), '1'); assert.equal(git(staged, 'diff', '--cached', '--name-only').trim(), 'b.txt')
   // Commands never ran: the repository is unchanged.
   assert.equal(git(clean, 'status', '--porcelain').trim(), '')
   assert.equal(git(clean, 'rev-list', '--count', 'HEAD').trim(), '1')
@@ -205,7 +246,7 @@ try {
   const closing = powerShellClassifier(executionProtection(privateProfile))
   closing.shutdown()
   assert.equal(await closing.readOnly('Get-ChildItem', profile, 'closed'), false)
-  console.log('E4.2: política de PowerShell de Aceptar ediciones con el analizador nativo OK (' + allowed.length + ' permitidos, ' + asks.length + ' con autorización). E4.3.3: git de solo lectura OK (' + gitAllowedCommands.length + ' permitidos, ' + gitAskCommands.length + ' con autorización, ' + hostile.length + ' configuraciones peligrosas).')
+  console.log('E4.2: política de PowerShell de Aceptar ediciones con el analizador nativo OK (' + allowed.length + ' permitidos, ' + asks.length + ' con autorización). E4.3.5: guardia de commits OK. E4.3.3: git de solo lectura OK (' + gitAllowedCommands.length + ' permitidos, ' + gitAskCommands.length + ' con autorización, ' + hostile.length + ' configuraciones peligrosas).')
 } finally {
   classifier.shutdown()
   await rm(profile, { recursive: true, force: true })

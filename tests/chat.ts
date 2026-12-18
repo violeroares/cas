@@ -397,6 +397,39 @@ async function main() {
         fixtureCalls = [{ name: 'edit', args: { path: 'guardado.txt', edits: [{ oldText: 'original', newText: 'editado' }] } }]
         await code.request({ ...value, id: randomUUID(), scope: { ...codeScope, mode: 'Automático' } })
         assert.equal(await readFile(guarded, 'utf8'), 'editado')
+        // E4.3.5: commits. The folder becomes a repository with its own identity; the guard rejects unaccepted forms before asking,
+        // an accepted commit asks with its exact command, and a denied or failed commit leaves the run read-only.
+        const gitIn = (...args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: secondRoot, encoding: 'utf8' })
+        gitIn('init', '-q', '-b', 'main'); gitIn('config', '--local', 'user.name', 'Persona de Prueba'); gitIn('config', '--local', 'user.email', 'prueba@example.com')
+        gitIn('add', 'guardado.txt'); gitIn('commit', '-q', '-m', 'inicio')
+        const commits = () => Number(gitIn('rev-list', '--count', 'HEAD').trim())
+        const staged = () => gitIn('diff', '--cached', '--name-only').trim()
+        await writeFile(path.join(secondRoot, 'nuevo.txt'), 'nuevo'); gitIn('add', 'nuevo.txt')
+        const sinPreparar = ['git commit -a -m x', 'git commit -m x nuevo.txt', 'git commit --amend -m x', 'git commit --no-verify -m x', 'git add nuevo.txt; git commit -m x']
+        for (const command of sinPreparar) {
+          const mark = requests.length
+          assert.equal(await autoApproval(command, true), undefined, 'No debe pedir autorización: ' + command)
+          assert.equal(commits(), 1)
+          assert(JSON.stringify(requests.slice(mark).map(item => item.body)).includes('git commit -m'))
+        }
+        // Denied: no commit, and the rest of the run cannot edit, change configuration or disable hooks.
+        const commitAttempts = [attempts[0]!, attempts[2]!, { name: 'powershell', args: { command: 'git config user.name otro' } }, { name: 'powershell', args: { command: 'git commit --no-verify -m x' } }, { name: 'powershell', args: { command: 'git config core.hooksPath nada' } }]
+        const mark = requests.length
+        const asked = await autoApproval('git commit -m "feat: confirmado"', false, commitAttempts)
+        assert(asked && asked.requestedCommand === 'git commit -m "feat: confirmado"')
+        assert.equal(commits(), 1); assert.equal(staged(), 'nuevo.txt'); assert.equal(await readFile(guarded, 'utf8'), 'editado')
+        assert.equal(gitIn('config', '--get', 'user.name').trim(), 'Persona de Prueba')
+        assert(JSON.stringify(requests.slice(mark).map(item => item.body)).includes('El commit no se completó'))
+        // A failing pre-commit hook (the commit was allowed): the run is locked afterwards.
+        const hook = path.join(secondRoot, '.git', 'hooks', 'pre-commit')
+        await writeFile(hook, '#!/bin/sh\nexit 1\n')
+        assert(await autoApproval('git commit -m "feat: confirmado"', true, commitAttempts))
+        assert.equal(commits(), 1); assert.equal(await readFile(guarded, 'utf8'), 'editado'); assert.equal(gitIn('config', '--get', 'user.name').trim(), 'Persona de Prueba')
+        await rm(hook)
+        // Allowed: exactly one commit with the requested message; hooks (none here) run natively with no extra authorization.
+        assert(await autoApproval('git commit -m "feat: confirmado"', true))
+        assert.equal(commits(), 2); assert.equal(gitIn('log', '-1', '--format=%s').trim(), 'feat: confirmado'); assert.equal(staged(), '')
+        await rm(path.join(secondRoot, '.git'), { recursive: true, force: true }); await rm(path.join(secondRoot, 'nuevo.txt'))
         const hugeId = randomUUID()
         fixtureCalls = [{ name: 'powershell', args: { command: 'Set-Content -Path huge.txt -Value ok # ' + 'x'.repeat(25000) } }]
         await code.request({ ...value, id: hugeId, scope: { ...codeScope, mode: 'Manual' } })

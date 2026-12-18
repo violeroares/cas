@@ -104,9 +104,9 @@ const DANGEROUS_KEYS: readonly RegExp[] = [
   /^extensions\.worktreeconfig$/, /^submodule\..+\.update$/, /^core\.sparsecheckout$/,
 ]
 
-interface GitRun { code: number | null; stdout: string; truncated: boolean }
+export interface GitRun { code: number | null; stdout: string; truncated: boolean }
 
-function runGit(executable: string, protection: ExecutionProtection, cwd: string, args: string[], signal: AbortSignal | undefined, maxBytes = 1_048_576, timeoutMs = 6000): Promise<GitRun | undefined> {
+export function runGit(executable: string, protection: ExecutionProtection, cwd: string, args: string[], signal: AbortSignal | undefined, maxBytes = 1_048_576, timeoutMs = 6000): Promise<GitRun | undefined> {
   return new Promise(resolve => {
     if (signal?.aborted) { resolve(undefined); return }
     let child: ReturnType<typeof spawn>
