@@ -4,11 +4,13 @@ import { LOCAL_ENVIRONMENT_ID, type ExecutionSelection, type WorkspaceSelection 
 import type { ExecutionProtection } from './execution-protection'
 import { createLocalFileTools } from './local-file-tools'
 import { localProcessSupervisor } from './local-process-tools'
+import { powerShellClassifier } from './powershell-policy'
 import type { workspaces } from './workspaces'
 
 /** Main-owned preparation and lifecycle. Consumers explicitly select available tools. */
 export function localExecutionService(protection: ExecutionProtection) {
   const processes = localProcessSupervisor(protection)
+  const classifier = powerShellClassifier(protection)
   const sessions = new Map<string, symbol>()
   const closingSessions = new Set<string>()
   let closing = false
@@ -41,7 +43,7 @@ export function localExecutionService(protection: ExecutionProtection) {
         const tools = [defineTool({ ...read, defaultActive: false }), defineTool({ ...write, defaultActive: false }),
           defineTool({ ...edit, defaultActive: false }), defineTool({ ...ls, defaultActive: false }),
           defineTool({ ...find, defaultActive: false }), defineTool({ ...shell, defaultActive: false })] as const
-        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
+        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal) }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)
         throw error
@@ -53,12 +55,14 @@ export function localExecutionService(protection: ExecutionProtection) {
       if (closingSessions.has(sessionId)) throw new Error('La sesión ya está cerrando.')
       closingSessions.add(sessionId)
       sessions.delete(sessionId)
+      classifier.close(sessionId)
       try { await processes.closeSession(sessionId) }
       finally { closingSessions.delete(sessionId) }
     },
     async shutdown() {
       closing = true
       sessions.clear()
+      classifier.shutdown()
       await processes.shutdown()
     },
   }

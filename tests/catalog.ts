@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cleanUi } from '../electron/ui-state'
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, mkdir, writeFile, rm } from 'node:fs/promises'
 import { once } from 'node:events'
@@ -327,6 +328,12 @@ async function main() {
     db = openDatabase(profile)
     repo = repositories(db)
     assert.equal((repo.ui() as any).defaults.model, model.id)
+    // Code remembers its last permission mode independently of Chat's default.
+    assert.equal((cleanUi({ prefs: { codePermission: 'Plan' } }) as any).prefs.codePermission, 'Plan')
+    assert.equal((cleanUi({ prefs: { codePermission: 'Omitir' } }) as any).prefs.codePermission, undefined)
+    repo.saveUi(cleanUi({ prefs: { codePermission: 'Manual' }, defaults: { perm: 'Automático' } }) as Record<string, unknown>)
+    assert.equal((repo.ui() as any).prefs.codePermission, 'Manual')
+    assert.equal((repo.ui() as any).defaults.perm, 'Automático')
     assert.equal((repo.ui() as any).prefs.modelEfforts[model.id], 'high')
     assert(repo.enabledModels().includes(model.id))
     assert(!(await readFile(path.join(profile, 'cas.sqlite'))).includes(Buffer.from(fakeKey)))

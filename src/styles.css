@@ -299,3 +299,9 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 /* Barra lateral y encabezado medidos sobre Claude Desktop */
 .sec{margin-bottom:4px}.sec .ib{color:var(--fg2)}.sgroup+.sgroup{margin-top:18px}
 .ctx{color:var(--fg)}.ctx .ib svg,.item .dots svg{stroke-width:2.6}
+/* Grupos de carpetas y entornos de Code: filtro y nueva sesión */
+.sec.grp{cursor:default;height:30px;gap:4px;margin-bottom:2px}.sec.grp .glabel{display:flex;align-items:center;gap:4px;flex:1;min-width:0;height:100%;text-align:left;color:inherit;font:inherit}.sec.grp .glabel:focus-visible{outline:none;text-decoration:underline}
+.sec.grp .more{opacity:0;width:24px;height:24px;flex:none}.sec.grp .more:last-child{margin-right:-7px}.sec.grp .more:focus-visible{outline:none;background:var(--pill)}
+.sec.grp:hover .more,.sec.grp.open .more,.sec.grp:focus-within .more{opacity:1}.sec.grp.open{background:var(--hover)}.sec.grp .more:hover:not(:disabled),.sec.grp .more.open{background:var(--pill)}@media (hover:none){.sec.grp .more{opacity:1}}
+/* Submenú de modo de permisos de Code, más ancho como en Claude Desktop */
+.msub[style*="width: 385px"]{max-width:385px}

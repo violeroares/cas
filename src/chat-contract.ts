@@ -21,7 +21,7 @@ export interface CodeScope { folderIds: string[]; workspaceId?: string; mode: Co
 export type AgentScope = ChatScope | CodeScope
 export type AgentKind = 'chat' | 'code'
 export const codePermissionMode = (mode: unknown): CodePermissionMode => mode === 'Aceptar ediciones' || mode === 'Plan' || mode === 'Manual' ? mode : 'Automático'
-export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string }
+export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string; requestedCommand?: string }
 export const chatPermissionMode = (mode: unknown): ChatPermissionMode => mode === 'Manual' ? 'Manual' : 'Automático'
 
 export type ChatTitleSource = 'provisional' | 'generated' | 'manual'

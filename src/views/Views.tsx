@@ -165,13 +165,13 @@ export function ConvView({ id }: { id: string }) {
             </>}
           </div>}
         </div>})}
-      {live && chat.approval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => void decideChatApproval(id, chat.approval!.token, accept, kind).then(ok => { if (!ok) toast('La aprobación ya no está vigente.') })} />}
+      {live && chat.approval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => void decideChatApproval(id, chat.approval!.token, accept, kind).then(ok => { if (!ok) toast('La aprobación ya no está vigente.') })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {live && chat.execution && <ExecutionStatus {...chat.execution} />}
     </div></div>
     <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
       onAttachmentSubmit={realCapable ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />
-      <div className="foot">{c.kind === 'code' ? <span className="fl"><span>{live ? 'Respuestas de Pi' : 'Simulado'}</span><CodeFoot c={c} busy={busy} /></span> : <span>{live ? 'Respuestas de Pi' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} pending={live} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
+      <div className="foot">{c.kind === 'code' ? <span className="fl">{!live && <span>Simulado</span>}<CodeFoot c={c} busy={busy} /></span> : <span>{live ? 'CAS es una IA y puede cometer errores' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} pending={live} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
 
 export function Projects() {

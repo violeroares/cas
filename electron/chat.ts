@@ -48,7 +48,7 @@ export function chatService(
     for (const entry of manager.getEntries()) {
       if (!entry.parentId || !descendants.has(entry.parentId)) continue
       descendants.add(entry.id)
-      if (entry.type === 'message' && entry.message.role === 'toolResult' && ['write', 'edit'].includes(entry.message.toolName)) return true
+      if (entry.type === 'message' && entry.message.role === 'toolResult' && ['write', 'edit', 'powershell'].includes(entry.message.toolName)) return true
     }
     return false
   }
@@ -170,7 +170,7 @@ export function chatService(
       } else approved.delete(request.id)
       if (request.action === 'send') titles.initialize(manager, text)
       const permissionMode = request.scope?.mode ?? 'Automático'
-      const tools = prepared ? (kind === 'code' && permissionMode !== 'Plan' && request.action !== 'retry' ? prepared.tools.slice(0, 5) : [prepared.tools[0], prepared.tools[3], prepared.tools[4]]) : []
+      const tools = prepared ? (kind === 'code' && permissionMode !== 'Plan' && request.action !== 'retry' ? prepared.tools.slice(0, 6) : [prepared.tools[0], prepared.tools[3], prepared.tools[4]]) : []
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
       settingsManager.setCompactionEnabled(false)
@@ -185,7 +185,7 @@ export function chatService(
         resourceLoader: {
           getExtensions: () => extensions,
           getSkills: empty, getPrompts: empty, getThemes: empty, getAgentsFiles: () => ({ agentsFiles: [] }),
-          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. Terminal, Git and worktree execution are unavailable.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
+          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. You can run Windows PowerShell commands with the powershell tool inside the authorized roots; read their output and continue working from the results. Git and worktree operations are not yet offered as dedicated tools.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
           getSystemPromptSource: () => undefined, getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
           extendResources: () => {}, reload: async () => {},
         },
@@ -212,10 +212,17 @@ export function chatService(
           const name = context.toolCall.name
           if (!tools.some(tool => tool.name === name)) return { block: true, reason: 'Herramienta no autorizada.' }
           try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
-          if (permissionMode === 'Manual' && (kind === 'code' || !allowed.has(name))) {
+          // Aceptar ediciones: PowerShell runs without asking only when its syntax tree is verifiably read-only.
+          const askCommand = kind === 'code' && permissionMode === 'Aceptar ediciones' && name === 'powershell' &&
+            !await prepared!.commands.readOnly(context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : '',
+              AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
+          if (permissionMode === 'Manual' && (kind === 'code' || !allowed.has(name)) || askCommand) {
             setPhase('authorization')
             const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
               ? context.args.path : undefined
+            const requestedCommand = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string'
+              ? context.args.command : undefined
+            if (requestedCommand && requestedCommand.length > 20000) return { block: true, reason: 'El comando es demasiado largo para revisarlo completo antes de autorizarlo. Dividilo en pasos más cortos.' }
             const token = randomUUID()
             const accepted = await new Promise<boolean>(resolve => {
               const finish = (accept: boolean) => {
@@ -231,7 +238,7 @@ export function chatService(
               run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
               signal?.addEventListener('abort', cancelApproval, { once: true })
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
-              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath } })
+              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand } })
             })
             if (!accepted) return { block: true, reason: 'El usuario denegó la herramienta.' }
             try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
@@ -365,7 +372,7 @@ export function chatService(
       if (outputLimit) return complete({ error: 'La respuesta alcanzó el límite de salida del modelo.' })
       if (!receivedText) return complete({ error: 'El modelo no devolvió texto.' })
       const reply = complete({}, true)
-      if (kind === 'chat') titles.schedule(manager, resolution.runtime, resolution.model, messagesFor(manager).find(message => message.role === 'user')?.text ?? text)
+      titles.schedule(manager, resolution.runtime, resolution.model, messagesFor(manager).find(message => message.role === 'user')?.text ?? text)
       return reply
     } catch (error) {
       if (manager && retryEntry && previousLeaf) finishRetry(manager, previousLeaf)
