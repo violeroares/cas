@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Icon } from '../icons'
 import { Toggle } from './ui'
+import { headLabel, useGit } from '../git'
 import { getState, isNarrow, openMenu, openModal, panelVisible, setPref, toast, useS } from '../store'
 
 const SECTIONS = ['Objetivo', 'Uso', 'Conectores', 'Resultados', 'Cambios', 'Servidores', 'Tareas en segundo plano']
@@ -15,32 +16,39 @@ function Sec({ id, value, children }: { id: string; value?: React.ReactNode; chi
   const col = useS(s => (s.prefs.actCollapsed ?? []).includes(id))
   const flip = () => setPref('actCollapsed', col ? arr('actCollapsed').filter(x => x !== id) : [...arr('actCollapsed'), id])
   return <section className={'asec' + (col ? ' col' : '')}>
-    <button className="ahd" onClick={flip} onContextMenu={e => { e.preventDefault(); showMenu(e.currentTarget) }} aria-expanded={!col}><span>{id}</span>{col && <Icon n="chevR" s={13} />}{col && <span className="aval">{value}</span>}</button>
+    <button className="ahd" onClick={flip} onContextMenu={e => { e.preventDefault(); showMenu(e.currentTarget) }} aria-expanded={!col}><span>{id}</span><Icon n={col ? 'chevR' : 'chevD'} s={13} className={col ? undefined : 'ahv'} />{col && <span className="aval">{value}</span>}</button>
     {!col && children}</section>
 }
 const Bar = ({ label, pct, sub, hot }: { label: string; pct?: number; sub: string; hot?: boolean }) => <div className="abar"><div className="ar"><span>{label}</span><span>{pct === undefined ? '—' : pct + '%'}</span></div><div className="trk"><i style={{ width: (pct ?? 0) + '%', background: hot ? '#c2312d' : 'var(--toggle)' }} /></div><div className="asub">{sub}</div></div>
 
 export function Activity({ cid }: { cid: string }) {
   const open = useS(s => !!s.prefs.actOpen); const pv = useS(panelVisible); const nar = useS(s => isNarrow(s)); const pw = useS(s => s.panel.w)
-  const c = useS(s => s.convs.find(x => x.id === cid)); const hidden = useS(s => (s.prefs.actHidden ?? []) as string[]); const remote = useS(s => !!s.prefs.actRemote)
+  // `useS` caches by store state: a selector that depends on `cid` would stay stale when only the prop changes.
+  const convs = useS(s => s.convs); const c = convs.find(x => x.id === cid); const hidden = useS(s => (s.prefs.actHidden ?? []) as string[]); const remote = useS(s => !!s.prefs.actRemote)
   const pop = pv || nar
+  // Hooks go before the early return below: the panel opens and closes without changing the hook order.
+  const git = useGit(open && c?.runtime === 'pi' ? c : undefined, { diff: true })
   useEffect(() => { if (!open || !pop) return; const f = (e: MouseEvent) => { const t = e.target as HTMLElement; if (!t.closest('.act') && !t.closest('[aria-label="Panel de actividad"]') && !t.closest('.menu')) setPref('actOpen', false) }; addEventListener('mousedown', f); return () => removeEventListener('mousedown', f) }, [open, pop])
   if (!open || !c) return null
   const show = (n: string) => !hidden.includes(n)
   const folder = c.env ?? 'proyecto'
   // Sesiones de Pi: datos reales de la sesión; las cifras que CAS todavía no mide se muestran como desconocidas.
   const live = c.runtime === 'pi'
+  const branch = live ? headLabel(git.status) : c.branch ?? 'main'
   const parent = live && c.folder ? c.folder.replace(/[\\/][^\\/]*[\\/]?$/, '') || c.folder : undefined
   const na = '—'
+  // Cambios: datos reales de Git contra HEAD (staged y unstaged) más las líneas de archivos nuevos sin seguimiento. Los binarios o archivos no legibles no se cuentan.
+  const changes = live && git.status && git.diff ? git.diff.files.reduce((t, f) => ({ added: t.added + (f.added ?? 0), removed: t.removed + (f.removed ?? 0) }), { added: git.diff.untrackedAdded, removed: 0 }) : undefined
+  const stat = changes && <span className="dstat"><span className="pl">+{changes.added.toLocaleString('en-US')}</span> <span className="mi">−{changes.removed.toLocaleString('en-US')}</span></span>
   return <aside className={'act' + (pop ? ' pop' : '')} style={pop ? { right: (pv && !nar ? pw : 0) + 12 } : undefined} aria-label="Actividad de la sesión">
     <Sec id="Entorno" value={folder}>
-      {c.where === 'Nube' ? <div className="actrow"><Icon n="cube" s={17} /><span className="t">{folder}</span><button className="ib" aria-label="Configurar entorno" onClick={() => openModal({ k: 'settings', s: 'Entorno' } as any)}><Icon n="gear2" s={16} /></button></div>
-        : <div className="actrow"><Icon n="laptop" s={17} /><span className="t">Local</span><button className="ulink" disabled={live || undefined} onClick={live ? undefined : () => toast('Entorno guardado')}>Guardar</button></div>}
-      <div className="actrow"><Icon n="folder" s={17} /><span className="t" title={live ? c.folder : undefined}>{folder} {(!live || parent) && <small>· {live ? parent : 'C:\\Users\\…\\repos'}</small>}</span></div>
-      {(!live || c.branch) && <div className="actrow"><Icon n="branch" s={17} /><span className="t">{c.branch ?? 'main'}</span></div>}
-      <button className="actrow" disabled={live || undefined} onClick={live ? undefined : () => toast('Instrucciones de la sesión (simulado)')}><Icon n="edit" s={17} /><span className="t">Instrucciones</span><small className="r">Agregar</small></button>
-      <button className="actrow" disabled={live || undefined} onClick={live ? undefined : () => toast('Memoria de la sesión (simulado)')}><Icon n="brain" s={17} /><span className="t">Memoria</span></button>
-      <div className="actrow"><Icon n="laptop" s={17} /><span className="t">Remote Control</span><Toggle on={!live && remote} disabled={live} onChange={v => setPref('actRemote', v)} /></div>
+      {c.where === 'Nube' ? <div className="actrow"><Icon n="cube" s={19} /><span className="t">{folder}</span><button className="ib" aria-label="Configurar entorno" onClick={() => openModal({ k: 'settings', s: 'Entorno' } as any)}><Icon n="gear2" s={16} /></button></div>
+        : <div className="actrow"><Icon n="laptop" s={19} /><span className="t">Local</span><button className="ulink" disabled={live || undefined} onClick={live ? undefined : () => toast('Entorno guardado')}>Guardar</button></div>}
+      <div className="actrow"><Icon n="folder" s={19} /><span className="t" title={live ? c.folder : undefined}>{folder} {(!live || parent) && <small>· {live ? parent : 'C:\\Users\\…\\repos'}</small>}</span></div>
+      {branch && <div className="actrow"><Icon n="branch" s={19} /><span className="t">{branch}</span></div>}
+      <button className="actrow" disabled={live || undefined} onClick={live ? undefined : () => toast('Instrucciones de la sesión (simulado)')}><Icon n="edit" s={19} /><span className="t">Instrucciones</span><small className="r">Agregar</small></button>
+      <button className="actrow" disabled={live || undefined} onClick={live ? undefined : () => toast('Memoria de la sesión (simulado)')}><Icon n="brain" s={19} /><span className="t">Memoria</span></button>
+      <div className="actrow"><Icon n="laptop" s={19} /><span className="t">Remote Control</span><Toggle on={!live && remote} disabled={live} onChange={v => setPref('actRemote', v)} /></div>
     </Sec>
     {show('Uso') && <Sec id="Uso" value={live ? na : <>97% <span className="uring" /></>}>
       <div className="aln"><span>Límites de uso del plan · Pro</span><button onClick={() => openModal({ k: 'settings', s: 'Uso' } as any)}>Ver todo <Icon n="fwd" s={12} /></button></div>
@@ -51,5 +59,8 @@ export function Activity({ cid }: { cid: string }) {
     </Sec>}
     {show('Conectores') && <Sec id="Conectores" value={live ? na : 'Conectados: 1'}>{live ? <div className="actrow"><span className="t" style={{ color: 'var(--muted)' }}>{na}</span></div>
       : <div className="actrow"><span className="av2">M</span><span className="t">Melodya PostgreSQL Audit (read-only)</span></div>}</Sec>}
+    {show('Cambios') && changes && <Sec id="Cambios" value={stat}>
+      <div className="actrow chg"><Icon n="diff" s={22} /><span className="t" title={c.folder}><span className="rn">{folder}</span>{stat}</span><button className="btn prb" disabled aria-label="Crear PR (pendiente)">Crear PR<i /><Icon n="chevD" s={12} /></button></div>
+    </Sec>}
   </aside>
 }

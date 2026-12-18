@@ -3,6 +3,7 @@ import type { AttachmentCopy, ChatBridge, ChatDelta } from '../src/chat-contract
 import type { PersistenceBridge } from '../src/persistence-contract'
 import type { ProfileAvatarBridge } from '../src/profile-contract'
 import type { CatalogBridge, CatalogReply } from '../src/catalog-contract'
+import type { GitBridge } from '../src/git-contract'
 import type { EnvironmentBridge, FolderTrustChallenge, FolderTrustDecision } from '../src/environment-contract'
 
 const persist: PersistenceBridge = request => ipcRenderer.invoke('persistence:request', request)
@@ -31,6 +32,12 @@ contextBridge.exposeInMainWorld('desktop', {
     const receive = () => listener()
     ipcRenderer.on('environment:trust-changed', receive)
     return () => ipcRenderer.removeListener('environment:trust-changed', receive)
+  },
+  git: ((request) => ipcRenderer.invoke('git:request', request)) satisfies GitBridge,
+  onGitChanged: (listener: () => void) => {
+    const receive = () => listener()
+    ipcRenderer.on('git:changed', receive)
+    return () => ipcRenderer.removeListener('git:changed', receive)
   },
   chat: ((request) => ipcRenderer.invoke('chat:request', request)) satisfies ChatBridge,
   code: ((request) => ipcRenderer.invoke('code:request', request)) satisfies ChatBridge,

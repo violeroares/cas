@@ -4,6 +4,7 @@ import { pickLocalFolder, resolveWorkspaceSelection, workspaceOperation } from '
 import { savedEnvs, THIS_COMPUTER } from './EnvParts'
 import type { Conv, MenuItem } from '../types'
 import type { WorkspaceSelection } from '../environment-contract'
+import { headLabel, useGit } from '../git'
 import './code-session.css'
 
 // Selectores del pie de una sesión de Code: carpeta o entorno, dónde se ejecuta y rama.
@@ -12,6 +13,10 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   const envs = useS(s => s.prefs.envs ?? []) as ReturnType<typeof savedEnvs>
   const workspace = c.workspaceId ? envs.find(env => env.id === c.workspaceId) : undefined
   const label = c.env ?? 'proyecto'
+  // Sesiones reales: la rama sale de Git. Sin repositorio o sin datos confirmados no se muestra ninguna rama.
+  const live = c.runtime === 'pi'
+  const git = useGit(live ? c : undefined, { branches: true })
+  const branch = live ? headLabel(git.status) : c.branch ?? 'main'
   const folderIds = c.folderIds ?? (c.folderId ? [c.folderId] : [])
   const open = (el: HTMLButtonElement, items: MenuItem[], w: number) => {
     el.classList.add('open'); openMenu(el, items, w, true)
@@ -54,13 +59,13 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
 
   const branchMenu = (e: React.MouseEvent<HTMLButtonElement>) => open(e.currentTarget, [
     { label: 'Cambiar rama', trail: 'Se lo pide a CAS', submenuWidth: 360, items: [{ search: true, label: 'Buscar ramas…' },
-      ...(c.branch ? [{ label: c.branch, find: true, checked: true, disabled: true }] : [])] },
-    { label: 'Copiar nombre de rama', disabled: !c.branch, onClick: () => c.branch && copy(c.branch, 'Nombre de rama copiado') },
+      ...(live ? (git.branches ?? []).filter(item => !item.remote).map(item => ({ label: item.name, find: true, checked: item.current, disabled: true })) : c.branch ? [{ label: c.branch, find: true, checked: true, disabled: true }] : [])] },
+    { label: 'Copiar nombre de rama', disabled: !branch, onClick: () => branch && copy(branch, 'Nombre de rama copiado') },
   ], 330)
 
   return <span className="fl code-foot">
     <button className="fsel" onClick={folderMenu} title={c.folder}><Icon n={workspace ? 'cube' : 'folder'} s={15} />{label}</button>
     <button className="fsel" onClick={whereMenu}><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</button>
-    <button className="fsel" onClick={branchMenu}><Icon n="branch" s={15} />{c.branch ?? 'main'}</button>
+    {branch && <button className="fsel" onClick={branchMenu}><Icon n="branch" s={15} />{branch}</button>}
   </span>
 }

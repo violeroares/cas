@@ -19,6 +19,9 @@ import { folderConfirmation } from './folder-confirmation'
 import { localExecutionService } from './local-execution'
 import { encryptedCredentials } from './credentials'
 import { executionProtection } from './execution-protection'
+import { gitService } from './git-service'
+import { gitWatcher } from './git-watch'
+import { gitController } from './git-ipc'
 const __dirname = import.meta.dirname
 const appPage = path.join(__dirname, '../dist/index.html')
 const devPage = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined
@@ -53,6 +56,11 @@ const getCredentials = () => {
 }
 const protection = executionProtection(profilePath, getCredentials)
 const processes = localExecutionService(protection)
+const git = gitService(protection)
+const gitChanges = gitWatcher(() => {
+  if (!closing && win && !win.isDestroyed() && !win.webContents.isDestroyed()) { try { win.webContents.send('git:changed') } catch { /* Renderer no longer available. */ } }
+})
+let gitIpc: ReturnType<typeof gitController> | undefined
 let folderSelectionGeneration = 0
 function cancelFolderSelection() {
   folderSelectionGeneration++
@@ -180,6 +188,11 @@ ipcMain.handle('profile:avatar', async (event, input: unknown) => {
     }, active)
   } finally { pickingAvatar = false }
 })
+ipcMain.handle('git:request', (event, value: unknown) => {
+  if (closing || !trusted(event) || !spaces) return { error: 'Solicitud de Git inválida.' }
+  gitIpc ??= gitController(spaces, git, gitChanges)
+  return gitIpc.request(value)
+})
 ipcMain.handle('environment:request', (event, value: unknown) => {
   if (closing || !trusted(event) || !repo || !folders || !win) return { error: 'Solicitud de entorno inválida.' }
   return environmentRequest(value, folders, folderDialogs(win), spaces)
@@ -261,6 +274,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   if (closing) return
   closing = true
+  gitChanges.stop(); git.close()
   cancelFolderSelection()
   void cancelCatalogLogin()
   void Promise.all([drainRenderer(), processes.shutdown()]).then(async () => {

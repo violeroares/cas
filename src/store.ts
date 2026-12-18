@@ -94,6 +94,10 @@ export function set(p: Partial<State> | ((s: State) => Partial<State>)) {
   subs.forEach(f => f())
 
 }
+// WARNING: the result is cached by store state, not by selector. A selector that reads props or other values captured from the component
+// (an id, a conversation, a project...) returns the previous value when only those inputs change, because the store itself did not change.
+// Select the whole collection and look the item up during render, or give the component a `key` (as ConvView, ProjectView and ProjectPanel do).
+// Tech debt: revisit this hook (see ROADMAP).
 export function useS<T>(sel: (s: State) => T): T {
   const c = useRef<{ s: State; v: T } | null>(null)
   const get = () => {
