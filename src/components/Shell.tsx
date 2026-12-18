@@ -33,7 +33,7 @@ export function Titlebar() {
       {!isProj && !isPage && <div className="tb-right">
         {s.mode === 'code' && !s.narrow && !s.panel && <button className="link" onClick={() => openModal({ k: 'whatsnew' })}>Novedades</button>}
         {s.view.n === 'conv' && s.mode === 'code' && <button className="ib" style={{ width: 'auto', padding: '0 8px', gap: 6, display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }} onClick={() => openModal({ k: 'share', id: (s.view as any).id })}><Icon n="share" s={15} />{!s.narrow && 'Compartir'}</button>}
-        {s.view.n === 'conv' && (s.mode === 'code' ? <IB icon="list" tip="Panel de actividad" on={act && conv?.runtime !== 'pi'} disabled={conv?.runtime === 'pi'} onClick={actToggle} /> : <IB icon="list" tip="Esquema de la conversación" onClick={() => toast('Esquema de la conversación')} />)}{s.view.n === 'home' && s.mode === 'chat' && <IB icon="user" tip="Chat temporal" onClick={() => toast('Chat temporal activado')} />}
+        {s.view.n === 'conv' && (s.mode === 'code' ? <IB icon="list" tip="Panel de actividad" on={act} onClick={actToggle} /> : <IB icon="list" tip="Esquema de la conversación" onClick={() => toast('Esquema de la conversación')} />)}{s.view.n === 'home' && s.mode === 'chat' && <IB icon="user" tip="Chat temporal" onClick={() => toast('Chat temporal activado')} />}
         <IB icon="panelR" tip={s.panel ? 'Ocultar panel lateral' : 'Mostrar panel lateral'} kbd="Ctrl+." on={s.panel} onClick={() => togglePanel()} tipr />
       </div>}
     </div>
@@ -41,8 +41,8 @@ export function Titlebar() {
     {title && !s.drawer && <div className={'ctx' + (conv?.kind === 'chat' ? ' chat-context' : '')} style={{ left: ctxLeft, ...(s.narrow ? { right: 260, maxWidth: 'none' } : {}) }}>
       {s.docked && <span style={{ position: 'absolute', left: -20, top: 12, bottom: 12 }} />}
       {proj && <PIcon p={proj} s={26} />}<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', color: proj ? 'var(--fg)' : undefined }}>{title}</span>
-      {proj && <button className="ib" aria-label="Opciones del proyecto" style={{ color: "var(--muted)" }} onClick={e => openMenu(e.currentTarget, [{ icon: "pin", label: proj.pinned ? "Desfijar" : "Fijar", onClick: () => updateProject(proj.id, { pinned: !proj.pinned }) }, { icon: "gear2", label: "Configuración del proyecto", onClick: () => openModal({ k: "projectEdit", id: proj.id, s: "General" }) }, { sep: true }, { icon: "trash", label: "Eliminar", danger: true, onClick: () => openModal({ k: "delete", id: proj.id, what: "project" }) }], 240)}><Icon n="more" s={15} /></button>}
-      {conv && <button className="ib" aria-label="Opciones" style={{ color: 'var(--muted)' }} onClick={e => convMenu(e, conv)}><Icon n="more" s={15} /></button>}
+      {proj && <button className="ib" aria-label="Opciones del proyecto" style={{ color: "var(--fg)" }} onClick={e => openMenu(e.currentTarget, [{ icon: "pin", label: proj.pinned ? "Desfijar" : "Fijar", onClick: () => updateProject(proj.id, { pinned: !proj.pinned }) }, { icon: "gear2", label: "Configuración del proyecto", onClick: () => openModal({ k: "projectEdit", id: proj.id, s: "General" }) }, { sep: true }, { icon: "trash", label: "Eliminar", danger: true, onClick: () => openModal({ k: "delete", id: proj.id, what: "project" }) }], 240)}><Icon n="more" s={15} /></button>}
+      {conv && <button className="ib" aria-label="Opciones" style={{ color: 'var(--fg)' }} onClick={e => convMenu(e, conv)}><Icon n="more" s={15} /></button>}
     </div>}
   </>
 }
@@ -74,7 +74,7 @@ export function Sidebar() {
   const pinnedProj = !code ? s.projects.filter(p => p.pinned) : []
   const list = s.convs.filter(c => c.kind === (code ? 'code' : 'chat') && !c.pinned && !c.archived).sort((a, b) => b.updated - a.updated)
   const groups = code ? ENV_GROUPS(list) : []
-  const sec = (k: string, label: string, right?: React.ReactNode) => <button className="sec" onClick={() => set(x => ({ collapsed: { ...x.collapsed, [k]: !x.collapsed[k] } }))}>{label}<Icon n={s.collapsed[k] ? 'chevR' : 'chevD'} s={11} /><span className="sp" />{right}</button>
+  const sec = (k: string, label: string, right?: React.ReactNode) => <button className="sec" onClick={() => set(x => ({ collapsed: { ...x.collapsed, [k]: !x.collapsed[k] } }))}>{label}<Icon n={s.collapsed[k] ? 'chevR' : 'chevD'} s={13} /><span className="sp" />{right}</button>
   return <>
     {narrow && <div className="scrim" onMouseDown={() => set({ drawerOpen: false })} />}
     <aside className={'sidebar' + (narrow ? ' drawer' : '')} style={{ width: narrow ? Math.min(390, innerWidth * 0.85) : s.sidebarW }} aria-label="Barra lateral">
@@ -91,12 +91,12 @@ export function Sidebar() {
       </nav>
       <div className="sb-scroll">
         {sec('pinned', 'Fijados')}
-        {!s.collapsed.pinned && <>{pinnedProj.map(p => <button key={p.id} className="item" onClick={() => go({ n: 'project', id: p.id })}><Icon n="projects" s={15} style={{ color: 'var(--green)' }} /><span className="t">{p.name}</span></button>)}{pinned.map(c => <Item key={c.id} c={c} on={v.n === 'conv' && v.id === c.id} sm={code} />)}</>}
-        <div style={{ height: 14 }} />
-        {code ? groups.map(([env, cs]) => <div key={env}>
-          <button className="sec" style={{ color: 'var(--fg)', fontWeight: 400, fontSize: 13 }} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}>{env}<Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={11} /></button>
+        {!s.collapsed.pinned && <>{pinnedProj.map(p => <button key={p.id} className="item" onClick={() => go({ n: 'project', id: p.id })}><Icon n="projects" s={17} style={{ color: 'var(--green)' }} /><span className="t">{p.name}</span></button>)}{pinned.map(c => <Item key={c.id} c={c} on={v.n === 'conv' && v.id === c.id} sm={code} />)}</>}
+        <div style={{ height: 20 }} />
+        {code ? groups.map(([env, cs]) => <div key={env} className="sgroup">
+          <button className="sec" style={{ color: 'var(--fg)', fontWeight: 400, fontSize: 13 }} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}>{env}<Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
           {!s.collapsed['g' + env] && cs.map(c => <Item key={c.id} c={c} sm indent on={v.n === 'conv' && v.id === c.id} />)}</div>)
-          : <>{sec('recents', 'Recientes', <span className="ib" style={{ width: 24, height: 24 }} role="button" aria-label="Filtrar" onClick={e => { e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, [{ label: 'Todos los chats', checked: true }, { label: 'Solo proyectos' }, { label: 'Favoritos' }], 200) }}><Icon n="filter" s={14} /></span>)}
+          : <>{sec('recents', 'Recientes', <span className="ib" style={{ width: 24, height: 24 }} role="button" aria-label="Filtrar" onClick={e => { e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, [{ label: 'Todos los chats', checked: true }, { label: 'Solo proyectos' }, { label: 'Favoritos' }], 200) }}><Icon n="filter" s={17} /></span>)}
             {!s.collapsed.recents && <>{list.slice(0, 5).map(c => <Item key={c.id} c={c} on={v.n === 'conv' && v.id === c.id} />)}<button className="viewall" onClick={() => openModal({ k: 'search', tab: 'Sesiones' })}>Ver todo</button></>}</>}
       </div>
       <div className="sb-foot">

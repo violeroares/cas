@@ -296,3 +296,6 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .pc .tg { flex: none; }
 .pc-filters select.input { width: auto; flex: 0 1 auto; }
 .model-select { display: inline-flex; align-items: center; gap: 6px; } .model-select .m { color: var(--muted); }
+/* Barra lateral y encabezado medidos sobre Claude Desktop */
+.sec{margin-bottom:4px}.sec .ib{color:var(--fg2)}.sgroup+.sgroup{margin-top:18px}
+.ctx{color:var(--fg)}.ctx .ib svg,.item .dots svg{stroke-width:2.6}

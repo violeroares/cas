@@ -1,0 +1,27 @@
+/* Selectores del pie de una sesión de Code (carpeta o entorno, Local y rama). */
+.foot .fl.code-foot{gap:4px;align-items:center}
+.foot .code-foot .fsel{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;margin-left:-2px;border-radius:7px;color:var(--fg);white-space:nowrap;font-size:inherit}
+.foot .code-foot .fsel svg{color:var(--muted)}
+.foot .code-foot .fsel:hover,.foot .code-foot .fsel.open{background:#e6e6e6}
+[data-theme=dark] .foot .code-foot .fsel:hover,[data-theme=dark] .foot .code-foot .fsel.open{background:#3a3a3a}
+
+/* Controles pendientes del panel de actividad y del panel de contexto: visibles, sin acción. */
+.act .actrow:disabled,.act .ulink:disabled{cursor:default}
+.ctxp .cx-ac button:disabled,.ctxp .cx-e:disabled,.ctxp .cx-f button:disabled{cursor:default;opacity:.55}
+.ctxp .cx-ac button:disabled:hover,.ctxp .cx-e:disabled:hover{background:none}
+
+/* Tamaños y espaciado medidos sobre Claude Desktop */
+.foot .code-foot .fsel svg{width:17px;height:17px;color:var(--fg)}
+.foot .ctxp{width:360px;font-size:13px;color:var(--fg)}
+.foot .ctxp h3{font-size:14px;color:var(--fg)}
+.foot .ctxp .cx-r,.foot .ctxp .cx-e{height:24px}
+.foot .ctxp .cx-l,.foot .ctxp .cx-f button{font-size:13px}
+.act .actrow{height:32px}
+.act .actrow>svg{color:var(--fg)}
+.act .asec{padding:6px 0 8px}
+.act .aln{margin:4px 0 10px}
+.act .abar{margin-bottom:10px}
+.act .ar,.act .ar2{font-size:13px}
+.act .trk{margin:6px 0}
+.act .asub2{margin:16px 0 6px}
+.act .ar2{height:25px}
