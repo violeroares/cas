@@ -1,5 +1,5 @@
-import { chatPermissionMode } from './chat-contract'
-import { sendChat, stopChat } from './chat-state'
+import { chatPermissionMode, provisionalChatTitle } from './chat-contract'
+import { onChatTitle, renameChat, sendChat, stopChat } from './chat-state'
 import { modelEffort, selectableModels } from './catalog'
 import { looksLikeChatImage, type ChatAttachment, type ChatUpload } from './chat-contract'
 import type { PersistenceBridge, UiState } from './persistence-contract'
@@ -137,6 +137,15 @@ export function togglePanel(tab?: PanelTab) {
   })
 }
 export function updateConv(id: string, p: Partial<Conv>) { set(s => ({ convs: s.convs.map(c => c.id === id ? { ...c, ...p } : c) })) }
+onChatTitle((id, title) => {
+  const current = getState().convs.find(c => c.id === id)
+  if (current && (current.titleSource !== 'manual' || title.titleSource === 'manual') && (current.title !== title.title || current.titleSource !== title.titleSource)) updateConv(id, title)
+})
+export async function renameConversation(id: string, title: string) {
+  const conversation = getState().convs.find(c => c.id === id)
+  if (conversation?.runtime !== 'pi') { updateConv(id, { title }); return }
+  if (!await renameChat(id, title)) toast('No se pudo cambiar el nombre de la conversación.')
+}
 export function createConv(kind: Kind, init: Partial<Conv> = {}) {
   const s = getState()
   const runtime = init.runtime ?? (kind === 'chat' ? (init.msgs?.length || init.projectId ? 'prototype' : 'pi') : undefined)
@@ -194,10 +203,8 @@ export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], att
   const restore = rejected ? () => rejected(id) : () => set(s => ({ drafts: { ...s.drafts, [id]: s.drafts[id] ? text + '\n\n' + s.drafts[id] : text } }))
   if (!sendChat(id, model.id, effort, text, uploads, attachments, restore, chatScope(c))) return false
   const now = new Date()
-  const title = c.title === 'Nueva conversación'
-    ? 'Chat · ' + now.toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-    : c.title
-  updateConv(id, { title, updated: now.getTime() })
+  const provisional = c.title === 'Nueva conversación' && c.titleSource !== 'manual' ? { title: provisionalChatTitle(text), titleSource: 'provisional' as const } : {}
+  updateConv(id, { ...provisional, updated: now.getTime() })
   return true
 }
 

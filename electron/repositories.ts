@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { transaction } from './database'
 import { modelIdentity, record, type WindowState } from '../src/persistence-contract'
 import type { CatalogModel } from '../src/catalog-contract'
+import type { ChatTitle } from '../src/chat-contract'
 import { workspaceState } from './workspaces'
 
 export type Endpoint = { id: string; name: string; url: string; kind: 'ollama' | 'lm-studio' | 'compatible' }
@@ -98,6 +99,16 @@ export function repositories(db: DatabaseSync) {
         mergeImported.run(JSON.stringify([...items.values()]), name)
       } else if (existing?.live === 0 && key === 'drafts') {
         mergeImported.run(JSON.stringify({ ...record(value), ...record(JSON.parse(String(existing.value))) }), name)
+      } else if (!importing && key === 'convs' && Array.isArray(value)) {
+        // Main publishes session titles. A queued renderer snapshot must not overwrite a newer title.
+        const stored = getPref.get(name)
+        const previous = stored ? JSON.parse(String(stored.value)) as Record<string, unknown>[] : []
+        const prior = new Map(previous.map(item => [item.id, item]))
+        const merged = value.map(item => {
+          const current = prior.get(item.id)
+          return item.runtime === 'pi' && current?.titleSource ? { ...item, title: current.title, titleSource: current.titleSource } : item
+        })
+        pref.run(name, JSON.stringify(merged))
       } else pref.run(name, JSON.stringify(value))
     }
     if (Object.hasOwn(defaults, 'model')) {
@@ -133,7 +144,23 @@ export function repositories(db: DatabaseSync) {
   }
   const getChatFile = statement('SELECT filename FROM chat_sessions WHERE conversation_id = ?')
   const putChatFile = statement('INSERT INTO chat_sessions VALUES (?, ?) ON CONFLICT(conversation_id) DO UPDATE SET filename = excluded.filename')
+  const storedConversations = (): Record<string, unknown>[] => {
+    const row = getPref.get('state.convs')
+    return row ? JSON.parse(String(row.value)) : []
+  }
   return {
+    chatTitle(id: string) {
+      const item = storedConversations().find(item => item.id === id && item.runtime === 'pi')
+      return item && typeof item.title === 'string' ? { title: item.title, titleSource: item.titleSource } : undefined
+    },
+    setChatTitle(id: string, title: ChatTitle) {
+      const items = storedConversations()
+      const item = items.find(item => item.id === id && item.runtime === 'pi')
+      if (!item || item.titleSource === 'manual' && title.titleSource !== 'manual' ||
+          item.title === title.title && item.titleSource === title.titleSource) return
+      Object.assign(item, title)
+      putPref.run('state.convs', JSON.stringify(items))
+    },
     setProfileAvatar: (avatar: string | null) => { putPref.run('state.profileAvatar', JSON.stringify(avatar)) },
     chatFile: (id: string) => getChatFile.get(id)?.filename as string | undefined,
     setChatFile: (id: string, filename: string) => { putChatFile.run(id, filename) },
