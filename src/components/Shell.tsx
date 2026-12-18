@@ -97,9 +97,26 @@ function Item({ c, on, sm, indent }: { c: Conv; on: boolean; sm?: boolean; inden
   </div>
 }
 
+/** Full name of a session or group in the sidebar, shown beside the sidebar only when the visible text is cut off. */
+function useOverflowTip() {
+  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
+  return {
+    tip,
+    onMouseOver: (e: React.MouseEvent) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('.sgroup .item, .sgroup .glabel')
+      const label = row?.querySelector<HTMLElement>('.t, .gname')
+      if (!row || !label || label.scrollWidth <= label.clientWidth + 1) { setTip(null); return }
+      const side = row.closest('.sidebar')?.getBoundingClientRect(), box = row.getBoundingClientRect()
+      setTip({ text: label.textContent ?? '', x: (side?.right ?? box.right) + 8, y: box.top + box.height / 2 })
+    },
+    onMouseLeave: () => setTip(null),
+  }
+}
+
 export function Sidebar() {
   const s = useS(x => x); const docked = isDocked(s); const narrow = isNarrow(s)
   ;(window as any).__projects = s.projects
+  const overflowTip = useOverflowTip()
   if (!docked && !(narrow && s.drawerOpen)) return null
   const code = s.mode === 'code'; const v = s.view
   const name = profileName(s.prefs) || 'Usuario'
@@ -134,6 +151,7 @@ export function Sidebar() {
     const i = setInterval(() => { if (getState().menu?.anchor !== el) { header?.classList.remove('open'); el.classList.remove('open'); clearInterval(i) } }, 150)
   }
   return <>
+    {overflowTip.tip && <div className="ovf-tip" role="tooltip" style={{ left: overflowTip.tip.x, top: overflowTip.tip.y }}>{overflowTip.tip.text}</div>}
     {narrow && <div className="scrim" onMouseDown={() => set({ drawerOpen: false })} />}
     <aside className={'sidebar' + (narrow ? ' drawer' : '')} style={{ width: narrow ? Math.min(390, innerWidth * 0.85) : s.sidebarW }} aria-label="Barra lateral">
       <div className="sb-top"><div className="mode" role="tablist">
@@ -147,13 +165,13 @@ export function Sidebar() {
         <R icon="plugin" label="Plugins" to={{ n: 'plugins' }} />
         {code && <button className={'row' + (v.n === 'scheduled' ? ' on' : '')} onClick={e => openMenu(e.currentTarget, [{ icon: 'clock', label: 'Programadas', onClick: () => go({ n: 'scheduled' }) }, { icon: 'file', label: 'Archivadas', onClick: () => toast('Sin sesiones archivadas') }, { icon: 'sliders', label: 'Personalizar', onClick: () => openModal({ k: 'settings', s: 'Code' }) }], 220)}><Icon n="more" s={16} /><span className="lbl">Más</span></button>}
       </nav>
-      <div className="sb-scroll">
+      <div className="sb-scroll" onMouseOver={overflowTip.onMouseOver} onMouseLeave={overflowTip.onMouseLeave} onScroll={overflowTip.onMouseLeave}>
         {sec('pinned', 'Fijados')}
         {!s.collapsed.pinned && <>{pinnedProj.map(p => <button key={p.id} className="item" onClick={() => go({ n: 'project', id: p.id })}><Icon n="projects" s={17} style={{ color: 'var(--green)' }} /><span className="t">{p.name}</span></button>)}{pinned.map(c => <Item key={c.id} c={c} on={v.n === 'conv' && v.id === c.id} sm={code} />)}</>}
         <div style={{ height: 20 }} />
-        {code ? groups.map(([env, cs]) => <div key={env} className="sgroup">
-          <div className="sec grp" style={{ color: 'var(--fg)', fontWeight: 500, fontSize: 14 }}>
-            <button className="glabel" aria-expanded={!s.collapsed['g' + env]} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}>{env}<Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
+        {code ? groups.map(([env, cs]) => <div key={env} className={'sgroup' + (s.collapsed['g' + env] ? '' : ' open')}>
+          <div className="sec grp">
+            <button className="glabel" aria-expanded={!s.collapsed['g' + env]} title={env} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}><span className="gname">{env}</span><Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
             <button className="ib more" aria-label={'Opciones de ' + env} data-tip="Opciones" data-tipr="" onClick={e => groupMenu(e.currentTarget)}><Icon n="filter" s={17} /></button>
             <button className="ib more" aria-label={'Nueva sesión en ' + env} data-tip="Nueva sesión" data-tipr="" onClick={() => void startInGroup(cs[0])}><Icon n="plus" s={17} /></button>
           </div>

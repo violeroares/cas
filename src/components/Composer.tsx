@@ -2,6 +2,7 @@ import { ModelSelector } from './ModelSelector'
 import { ContextMeter } from './Context'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
+import { middleEllipsis } from '../middle-ellipsis'
 import { BRANCHES, PERMS, PLUGINS, SLASH } from '../data'
 import { getState, openMenu, openModal, set, setPref, stop, toast, updateConv, useS, type ChatDraftFile } from '../store'
 import { chatPermissionMode, codePermissionMode, looksLikeChatImage, chatTextExtension, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_TEXT_FILE_BYTES, MAX_CHAT_UPLOAD_BYTES,
@@ -362,7 +363,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : 'laptop'} s={16} />{src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
       <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} /></div>
       : <div className="selrow">
-        <button className="sel plain" onClick={projMenu} title={folderWarning}>{proj ?? (piChat && selectedIds.length ? `${src.folder?.split(/[\\/]/).pop() ?? 'Carpeta'}${selectedIds.length > 1 ? ' +' + (selectedIds.length - 1) : ''}` : selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? src.folder.split('\\').pop() : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
+        <button className="sel plain" onClick={projMenu} title={folderWarning ?? src.folder}>{proj ?? (piChat && selectedIds.length ? `${middleEllipsis(src.folder?.split(/[\\/]/).pop() ?? 'Carpeta')}${selectedIds.length > 1 ? ' +' + (selectedIds.length - 1) : ''}` : selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? middleEllipsis(src.folder.split('\\').pop() ?? '') : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
         <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />
         <button className="sel plain" onClick={e => openMenu(e.currentTarget, (piChat ? PERMS.filter(p => p.id === 'Manual' || p.id === 'Automático') : PERMS).map(p => ({ label: p.id, sub: piChat ? (p.id === 'Manual' ? 'Pregunta antes de utilizar una nueva herramienta' : 'Usa herramientas autorizadas automáticamente') : p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })), 300)}>{perm}</button></div>)}
   </>

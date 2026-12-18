@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import { Icon } from '../icons'
+import { abbreviatePath } from '../middle-ellipsis'
 import { Toggle } from './ui'
 import { headLabel, useGit } from '../git'
-import { getState, isNarrow, openMenu, openModal, panelVisible, setPref, toast, useS } from '../store'
+import { getState, isNarrow, openMenu, openModal, panelVisible, setPref, toast, togglePanel, useS } from '../store'
 
 const SECTIONS = ['Objetivo', 'Uso', 'Conectores', 'Resultados', 'Cambios', 'Servidores', 'Tareas en segundo plano']
 const arr = (k: string): string[] => getState().prefs[k] ?? []
@@ -39,12 +40,14 @@ export function Activity({ cid }: { cid: string }) {
   const na = '—'
   // Cambios: datos reales de Git contra HEAD (staged y unstaged) más las líneas de archivos nuevos sin seguimiento. Los binarios o archivos no legibles no se cuentan.
   const changes = live && git.status && git.diff ? git.diff.files.reduce((t, f) => ({ added: t.added + (f.added ?? 0), removed: t.removed + (f.removed ?? 0) }), { added: git.diff.untrackedAdded, removed: 0 }) : undefined
-  const stat = changes && <span className="dstat"><span className="pl">+{changes.added.toLocaleString('en-US')}</span> <span className="mi">−{changes.removed.toLocaleString('en-US')}</span></span>
+  const counts = changes && <><span className="dpl">+{changes.added.toLocaleString('en-US')}</span><span className="dmi">−{changes.removed.toLocaleString('en-US')}</span></>
+  const statText = changes && <span className="dstat plain">{counts}</span>
+  const stat = changes && <button type="button" className="dstat" data-tip="Abrir cambios" data-kbd="Ctrl+Mayús+D" data-tipup="" onClick={() => togglePanel('changes')}>{counts}</button>
   return <aside className={'act' + (pop ? ' pop' : '')} style={pop ? { right: (pv && !nar ? pw : 0) + 12 } : undefined} aria-label="Actividad de la sesión">
     <Sec id="Entorno" value={folder}>
       {c.where === 'Nube' ? <div className="actrow"><Icon n="cube" s={19} /><span className="t">{folder}</span><button className="ib" aria-label="Configurar entorno" onClick={() => openModal({ k: 'settings', s: 'Entorno' } as any)}><Icon n="gear2" s={16} /></button></div>
         : <div className="actrow"><Icon n="laptop" s={19} /><span className="t">Local</span><button className="ulink" disabled={live || undefined} onClick={live ? undefined : () => toast('Entorno guardado')}>Guardar</button></div>}
-      <div className="actrow"><Icon n="folder" s={19} /><span className="t" title={live ? c.folder : undefined}>{folder} {(!live || parent) && <small>· {live ? parent : 'C:\\Users\\…\\repos'}</small>}</span></div>
+      <div className="actrow"><Icon n="folder" s={19} /><span className="t loc" title={live ? c.folder : undefined}><span className="fname">{folder}</span>{(!live || parent) && <small className="floc">· {live ? abbreviatePath(parent!) : 'C:\\Users\\…\\repos'}</small>}</span></div>
       {branch && <div className="actrow"><Icon n="branch" s={19} /><span className="t">{branch}</span></div>}
       <button className="actrow" disabled={live || undefined} onClick={live ? undefined : () => toast('Instrucciones de la sesión (simulado)')}><Icon n="edit" s={19} /><span className="t">Instrucciones</span><small className="r">Agregar</small></button>
       <button className="actrow" disabled={live || undefined} onClick={live ? undefined : () => toast('Memoria de la sesión (simulado)')}><Icon n="brain" s={19} /><span className="t">Memoria</span></button>
@@ -59,7 +62,7 @@ export function Activity({ cid }: { cid: string }) {
     </Sec>}
     {show('Conectores') && <Sec id="Conectores" value={live ? na : 'Conectados: 1'}>{live ? <div className="actrow"><span className="t" style={{ color: 'var(--muted)' }}>{na}</span></div>
       : <div className="actrow"><span className="av2">M</span><span className="t">Melodya PostgreSQL Audit (read-only)</span></div>}</Sec>}
-    {show('Cambios') && changes && <Sec id="Cambios" value={stat}>
+    {show('Cambios') && changes && <Sec id="Cambios" value={statText}>
       <div className="actrow chg"><Icon n="diff" s={22} /><span className="t" title={c.folder}><span className="rn">{folder}</span>{stat}</span><button className="btn prb" disabled aria-label="Crear PR (pendiente)">Crear PR<i /><Icon n="chevD" s={12} /></button></div>
     </Sec>}
   </aside>

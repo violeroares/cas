@@ -1,4 +1,5 @@
 import { Icon } from '../icons'
+import { middleEllipsis } from '../middle-ellipsis'
 import { getState, go, openMenu, openModal, set, toast, updateConv, useS } from '../store'
 import { busyChatIds, useBusyChats } from '../chat-state'
 import { pickLocalFolder, resolveWorkspaceSelection, workspaceOperation } from '../environment'
@@ -78,7 +79,7 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   ], 330)
 
   return <span className="fl code-foot">
-    <button className="fsel" onClick={folderMenu} title={c.folder}><Icon n={workspace ? 'cube' : 'folder'} s={15} />{label}</button>
+    <button className="fsel" onClick={folderMenu} title={c.folder}><Icon n={workspace ? 'cube' : 'folder'} s={15} />{middleEllipsis(label)}</button>
     <button className="fsel" onClick={whereMenu}><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</button>
     {branch && <button className="fsel" onClick={branchMenu}><Icon n="branch" s={15} />{branch}</button>}
   </span>
