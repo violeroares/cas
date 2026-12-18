@@ -198,12 +198,13 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .ctxm,.foot .r .ctxm{width:26px;height:14px;padding:2px;border-radius:5px}.ctxm i{border-radius:3px}
 .ctxm::after{pointer-events:none}.ctxw{position:relative}.ctxm{position:relative}
 .panel.full{margin-top:0;height:auto;bottom:0}
-.act .ahd .ahv{opacity:0}.act .ahd:hover .ahv,.act .ahd:focus-visible .ahv{opacity:1}.act .dstat{font-size:13px;margin-left:12px}.act .dstat .pl{color:#1a7a2e}.act .dstat .mi{color:#b32d2d}[data-theme=dark] .act .dstat .pl{color:#5dd27a}[data-theme=dark] .act .dstat .mi{color:#ef6b6b}
-.act .chg .t{display:flex;align-items:center;white-space:nowrap}.act .dstat{white-space:nowrap;display:inline-flex;gap:6px;align-items:center}.act .chg .rn{color:var(--muted)}.act .btn.prb{height:30px;padding:0 8px 0 12px;gap:8px;color:var(--fg);cursor:default;opacity:1}.act .btn.prb:hover{filter:none}.act .btn.prb i{width:1px;height:16px;background:var(--bd);align-self:center}
+.act .ahd .ahv{opacity:0}.act .ahd:hover .ahv,.act .ahd:focus-visible .ahv{opacity:1}.act .dstat{font-size:13px;margin-left:12px}.act .dstat .dpl{color:#1a7a2e}.act .dstat .dmi{color:#b32d2d}[data-theme=dark] .act .dstat .dpl{color:#5dd27a}[data-theme=dark] .act .dstat .dmi{color:#ef6b6b}
+.act .chg .t{display:flex;align-items:center;white-space:nowrap;min-width:0;overflow:visible}.act .dstat{white-space:nowrap;display:inline-flex;gap:6px;align-items:center;flex:none;position:relative;margin-left:0;padding:2px 6px;margin-left:6px;border-radius:6px;background:transparent}.act .dstat:hover,.act .dstat:focus-visible{background:var(--pill)}.act .chg .rn{color:var(--muted);flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;margin-right:0}.act .btn.prb{flex:none}.act .btn.prb{height:26px;font-size:13px;padding:0 6px 0 10px;gap:7px;color:var(--fg);cursor:default;opacity:1}.act .btn.prb:hover{filter:none}.act .btn.prb i{width:1px;height:16px;background:var(--bd);align-self:center}
 .act.pop{width:310px;padding:12px 16px 10px}.act.pop .actrow{height:32px}.act.pop .asec{padding:4px 0 6px}.act.pop .ahd{padding:4px 0;min-height:27.6px}.act.pop .abar{margin-bottom:10px}.act.pop .trk{margin:6px 0}.act.pop .ar2{height:25px}.act.pop .asub2{margin:14px 0 4px}.act.pop .aln{margin:2px 0 10px}
 .ctxm,.foot .r .ctxm{width:24px;height:10px;padding:2px;border-radius:4px}.ctxm i{border-radius:2px}
 .comp-act .ib:not([aria-label="Opciones de dictado"]) svg{width:19px;height:19px}.lplus .ib svg{width:20px;height:20px}
 .actrow{padding:0}
+.actrow .t.loc{display:flex;align-items:baseline;gap:6px;min-width:0}.actrow .t.loc .fname{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.actrow .t.loc .floc{flex:none}
 .ib{padding:0}
 .tb{z-index:50}
 .pv-head .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -299,11 +300,15 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .pc-filters select.input { width: auto; flex: 0 1 auto; }
 .model-select { display: inline-flex; align-items: center; gap: 6px; } .model-select .m { color: var(--muted); }
 /* Barra lateral y encabezado medidos sobre Claude Desktop */
-.sec{margin-bottom:4px}.sec .ib{color:var(--fg2)}.sgroup+.sgroup{margin-top:18px}
+.sec{margin-bottom:4px}.sec .ib{color:var(--fg2)}.sgroup+.sgroup{margin-top:4px}.sgroup.open+.sgroup{margin-top:18px}.sgroup .item.small{font-size:15px;height:32px}.sgroup .item.indent{padding-left:11px}
+/* Títulos largos: se desvanecen en vez de cortarse con puntos suspensivos, y dejan libre el botón de acciones al pasar el cursor */
+.sgroup .item .t{text-overflow:clip;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}.sgroup .item:hover .t,.sgroup .item.on .t{margin-right:26px}
 .ctx{color:var(--fg)}.ctx .ib svg,.item .dots svg{stroke-width:2.6}
 /* Grupos de carpetas y entornos de Code: filtro y nueva sesión */
-.sec.grp{cursor:default;height:30px;gap:4px;margin-bottom:2px}.sec.grp .glabel{display:flex;align-items:center;gap:4px;flex:1;min-width:0;height:100%;text-align:left;color:inherit;font:inherit}.sec.grp .glabel:focus-visible{outline:none;text-decoration:underline}
-.sec.grp .more{opacity:0;width:24px;height:24px;flex:none}.sec.grp .more:last-child{margin-right:-7px}.sec.grp .more:focus-visible{outline:none;background:var(--pill)}
+.sec.grp{cursor:default;height:30px;gap:4px;margin-bottom:2px;color:var(--muted);font-size:12.5px;font-weight:500}.sec.grp .glabel{padding:0;display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;height:100%;text-align:left;color:inherit;font:inherit}.sec.grp .gname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sec.grp .glabel>svg{flex:none}.sec.grp .glabel:focus-visible{outline:none;text-decoration:underline}
+.sec.grp .glabel+.more{margin-left:auto}.sec.grp .more{opacity:0;width:24px;height:24px;flex:none}.sec.grp .more:last-child{margin-right:-7px}.sec.grp .more:focus-visible{outline:none;background:var(--pill)}
 .sec.grp:hover .more,.sec.grp.open .more,.sec.grp:focus-within .more{opacity:1}.sec.grp.open{background:var(--hover)}.sec.grp .more:hover:not(:disabled),.sec.grp .more.open{background:var(--pill)}@media (hover:none){.sec.grp .more{opacity:1}}
 /* Submenú de modo de permisos de Code, más ancho como en Claude Desktop */
 .msub[style*="width: 385px"]{max-width:385px}
+.ovf-tip{position:fixed;transform:translateY(-50%);background:var(--tipbg);color:var(--tipfg);font-size:12.5px;padding:4px 9px;border-radius:8px;white-space:nowrap;z-index:500;pointer-events:none;animation:fade .1s .5s both;box-shadow:var(--shadow);max-width:60vw;overflow:hidden;text-overflow:ellipsis}
+.act .dstat.plain{padding:0;background:none}.act .dstat.plain:hover{background:none}

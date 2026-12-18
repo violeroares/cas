@@ -6,9 +6,10 @@ import { createLocalFileTools } from './local-file-tools'
 import { localProcessSupervisor } from './local-process-tools'
 import { powerShellClassifier } from './powershell-policy'
 import type { workspaces } from './workspaces'
+import type { WorktreeLinks } from './worktree-links'
 
 /** Main-owned preparation and lifecycle. Consumers explicitly select available tools. */
-export function localExecutionService(protection: ExecutionProtection) {
+export function localExecutionService(protection: ExecutionProtection, options: { worktrees?: () => WorktreeLinks | undefined } = {}) {
   const processes = localProcessSupervisor(protection)
   const classifier = powerShellClassifier(protection)
   const sessions = new Map<string, symbol>()
@@ -28,6 +29,11 @@ export function localExecutionService(protection: ExecutionProtection) {
       try {
         const bound = await spaces.bindLocalFileScopes(selection, chat ? sessionId : undefined)
         stillActive()
+        // E4.4.1: a session linked to worktrees resolves its effective directories first. An unusable worktree stops the run with an explicit
+        // error, never falling back to the original repository. Using a worktree as the working directory arrives with E4.4.3, so until then
+        // a usable link is refused too instead of silently running in the original folder.
+        const effective = await options.worktrees?.()?.resolve(sessionId, bound.map(scope => ({ folderId: scope.root.folderId, path: scope.root.path })))
+        if (effective?.some(entry => entry.worktreeId)) throw new Error('Los worktrees todavía no están disponibles como directorio de trabajo.')
         const scopes = bound.map(scope => Object.freeze({ ...scope, async verify() {
           stillActive()
           await scope.verify()
