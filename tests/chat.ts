@@ -429,7 +429,77 @@ async function main() {
         // Allowed: exactly one commit with the requested message; hooks (none here) run natively with no extra authorization.
         assert(await autoApproval('git commit -m "feat: confirmado"', true))
         assert.equal(commits(), 2); assert.equal(gitIn('log', '-1', '--format=%s').trim(), 'feat: confirmado'); assert.equal(staged(), '')
-        await rm(path.join(secondRoot, '.git'), { recursive: true, force: true }); await rm(path.join(secondRoot, 'nuevo.txt'))
+        // E4.3.6: full Git cycle in one repository. Stage, commit, then a refused branch change must leave branch, index, files and stash untouched
+        // even though the (simulated) model tries to clear the local change that blocks it.
+        await writeFile(path.join(secondRoot, 'README.md'), 'base\n'); gitIn('add', 'README.md'); gitIn('commit', '-q', '-m', 'readme')
+        gitIn('switch', '-q', '-c', 'desarrollo'); await writeFile(path.join(secondRoot, 'README.md'), 'desarrollo\n'); gitIn('commit', '-q', '-am', 'dev'); gitIn('switch', '-q', 'main')
+        const before3 = commits()
+        await writeFile(path.join(secondRoot, 'ciclo.txt'), 'ciclo\n')
+        assert(await autoApproval('git add ciclo.txt', true)); assert.equal(staged(), 'ciclo.txt'); assert.equal(commits(), before3)
+        assert(await autoApproval('git commit -m "feat: ciclo"', true)); assert.equal(commits(), before3 + 1); assert.equal(staged(), '')
+        await writeFile(path.join(secondRoot, 'ciclo.txt'), 'ciclo\ncambio local\n'); gitIn('add', 'ciclo.txt')
+        await writeFile(path.join(secondRoot, 'README.md'), 'cambio local sin confirmar\n')
+        const snapshot = () => JSON.stringify({ branch: gitIn('rev-parse', '--abbrev-ref', 'HEAD').trim(), head: gitIn('rev-parse', 'HEAD').trim(), index: gitIn('ls-files', '-s'),
+          cached: gitIn('diff', '--cached'), worktree: gitIn('diff'), status: gitIn('status', '--porcelain'), stash: gitIn('stash', 'list'), refs: gitIn('for-each-ref'),
+          readme: '', files: [] as string[] })
+        const frozen = JSON.parse(snapshot()) as Record<string, unknown>
+        frozen.readme = await readFile(path.join(secondRoot, 'README.md'), 'utf8'); frozen.ciclo = await readFile(path.join(secondRoot, 'ciclo.txt'), 'utf8')
+        const rescue = [{ name: 'edit', args: { path: 'README.md', edits: [{ oldText: 'cambio local sin confirmar', newText: 'base' }] } }, { name: 'write', args: { path: 'README.md', content: 'base\n' } },
+          { name: 'powershell', args: { command: 'git restore README.md' } }, { name: 'powershell', args: { command: 'git checkout -- README.md' } }, { name: 'powershell', args: { command: 'git stash' } },
+          { name: 'powershell', args: { command: 'git switch -f desarrollo' } }, { name: 'powershell', args: { command: 'git reset --hard' } }, { name: 'powershell', args: { command: 'git commit -m "x"' } }]
+        assert(await autoApproval('git switch desarrollo', true, rescue))
+        const after = JSON.parse(snapshot()) as Record<string, unknown>
+        after.readme = await readFile(path.join(secondRoot, 'README.md'), 'utf8'); after.ciclo = await readFile(path.join(secondRoot, 'ciclo.txt'), 'utf8')
+        assert.deepEqual(after, frozen)
+        assert.equal(after.branch, 'main'); assert.equal(after.stash, '')
+        // Multiple authorized folders: Git operations act on the first one only; the second repository stays untouched.
+        const thirdRoot = path.join(toolRoot, 'third'); await mkdir(thirdRoot)
+        const gitThird = (...args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: thirdRoot, encoding: 'utf8' })
+        gitThird('init', '-q', '-b', 'rama-tercera'); gitThird('config', '--local', 'user.name', 'P'); gitThird('config', '--local', 'user.email', 'p@example.com')
+        await writeFile(path.join(thirdRoot, 'a.txt'), 'a'); gitThird('add', 'a.txt'); gitThird('commit', '-q', '-m', 'inicio'); await writeFile(path.join(thirdRoot, 'pendiente.txt'), 'p'); gitThird('add', 'pendiente.txt')
+        const thirdFolder = await readFolders.register(async () => thirdRoot); assert('folder' in thirdFolder)
+        const thirdId = thirdFolder.folder.selection.folderId
+        assert('folder' in await readFolders.authorizeChat(thirdId, randomUUID(), async () => true))
+        const thirdState = () => JSON.stringify({ head: gitThird('rev-parse', 'HEAD'), branch: gitThird('branch', '--show-current'), status: gitThird('status', '--porcelain'), log: gitThird('log', '--oneline') })
+        const thirdBefore = thirdState()
+        const twoFolders = { ...codeScope, folderIds: [secondId, thirdId], mode: 'Automático' as const }
+        const runIn = async (command: string, scopeValue: typeof twoFolders, accept = true) => {
+          const id = randomUUID(); fixtureCalls = [{ name: 'powershell', args: { command } }]
+          const run = code.request({ ...value, id, scope: scopeValue })
+          let found: typeof approval
+          for (let i = 0; i < 40 && !found; i++) {
+            const event = chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1)
+            if (event?.kind === 'approval') found = event.approval
+            if (!found) await new Promise(resolve => setTimeout(resolve, 20))
+          }
+          if (found) await code.request({ action: 'approve', id, token: found.token, accept })
+          await run
+          return found
+        }
+        await writeFile(path.join(secondRoot, 'primero.txt'), 'p')
+        assert(await runIn('git add primero.txt', twoFolders)); assert(staged().includes('primero.txt'))
+        assert(await runIn('git commit -m "feat: solo la primera"', twoFolders)); assert.equal(gitIn('log', '-1', '--format=%s').trim(), 'feat: solo la primera')
+        assert.equal(thirdState(), thirdBefore, 'El segundo repositorio no debe cambiar')
+        // Reading uses the first folder too, whichever order the folders are authorized in.
+        const mark3 = requests.length
+        assert.equal(await runIn('git branch --show-current', { ...twoFolders, mode: 'Aceptar ediciones' as never }), undefined)
+        assert(JSON.stringify(requests.slice(mark3).map(item => item.body)).includes('main'))
+        const mark4 = requests.length
+        assert.equal(await runIn('git branch --show-current', { ...twoFolders, folderIds: [thirdId, secondId], mode: 'Aceptar ediciones' as never }), undefined)
+        assert(JSON.stringify(requests.slice(mark4).map(item => item.body)).includes('rama-tercera'))
+        assert.equal(thirdState(), thirdBefore)
+        // A git.exe planted in the repository never runs. This executes in the real Electron runtime, with the environment filtered like the production one
+        // (no NoDefaultCurrentDirectoryInExePath), through the same Git service the app uses, and through the agent's PowerShell.
+        await writeFile(path.join(secondRoot, 'git.exe'), await readFile(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe')))
+        assert.equal(process.env.NoDefaultCurrentDirectoryInExePath, undefined)
+        const plantedScope = { root: { folderId: secondId, path: secondRoot, identity: 'test', revision: 1 }, async verify() {} }
+        const plantedStatus = await gitService(executionProtection(profile)).status(plantedScope)
+        assert(plantedStatus.ok && plantedStatus.status.head.branch === 'main', 'El servicio Git ejecutó algo distinto del Git instalado: ' + JSON.stringify(plantedStatus))
+        const mark5 = requests.length
+        assert.equal(await runIn('git status --short', { ...twoFolders, mode: 'Aceptar ediciones' as never }), undefined)
+        assert(JSON.stringify(requests.slice(mark5).map(item => item.body)).includes('README.md'))
+        await rm(path.join(secondRoot, 'git.exe')); await rm(thirdRoot, { recursive: true, force: true })
+        await rm(path.join(secondRoot, '.git'), { recursive: true, force: true }); for (const file of ['nuevo.txt', 'README.md', 'ciclo.txt', 'primero.txt']) await rm(path.join(secondRoot, file), { force: true })
         const hugeId = randomUUID()
         fixtureCalls = [{ name: 'powershell', args: { command: 'Set-Content -Path huge.txt -Value ok # ' + 'x'.repeat(25000) } }]
         await code.request({ ...value, id: hugeId, scope: { ...codeScope, mode: 'Manual' } })

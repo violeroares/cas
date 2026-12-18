@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { executionProtection } from '../electron/execution-protection'
+import { resolveGitExecutable } from '../electron/git-executable'
 import { GIT_LIMITS, gitService, type GitResult } from '../electron/git-service'
 import type { WorkspaceFolderScope } from '../electron/workspaces'
 import { branchChangeRequest, canChangeBranch, otherSessionRunning, sessionFolderIds } from '../src/git-branch'
@@ -248,6 +249,55 @@ try {
   assert.deepEqual(await service.status(scopeFor(privateProfile)), { ok: false, reason: 'failed' })
   const controller = new AbortController(); controller.abort()
   assert.deepEqual(await service.status(scopeFor(main), controller.signal), { ok: false, reason: 'aborted' })
+  // E4.3.6: Git always starts from an absolute path resolved from the Main process PATH. A git executable planted in the repository never runs,
+  // with or without Windows' own protection (NoDefaultCurrentDirectoryInExePath). This does not defend a PATH already compromised at system level.
+  const win = process.platform === 'win32'
+  const name = win ? 'git.exe' : 'git'
+  const plant = async (dir: string) => {
+    if (win) await copyFile(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe'), path.join(dir, name))
+    else { await writeFile(path.join(dir, name), '#!/bin/sh\ntouch ejecutado.txt\n'); await chmod(path.join(dir, name), 0o755) }
+  }
+  const realGit = resolveGitExecutable()
+  assert(realGit && path.isAbsolute(realGit) && path.basename(realGit).toLowerCase() === name, 'Debe resolverse el Git instalado: ' + realGit)
+  const plantado = await repo('git-plantado'); await plant(plantado)
+  const savedPath = process.env.PATH, savedGuard = process.env.NoDefaultCurrentDirectoryInExePath
+  try {
+    delete process.env.NoDefaultCurrentDirectoryInExePath
+    const viaPlanted = await gitService(protection).status(scopeFor(plantado)); ok(viaPlanted)
+    assert.equal(viaPlanted.status.head.branch, 'main')
+    assert(!await exists(path.join(plantado, 'ejecutado.txt')))
+    // Empty and relative PATH entries (and the repository itself as a relative entry) cannot bring in the planted executable.
+    process.env.PATH = ['', '.', '..', 'relativa', plantado.slice(plantado.indexOf(path.sep) + 1), '"."', savedPath].join(path.delimiter)
+    assert.equal(resolveGitExecutable(), realGit)
+    const viaRelative = await gitService(protection).status(scopeFor(plantado)); ok(viaRelative); assert.equal(viaRelative.status.head.branch, 'main')
+    assert(!await exists(path.join(plantado, 'ejecutado.txt')))
+    // An absolute PATH entry that is the inspected folder resolves, but is refused when it is the folder being inspected.
+    process.env.PATH = plantado + path.delimiter + (savedPath ?? '')
+    assert.deepEqual(await gitService(protection).status(scopeFor(plantado)), { ok: false, reason: 'git-unavailable' })
+    assert(!await exists(path.join(plantado, 'ejecutado.txt')))
+    // Git not installed or not resolvable: unavailable, and there is no fallback to a bare `git`.
+    process.env.PATH = ''
+    assert.equal(resolveGitExecutable(), undefined)
+    assert.deepEqual(await gitService(protection).status(scopeFor(plantado)), { ok: false, reason: 'git-unavailable' })
+    delete process.env.PATH
+    assert.equal(resolveGitExecutable(), undefined)
+    assert.deepEqual(await gitService(protection).status(scopeFor(plantado)), { ok: false, reason: 'git-unavailable' })
+    assert.deepEqual(await gitService(protection, { executable: path.join(plantado, name) }).status(scopeFor(plantado)), { ok: false, reason: 'git-unavailable' })
+    assert(!await exists(path.join(plantado, 'ejecutado.txt')))
+  } finally {
+    if (savedPath === undefined) delete process.env.PATH; else process.env.PATH = savedPath
+    if (savedGuard !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = savedGuard
+  }
+  // Resolver rules with injected environments (Windows spelling): quotes, relative entries, the working directory and shell scripts.
+  if (win) {
+    const bin = path.join(base, 'bin-git'), shellOnly = path.join(base, 'bin-cmd'), work = path.join(base, 'bin-trabajo')
+    for (const dir of [bin, shellOnly, work]) await mkdir(dir)
+    await writeFile(path.join(bin, 'git.exe'), ''); await writeFile(path.join(work, 'git.exe'), ''); await writeFile(path.join(shellOnly, 'git.cmd'), '@echo off')
+    assert.equal(resolveGitExecutable({ Path: `"${bin}"` }, 'win32', 'C:\\Otro\\trabajo'), path.join(bin, 'git.exe'))
+    assert.equal(resolveGitExecutable({ PATH: [work, bin].join(';') }, 'win32', work), path.join(bin, 'git.exe'), 'Se ignora el directorio de trabajo')
+    assert.equal(resolveGitExecutable({ PATH: [';', '.', 'bin-git', shellOnly, ''].join(';') }, 'win32', 'C:\\Otro\\trabajo'), undefined, 'Solo git.exe absoluto')
+    assert.equal(resolveGitExecutable({ PATH: '' }, 'win32', 'C:\\Otro\\trabajo'), undefined); assert.equal(resolveGitExecutable({}, 'win32', 'C:\\Otro\\trabajo'), undefined)
+  }
   const closing = gitService(protection); closing.close()
   assert.deepEqual(await closing.status(scopeFor(main)), { ok: false, reason: 'aborted' })
 
