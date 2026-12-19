@@ -172,7 +172,11 @@ export function worktreeService(protection: ExecutionProtection, links: () => Wo
     return commit
   }
 
+  /** What the life cycle (E4.4.7) reuses, so it runs Git exactly as this service does and under the same repository lock. */
+  const tools = { git, ok, withRepository, repositoryOfRecord, listPorcelain, tipOf, adminEntryFor, managedPath, ensureExcluded, exists, store }
+
   const api = {
+    tools,
     /**
      * Creates a worktree for a folder's repository from a local base branch, on a new branch with a generated unique name. All or nothing.
      * `folder` must already be a trusted folder (the caller verifies trust); its id is the registry's `source_folder_id`.

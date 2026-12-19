@@ -139,6 +139,11 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
   return {
     createTool,
     wasInterrupted: (id: string) => interrupted.delete(id),
+    /** E4.4.7: a command CAS started is still using that directory. Its Job Object ends every descendant before it leaves this list. */
+    busy: (directory: string) => [...running.values()].some(command => command.scopes.some(scope => {
+      const relative = path.relative(directory, scope.root.path)
+      return !relative.startsWith('..') && !path.isAbsolute(relative)
+    })),
     cancel,
     activeCount: () => running.size,
     revokeFolder(folderId: string) {

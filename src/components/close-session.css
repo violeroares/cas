@@ -1,0 +1,23 @@
+/* E4.4.7: confirmation to delete or archive a session, the archived bar and the worktree notice. */
+.close-session p{color:var(--muted)}
+.cl-files{list-style:none;margin:0;padding:4px 0;border:1px solid var(--bd);border-radius:10px;max-height:220px;overflow:auto}
+.cl-files li{display:flex;align-items:center;gap:8px;padding:5px 12px}
+.cl-files li span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cl-files small{color:var(--muted);flex:none}
+.btn.cl-danger{color:var(--red);background:rgba(214,61,47,.1);border:1px solid rgba(214,61,47,.45)}
+.close-session .btn:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.archived-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--compbd);background:var(--comp);border-radius:16px;padding:10px 12px 10px 16px;color:var(--muted)}
+.wt-notice{border-left:3px solid var(--bd);padding:2px 0 2px 12px;color:var(--muted)}
+/* Dark mode, sampled from Claude Desktop. Only colors: sizes, layout and light mode stay as they are. */
+[data-theme=dark] .close-session .btn:not(.cl-danger){background:#4f4f4f;color:#ededed}
+[data-theme=dark] .close-session .btn.cl-danger{background:#523232;color:#ea8a8a;border-color:transparent}
+/* The confirmation without pending changes outlines its destructive button. */
+[data-theme=dark] .close-session .btn.cl-danger.cl-plain{border-color:#8f4a49;box-shadow:0 0 0 1px #652524}
+[data-theme=dark] .close-session .btn:hover:not(:disabled){filter:none}
+[data-theme=dark] .close-session .btn:not(.cl-danger):hover:not(:disabled){background:#5a5a5a}
+[data-theme=dark] .close-session .btn.cl-danger:hover:not(:disabled){background:#5e3737}
+[data-theme=dark] .close-session .btn:focus-visible{outline:2px solid #2667b0;outline-offset:1px}
+[data-theme=dark] .close-session .btn.cl-danger:focus-visible{outline-color:#934f4d}
+[data-theme=dark] .close-session .cl-files{background:#191919;border-color:#1e1e1e}
+/* With changes to discard, the initial focus on Cancel is ringed from the start. */
+[data-theme=dark] .close-session:has(.cl-files) .btn:not(.cl-danger):focus{outline:2px solid #2667b0;outline-offset:1px}

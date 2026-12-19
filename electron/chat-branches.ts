@@ -8,6 +8,8 @@ const outcome = 'cas.chat.retry.result'
 const selection = 'cas.chat.branch'
 /** A file operation the user denied from its card: the only record of what the card was about, kept in Pi's own session. */
 export const deniedOperationEntry = 'cas.chat.denied'
+/** E4.4.7: added to the context when the session moved to another directory, and shown in the conversation. */
+export const worktreeNoticeEntry = 'cas.worktree.notice'
 /** `path` is the file, or the command for a PowerShell card. */
 export interface DeniedOperation { toolCallId: string; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string }
 
@@ -97,6 +99,9 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
   const userFor = (response: string) => active.some(entry => entry.id === response) ? answers.get(response) : undefined
   return {
     messages: active.flatMap((entry): ChatMessage[] => {
+      if (entry.type === 'custom_message' && entry.customType === worktreeNoticeEntry && typeof entry.content === 'string') {
+        return [{ id: entry.id, role: 'assistant', text: '', blocks: [{ kind: 'notice', index: 0, notice: entry.content }] }]
+      }
       if (entry.type !== 'message' || (entry.message.role !== 'user' && entry.message.role !== 'assistant')) return []
       const manifest = manifests.get(entry.id)
       const fullText = messageText(entry.message.content)

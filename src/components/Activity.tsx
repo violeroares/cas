@@ -65,7 +65,7 @@ export function Activity({ cid }: { cid: string }) {
         : <div className="actrow"><Icon n="folder" s={19} /><span className="t loc" title={live ? c.folder : undefined}><span className="fname">{folder}</span>{(!live || parent) && <small className="floc">· {live ? parent! : 'C:\\Users\\…\\repos'}</small>}</span></div>}
       {worktree?.linked ? <button type="button" className="actrow pick" {...rowTip('Rama\n' + worktreeTooltip(worktree, branch, detached))} onClick={e => { hideMenuTip(); openMenu(e.currentTarget, [
         copyBranch,
-        { label: 'Copiar ruta del worktree', onClick: () => void navigator.clipboard?.writeText(worktree.path).then(() => toast('Ruta copiada'), () => toast('No se pudo copiar.')) },
+        { label: 'Copiar ruta del worktree', disabled: !worktree.path, onClick: () => void navigator.clipboard?.writeText(worktree.path).then(() => toast('Ruta copiada'), () => toast('No se pudo copiar.')) },
         { sep: true },
         { label: 'Mostrar en el Explorador', disabled: !worktree.usable, onClick: () => void openWorktree(c.id, 'explorer') },
         { label: 'Abrir en terminal', disabled: !worktree.usable, onClick: () => void openWorktree(c.id, 'terminal') },

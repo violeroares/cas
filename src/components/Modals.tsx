@@ -3,6 +3,7 @@ import { EnvModal } from './EnvModal'
 import { EnvEditor } from './EnvEditor'
 import { FolderSettings } from './FolderSettings'
 import { SavedPermissions } from './SavedPermissions'
+import { CloseSession } from './CloseSession'
 import { TrustedFolders } from './TrustedFolders'
 import './settings-dark.css'
 import { NewProject } from './NewProject'
@@ -17,10 +18,11 @@ import type { Theme } from '../types'
 export function SearchModal({ tab }: { tab: string }) {
   const convs = useS(s => s.convs); const projects = useS(s => s.projects); const arts = useS(s => s.scheduled)
   const [q, setQ] = useState(''); const [t, setT] = useState(tab); const [sel, setSel] = useState(0)
+  const [showArchived, setShowArchived] = useState(false)
   const l = q.toLowerCase(); const TABS = ['Todo', 'Artefactos', 'Sesiones', 'Code', 'Proyectos', 'Programadas']
   const fromC = (c: typeof convs[0]) => ({ icon: c.kind === 'code' ? 'code' : c.kind === 'duet' ? 'chat' : 'chat', label: c.title, hint: c.env, run: () => go({ n: 'conv', id: c.id }, c.kind === 'code' ? 'code' : 'chat') })
   let items: { icon: string; label: string; hint?: string; run: () => void }[] = []
-  const cs = convs.filter(c => !c.archived && c.title.toLowerCase().includes(l)).sort((a, b) => b.updated - a.updated)
+  const cs = convs.filter(c => (showArchived || !c.archived) && c.title.toLowerCase().includes(l)).sort((a, b) => b.updated - a.updated)
   if (t === 'Todo' || t === 'Sesiones') items.push(...cs.map(fromC))
   if (t === 'Code') items.push(...cs.filter(c => c.kind === 'code').map(fromC))
   if (t === 'Todo' || t === 'Proyectos') items.push(...projects.filter(p => p.name.toLowerCase().includes(l)).map(p => ({ icon: 'projects', label: p.name, run: () => go({ n: 'project', id: p.id }, 'chat') })))
@@ -36,6 +38,7 @@ export function SearchModal({ tab }: { tab: string }) {
     <div className="slist">{!q && <h4>Recientes</h4>}
       {all.slice(0, items.slice(0, 9).length).map((it, i) => <button key={i} className={'sr' + (i === sel ? ' on' : '')} onMouseEnter={() => setSel(i)} onClick={() => run(i)}><Icon n={it.icon} s={16} /><span className="t">{it.label}{it.hint && <span className="h"> · {it.hint}</span>}</span>{i === sel && <span className="ent"><Icon n="send" s={13} style={{ transform: 'rotate(90deg)' }} /></span>}</button>)}
       {items.length === 0 && <div className="empty">Sin resultados</div>}
+      {convs.some(c => c.archived) && (t === 'Todo' || t === 'Sesiones' || t === 'Code') && <button className="sr" aria-pressed={showArchived} onClick={() => { setShowArchived(!showArchived); setSel(0) }}><Icon n="archive" s={16} /><span className="t">{showArchived ? 'Ocultar elementos archivados' : 'Mostrar elementos archivados'}</span></button>}
       {actions.length > 0 && <><h4>Acciones</h4>{actions.map((a, k) => { const i = items.slice(0, 9).length + k; return <button key={k} className={'sr' + (i === sel ? ' on' : '')} onMouseEnter={() => setSel(i)} onClick={() => run(i)}><Icon n={a.icon} s={16} /><span className="t">{a.label}</span></button> })}</>}</div>
     <div className="shint"><span>Cerrar<kbd>Esc</kbd></span><span>Cambiar tipo<kbd>←</kbd><kbd>→</kbd></span><span>Filtros<kbd>/</kbd></span><span>Acciones<kbd>Alt</kbd><kbd>↵</kbd></span><span className="r">Redactar<kbd>Tab</kbd></span></div>
   </div></Overlay>
@@ -165,7 +168,9 @@ export function ModalHost() {
     case 'newProject': return <NewProject />
     case 'rename': return <Form title="Cambiar nombre" fields={[{ l: 'Título', ph: '', v: m.value }]} ok="Guardar" onOk={v => void renameConversation(m.id, v[0])} />
     case 'projectEdit': return <ProjectSettings key={m.id} id={m.id} section={m.s ?? 'General'} />
-    case 'delete': return <Info title={m.what === 'conv' ? '¿Eliminar conversación?' : '¿Eliminar proyecto?'} ok="Eliminar" onOk={() => m.what === 'conv' ? deleteConv(m.id) : (set(x => ({ projects: x.projects.filter(p => p.id !== m.id) })), go({ n: 'projects' }))}><div style={{ color: 'var(--muted)' }}>Esta acción no se puede deshacer.</div></Info>
+    case 'closeSession': return <CloseSession key={m.id + m.how} id={m.id} how={m.how} />
+    case 'delete': if (m.what === 'conv' && s.convs.find(c => c.id === m.id)?.kind === 'code') return <CloseSession key={m.id} id={m.id} how="delete" />
+      return <Info title={m.what === 'conv' ? '¿Eliminar conversación?' : '¿Eliminar proyecto?'} ok="Eliminar" onOk={() => m.what === 'conv' ? deleteConv(m.id) : (set(x => ({ projects: x.projects.filter(p => p.id !== m.id) })), go({ n: 'projects' }))}><div style={{ color: 'var(--muted)' }}>Esta acción no se puede deshacer.</div></Info>
     case 'shortcuts': return <Info title="Atajos de teclado">{[['Crear', 'Ctrl+N'], ['Buscar', 'Ctrl+K'], ['Barra lateral', 'Ctrl+B'], ['Panel lateral', 'Ctrl+.'], ['Configuración', 'Ctrl+,'], ['Cambios', 'Ctrl+Mayús+D'], ['Navegador', 'Ctrl+Mayús+B'], ['Archivos', 'Ctrl+Mayús+F'], ['Terminal', 'Ctrl+|'], ['Agregar archivos', 'Ctrl+U'], ['Atrás / Adelante', 'Alt+← / Alt+→']].map(([a, b]) => <div key={a} className="setrow" style={{ minHeight: 34, padding: '4px 0' }}><span className="tx">{a}</span><span style={{ color: 'var(--muted)' }}>{b}</span></div>)}</Info>
     case 'share': return <Info title="Compartir" ok="Copiar enlace" onOk={() => { navigator.clipboard?.writeText('https://claude.ai/share/' + m.id); toast('Enlace copiado') }}><div style={{ color: 'var(--muted)' }}>Cualquiera con el enlace podrá ver una copia de solo lectura.</div><input className="input" readOnly value={'https://claude.ai/share/' + m.id} /></Info>
     case 'editEnv': return <EnvEditor key={m.workspaceId} workspaceId={m.workspaceId} />

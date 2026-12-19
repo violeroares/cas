@@ -36,6 +36,8 @@ export interface WorktreeSessionDeps {
   spaces: () => ReturnType<typeof workspaces> | undefined
   links: () => WorktreeLinks | undefined
   service: () => WorktreeService | undefined
+  /** E4.4.7: reuses a released worktree of the repository before creating one. */
+  claim?: (conversationId: string, repoKey: string, baseRef: string) => Promise<WorktreeRecord | undefined>
   explorer?: (directory: string) => Promise<string>
   terminal?: (directory: string) => Promise<void>
 }
@@ -101,7 +103,7 @@ export function worktreeSessions(deps: WorktreeSessionDeps) {
       if (!result.ok) throw new WorktreeSessionError(result.message)
       if (!result.facts.branches.includes(input.baseRef)) throw new WorktreeSessionError(`La rama base «${input.baseRef}» ya no existe como rama local. Elegí otra.`)
       const first = result.entries[0]!
-      const record = await adopt(input.conversationId, result, input.baseRef) ?? await (async () => {
+      const record = await adopt(input.conversationId, result, input.baseRef) ?? await deps.claim?.(input.conversationId, result.facts.repoKey, input.baseRef).catch(() => undefined) ?? await (async () => {
         if (input.signal?.aborted) throw new WorktreeSessionError('Preparación cancelada. No se creó ningún worktree.')
         try { return (await service.create({ folderId: first.folderId, path: first.path }, input.baseRef, { conversationId: input.conversationId })).worktree }
         catch (error) { throw new WorktreeSessionError(error instanceof WorktreeServiceError ? error.message : 'No se pudo crear el worktree.') }
@@ -155,6 +157,11 @@ export function worktreeSessions(deps: WorktreeSessionDeps) {
     try { found = await effective(conversationId) } catch (error) { return { linked: true, usable: false, state: 'removed', message: (error as Error).message, branch: '', baseRef: '', baseCommit: null, observedBranch: null, path: '', root: '', folders: 0 } }
     if (!found) return { linked: false }
     const { record, directory, folders } = found
+    const checkout = need().links.checkout(conversationId)
+    // E4.4.7: released, or handed to another session since. It gets a directory again on the next send; the old path is not shown as its own.
+    if (checkout && (record.owner !== conversationId || record.state === 'kept' || record.state === 'missing' && record.owner === conversationId)) {
+      return { linked: true, usable: false, released: true as const, state: 'kept', branch: checkout.branch, baseRef: checkout.baseRef, baseCommit: checkout.baseCommit, observedBranch: null, path: '', root: '', folders }
+    }
     let message: string | undefined
     if (record.state !== 'active') message = 'El worktree de esta sesión no está activo.'
     else {
@@ -170,7 +177,7 @@ export function worktreeSessions(deps: WorktreeSessionDeps) {
     const found = await effective(conversationId)
     if (!found) throw new WorktreeSessionError('Esta sesión no usa un worktree.')
     const { record, directory } = found
-    if (record.state !== 'active') throw new WorktreeSessionError('El worktree de esta sesión no está activo.')
+    if (record.state !== 'active' || record.owner !== conversationId) throw new WorktreeSessionError('El worktree de esta sesión no está activo.')
     await assertWorktreePointer(record).catch(() => { throw new WorktreeSessionError('El worktree de esta sesión no está disponible.') })
     const reserved = path.join(path.dirname(record.repoKey), '.cas', 'worktrees')
     const real = await realpath(directory).catch(() => undefined), root = await realpath(record.path).catch(() => undefined)

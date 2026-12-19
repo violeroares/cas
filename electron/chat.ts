@@ -1,7 +1,7 @@
 import { idleWatchdog } from './idle-watchdog'
 import { createAgentSession, createExtensionRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { mkdir, realpath, stat } from 'node:fs/promises'
+import { mkdir, realpath, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { chatTitles } from './chat-titles'
@@ -14,7 +14,7 @@ import { branchGuard } from './branch-guard'
 import { validChatRequest } from './chat-ipc'
 import { setTimeout as delay } from 'node:timers/promises'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
-import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
+import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, worktreeNoticeEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
 type ModelResolver = Awaited<ReturnType<typeof import('./catalog').createCatalog>>['chatModel']
@@ -42,11 +42,29 @@ function generationError(error: unknown): string {
 /** How long a failed command waits before its result is taken as confirmed. */
 const FAILURE_CONFIRM_MS = 1500
 
+/** E4.4.7: what a Code session with a worktree needs before it runs. */
+export interface SessionWorktree {
+  /** Gives the session a directory again if it was released or lost. */
+  recover(conversationId: string): Promise<unknown>
+  /** A change of directory that the agent and the user have not been told about. */
+  notice(conversationId: string): string | null | undefined
+  noticed(conversationId: string): void
+  /** Directories the session ran in before, and the current one. */
+  moved(conversationId: string): { from: string[]; to: string } | undefined
+}
+function relocated(targets: string[], moved: { from: string[]; to: string } | undefined): string[] {
+  if (!moved) return targets
+  const windows = process.platform === 'win32'
+  return targets.map(target => moved.from.reduce((value, from) => value
+    .replaceAll(from, moved.to).replaceAll(windows ? from.toLowerCase() : from, windows ? moved.to.toLowerCase() : moved.to), target))
+}
+
 export function chatService(
   profile: string, repo: Repositories, resolveModel: ModelResolver, sendDelta: (delta: ChatDelta) => void,
   execution?: { prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void>
     /** Code only: creates and links the session's worktree (or confirms it exists) before the agent runs. Fails with a user-facing message. */
-    ensureWorktree?: (input: { conversationId: string; folderIds: string[]; workspaceId?: string; baseRef: string; hasHistory: boolean; signal: AbortSignal }) => Promise<unknown> },
+    ensureWorktree?: (input: { conversationId: string; folderIds: string[]; workspaceId?: string; baseRef: string; hasHistory: boolean; signal: AbortSignal }) => Promise<unknown>
+    worktree?: SessionWorktree },
   kind: AgentKind = 'chat',
 ) {
   const root = path.join(profile, 'pi-cas-v1', kind)
@@ -72,6 +90,7 @@ export function chatService(
     })
   }
   let active: Run | undefined
+  const held = new Set<string>()
 
   async function managerFor(id: string, create: boolean) {
     const conversationKind = repo.conversationKind(id)
@@ -181,6 +200,11 @@ export function chatService(
         run.roots = folderIds
         run.workspaceId = workspaceId
         try {
+          // E4.4.7: a released worktree is recovered before anything is prepared, never replaced by the original folder.
+          if (kind === 'code' && execution.worktree) {
+            watchdog.hold('prepare')
+            try { await execution.worktree.recover(request.id) } finally { watchdog.release('prepare') }
+          }
           const worktree = kind === 'code' && request.action === 'send' ? (request.scope as CodeScope | undefined)?.worktree : undefined
           if (worktree) {
             // E4.4.4: the worktree is created and linked before anything runs. A failure or a cancellation stops here; nothing falls back to the original folder.
@@ -196,6 +220,12 @@ export function chatService(
           prepared = await execution.prepare(request.id, folderIds, workspaceId)
           run.roots = prepared.roots.map(root => root.folderId)
           await prepared.destination.authorizeSend(manager, resolution.model)
+          const notice = kind === 'code' ? execution.worktree?.notice(request.id) : undefined
+          if (notice) {
+            // In the model's context before any tool runs; the new roots are also in this run's instructions.
+            manager.appendCustomMessageEntry(worktreeNoticeEntry, notice, true)
+            execution.worktree!.noticed(request.id)
+          }
         } catch (error) {
           return complete({ error: error instanceof Error ? error.message : 'No se pudo autorizar el contexto de las carpetas.' })
         }
@@ -317,7 +347,9 @@ export function chatService(
             const targets = typeof value === 'string' && !readonlyCommand ? await prepared!.commands.targets(name, value, signal) : []
             if (targets.length) {
               for (const operation of unresolved(manager!)) {
-                const known = operation.targets.length ? operation.targets : await prepared!.commands.targets(operation.tool, operation.path, signal)
+                const saved = operation.targets.length ? operation.targets : await prepared!.commands.targets(operation.tool, operation.path, signal)
+                // A session moved to another directory still recognizes what it left unconfirmed in the previous one.
+                const known = relocated(saved, execution?.worktree?.moved(request.id))
                 if (!sameTargets(targets, known)) continue
                 repeats.push(operation)
                 // It stops being protected only when a finished run covers everything it touched.
@@ -624,6 +656,7 @@ export function chatService(
         if (active?.id === value.id) active.setMode?.(value.mode)
         return {}
       }
+      if (held.has(value.id) && (value.action === 'send' || value.action === 'retry' || value.action === 'select')) return { error: 'La conversación se está cerrando.' }
       if (value.action === 'stop') {
         if (active?.id === value.id) active.controller.abort()
         return {}
@@ -648,6 +681,26 @@ export function chatService(
     },
     /** A run is in progress, including one waiting for an authorization. */
     busy: () => active !== undefined,
+    running: (id: string) => active?.id === id,
+    /** E4.4.7: ends the run of one conversation and keeps new ones out until the returned function is called. */
+    async hold(id: string) {
+      held.add(id)
+      const run = active
+      if (run?.id === id) { run.controller.abort(); await run.promise }
+      return () => { held.delete(id) }
+    },
+    /** True while the session has an operation whose result was never confirmed. */
+    async unresolved(id: string) {
+      const manager = await managerFor(id, false)
+      return !!manager && unresolved(manager).length > 0
+    },
+    /** E4.4.7: deletes the history of a deleted session, as Pi's own session picker does: the session file itself. */
+    async forget(id: string) {
+      const manager = await managerFor(id, false)
+      const file = manager?.getSessionFile()
+      if (file) await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
+      repo.removeChatFile(id)
+    },
     revokeFolder(id: string) { if (active?.roots?.includes(id)) active.controller.abort() },
     invalidateWorkspace(id: string) { if (active?.workspaceId === id) active.controller.abort() },
     async stop() {

@@ -177,6 +177,24 @@ const migrations = [
   `,
   // Permisos 2.8: the working directory of a saved command, to show it. Added by code (ALTER has no IF NOT EXISTS); older rows keep it unknown.
   '',
+  // E4.4.7: what a session works on (its branch and commit), apart from the worktree directory assigned to it at a given moment. The columns of
+  // `worktrees` are added by code.
+  `
+  DROP INDEX IF EXISTS worktrees_live_branch;
+  CREATE UNIQUE INDEX worktrees_live_branch ON worktrees (repo_key, branch) WHERE state IN ('creating', 'active');
+  CREATE TABLE IF NOT EXISTS session_checkouts (
+    conversation_id TEXT PRIMARY KEY,
+    branch TEXT NOT NULL,
+    base_ref TEXT NOT NULL,
+    base_commit TEXT,
+    head TEXT,
+    detached INTEGER NOT NULL DEFAULT 0 CHECK (detached IN (0, 1)),
+    saved_ref TEXT,
+    pending INTEGER NOT NULL DEFAULT 0 CHECK (pending IN (0, 1)),
+    paths TEXT NOT NULL DEFAULT '[]',
+    notice TEXT
+  ) STRICT;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
@@ -203,6 +221,12 @@ export function openDatabase(profile: string) {
         if (index === 3) migrateWorkspaces(db)
         if (index === 4) repairWorkspaceFolderLinks(db)
         if (index === 13 && !db.prepare('PRAGMA table_info(command_permissions)').all().some(column => column.name === 'cwd')) db.exec('ALTER TABLE command_permissions ADD COLUMN cwd TEXT')
+        if (index === 14 && !db.prepare('PRAGMA table_info(worktrees)').all().some(column => column.name === 'owner')) {
+          // The assignment: who holds the directory, how many times it was handed out and why it is not to be reused.
+          db.exec(`ALTER TABLE worktrees ADD COLUMN owner TEXT; ALTER TABLE worktrees ADD COLUMN generation INTEGER NOT NULL DEFAULT 0; ALTER TABLE worktrees ADD COLUMN retained TEXT;
+            UPDATE worktrees SET owner = COALESCE((SELECT conversation_id FROM session_worktrees WHERE worktree_id = worktrees.id LIMIT 1), (SELECT conversation_id FROM worktree_intents WHERE worktree_id = worktrees.id)), generation = 1;
+            INSERT OR IGNORE INTO session_checkouts (conversation_id, branch, base_ref, base_commit) SELECT s.conversation_id, w.branch, w.base_ref, w.base_commit FROM session_worktrees s JOIN worktrees w ON w.id = s.worktree_id GROUP BY s.conversation_id;`)
+        }
         db.exec('PRAGMA user_version = ' + (index + 1))
       })
     }

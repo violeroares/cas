@@ -24,6 +24,8 @@ import { localFolders } from './local-folders'
 import { workspaces } from './workspaces'
 import { folderConfirmation } from './folder-confirmation'
 import { localExecutionService } from './local-execution'
+import { worktreeLifecycle } from './worktree-lifecycle'
+import { sessionClosing } from './session-close'
 import { worktreeLinks } from './worktree-links'
 import { encryptedCredentials } from './credentials'
 import { executionProtection } from './execution-protection'
@@ -66,9 +68,13 @@ const protection = executionProtection(profilePath, getCredentials)
 let worktreeStore: ReturnType<typeof worktreeLinks> | undefined
 const processes = localExecutionService(protection, { worktrees: () => worktreeStore, grantStore: () => database && sqliteGrantStore(database) })
 const worktreeOperations = worktreeService(protection, () => worktreeStore)
+const lifecycleOfWorktrees = worktreeLifecycle({ links: () => worktreeStore, service: () => worktreeOperations,
+  busy: directory => processes.busy(directory), released: directory => processes.grants.revokeWithin(directory) })
 const worktreeSession = worktreeSessions({ spaces: () => spaces, links: () => worktreeStore, service: () => worktreeOperations,
+  claim: (conversationId, repoKey, baseRef) => lifecycleOfWorktrees.claim(conversationId, repoKey, baseRef),
   explorer: directory => shell.openPath(directory), terminal: directory => openExternalTerminal(directory) })
-const worktreeIpc = worktreeController(() => worktreeSession)
+const closingOfSessions = sessionClosing({ lifecycle: lifecycleOfWorktrees, links: () => worktreeStore, code: () => codeService(repo!), closeProcesses: id => processes.closeSession(id) })
+const worktreeIpc = worktreeController(() => worktreeSession, () => repo && spaces ? closingOfSessions : undefined)
 const git = gitService(protection)
 const gitChanges = gitWatcher(() => {
   if (!closing && win && !win.isDestroyed() && !win.webContents.isDestroyed()) { try { win.webContents.send('git:changed') } catch { /* Renderer no longer available. */ } }
@@ -261,21 +267,33 @@ ipcMain.handle('chat:request', async (event, value: unknown) => {
 })
 ipcMain.handle('code:request', async (event, value: unknown) => {
   if (closing || !trusted(event) || !repo || !spaces || !validChatRequest(value, 'code')) return { error: 'Solicitud de Code inválida.' }
-  const repositories = repo
-  code ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
-    (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
-      if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
-      if (delta.kind === 'approval') lifecycle.approval(delta.id, 'code', delta.approval?.token)
-    }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession,
-      ensureWorktree: input => worktreeSession.ensure({ conversationId: input.conversationId, selection: input.workspaceId ? { workspaceId: input.workspaceId } : { folderIds: input.folderIds },
-        baseRef: input.baseRef, hasHistory: input.hasHistory, signal: input.signal }) }, 'code')
   try {
-    const reply = await code.request(value)
+    const reply = await codeService(repo).request(value)
     if (!closing) lifecycle.finished(value, reply, 'code')
     return reply
   }
   catch { return { error: 'No se pudo completar la operación de Code.' } }
 })
+/** The Code service, built on first use: a Code request, or closing a session, which deletes its history. */
+function codeService(repositories: NonNullable<typeof repo>) {
+  return code ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
+    (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
+      if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
+      if (delta.kind === 'approval') lifecycle.approval(delta.id, 'code', delta.approval?.token)
+    }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession,
+      ensureWorktree: input => worktreeSession.ensure({ conversationId: input.conversationId, selection: input.workspaceId ? { workspaceId: input.workspaceId } : { folderIds: input.folderIds },
+        baseRef: input.baseRef, hasHistory: input.hasHistory, signal: input.signal }),
+      worktree: {
+        recover: id => lifecycleOfWorktrees.recover(id),
+        notice: id => worktreeStore?.checkout(id)?.notice,
+        noticed: id => worktreeStore?.saveCheckout(id, { notice: null }),
+        moved: id => {
+          const paths = worktreeStore?.checkout(id)?.paths, binding = worktreeStore?.bindings(id)[0]
+          const to = binding && worktreeStore?.get(binding.worktreeId)?.path
+          return paths?.length && to ? { from: paths.filter(item => item !== to), to } : undefined
+        },
+      } }, 'code')
+}
 let closed = false
 app.setPath('userData', profilePath)
 if (!app.requestSingleInstanceLock()) app.quit()

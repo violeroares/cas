@@ -21,6 +21,17 @@ export type WorktreeState = 'creating' | 'active' | 'kept' | 'missing' | 'cleanu
 export interface WorktreeRecord {
   id: string; repoKey: string; sourceFolderId: string; path: string; branch: string; baseRef: string; baseCommit: string | null
   state: WorktreeState; detail: string | null; observedBranch: string | null; observedAt: number | null; createdAt: number; updatedAt: number
+  /** E4.4.7: the session the directory is assigned to (kept after releasing, so it can return to it), the assignment number and why nobody else may take it. */
+  owner: string | null; generation: number; retained: string | null
+}
+/** What a session works on, apart from the directory it was last given. */
+export interface SessionCheckout {
+  branch: string; baseRef: string; baseCommit: string | null; head: string | null; detached: boolean; savedRef: string | null
+  /** A release was interrupted between leaving the branch and freeing the directory. */
+  pending: boolean
+  /** Directories the session ran in before. */
+  paths: string[]
+  notice: string | null
 }
 export interface WorktreeBinding { folderId: string; worktreeId: string; relativePath: string; position: number }
 export interface EffectiveDirectory { folderId: string; path: string; effectivePath: string; worktreeId?: string }
@@ -48,10 +59,10 @@ const MESSAGES: Readonly<Record<Exclude<WorktreeState, 'active'>, string>> = {
 
 interface Row {
   id: string; repo_key: string; source_folder_id: string; path: string; branch: string; base_ref: string; base_commit: string | null; state: WorktreeState
-  detail: string | null; observed_branch: string | null; observed_at: number | null; created_at: number; updated_at: number
+  detail: string | null; observed_branch: string | null; observed_at: number | null; created_at: number; updated_at: number; owner: string | null; generation: number; retained: string | null
 }
 const record = (row: Row): WorktreeRecord => ({ id: row.id, repoKey: row.repo_key, sourceFolderId: row.source_folder_id, path: row.path, branch: row.branch, baseRef: row.base_ref,
-  baseCommit: row.base_commit, state: row.state, detail: row.detail, observedBranch: row.observed_branch, observedAt: row.observed_at, createdAt: row.created_at, updatedAt: row.updated_at })
+  baseCommit: row.base_commit, state: row.state, detail: row.detail, observedBranch: row.observed_branch, observedAt: row.observed_at, createdAt: row.created_at, updatedAt: row.updated_at, owner: row.owner, generation: row.generation, retained: row.retained })
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max && !/[\u0000-\u001f]/.test(value)
@@ -133,8 +144,11 @@ export function worktreeLinks(db: DatabaseSync, now: () => number = Date.now) {
           seen.add(entry.folderId)
           const worktree = get(entry.worktreeId)
           if (!worktree || (worktree.state !== 'creating' && worktree.state !== 'active')) throw new Error('El worktree no se puede vincular.')
-          const owner = db.prepare('SELECT conversation_id FROM session_worktrees WHERE worktree_id = ? LIMIT 1').get(entry.worktreeId) as { conversation_id: string } | undefined
-          if (owner && owner.conversation_id !== conversationId) throw new Error('El worktree ya pertenece a otra sesión.')
+          if (worktree.owner && worktree.owner !== conversationId) throw new Error('El worktree ya pertenece a otra sesión.')
+          if (position === 0) {
+            db.prepare('UPDATE worktrees SET owner = ?, generation = generation + 1 WHERE id = ?').run(conversationId, entry.worktreeId)
+            db.prepare('INSERT OR REPLACE INTO session_checkouts (conversation_id, branch, base_ref, base_commit) VALUES (?, ?, ?, ?)').run(conversationId, worktree.branch, worktree.baseRef, worktree.baseCommit)
+          }
           db.prepare('INSERT INTO session_worktrees (conversation_id, folder_id, worktree_id, relative_path, position) VALUES (?, ?, ?, ?, ?)')
             .run(conversationId, entry.folderId, entry.worktreeId, entry.relativePath, position)
         })
@@ -146,8 +160,49 @@ export function worktreeLinks(db: DatabaseSync, now: () => number = Date.now) {
         Array<{ folder_id: string; worktree_id: string; relative_path: string; position: number }>).map(row => ({ folderId: row.folder_id, worktreeId: row.worktree_id, relativePath: row.relative_path, position: row.position }))
     },
     /** The session that owns a worktree, if any. */
-    owner(worktreeId: string): string | undefined {
-      return (db.prepare('SELECT conversation_id FROM session_worktrees WHERE worktree_id = ? LIMIT 1').get(worktreeId) as { conversation_id: string } | undefined)?.conversation_id
+    owner(worktreeId: string): string | undefined { return get(worktreeId)?.owner ?? undefined },
+
+    checkout(conversationId: string): SessionCheckout | undefined {
+      const row = db.prepare('SELECT * FROM session_checkouts WHERE conversation_id = ?').get(conversationId) as Record<string, unknown> | undefined
+      return row && { branch: row.branch as string, baseRef: row.base_ref as string, baseCommit: row.base_commit as string | null, head: row.head as string | null, detached: !!row.detached,
+        savedRef: row.saved_ref as string | null, pending: !!row.pending, paths: JSON.parse(row.paths as string) as string[], notice: row.notice as string | null }
+    },
+    saveCheckout(conversationId: string, change: Partial<Omit<SessionCheckout, 'baseRef' | 'baseCommit'>>): void {
+      const current = api.checkout(conversationId)
+      if (!current) throw new Error('La sesión no tiene un worktree registrado.')
+      const next = { ...current, ...change }
+      db.prepare('UPDATE session_checkouts SET branch = ?, head = ?, detached = ?, saved_ref = ?, pending = ?, paths = ?, notice = ? WHERE conversation_id = ?')
+        .run(next.branch, next.head, next.detached ? 1 : 0, next.savedRef, next.pending ? 1 : 0, JSON.stringify(next.paths.slice(-20)), next.notice, conversationId)
+    },
+    /** The directory stops being assigned. `retained` names why no other session may take it. */
+    free(worktreeId: string, retained: string | null): WorktreeRecord {
+      // The reason first: an interruption never leaves a retained directory looking free.
+      db.prepare('UPDATE worktrees SET retained = ? WHERE id = ?').run(retained, worktreeId)
+      return api.setState(worktreeId, 'kept')
+    },
+    /** Holds a free directory for a session while its checkout is prepared: an interruption leaves it for that same session. */
+    reserve(worktreeId: string, conversationId: string): void {
+      db.prepare("UPDATE worktrees SET owner = ?, retained = NULL, generation = generation + 1 WHERE id = ? AND state <> 'removed'").run(conversationId, worktreeId)
+    },
+    /** Hands a prepared directory to a session: every folder of the session now points at it. */
+    assign(conversationId: string, worktreeId: string, branch: string, base?: { baseRef: string; baseCommit: string }): void {
+      transaction(db, () => {
+        const worktree = get(worktreeId)
+        if (!worktree || worktree.owner !== conversationId) throw new Error('El worktree no está reservado para esta sesión.')
+        db.prepare('UPDATE session_worktrees SET worktree_id = ? WHERE conversation_id = ?').run(worktreeId, conversationId)
+        db.prepare('UPDATE worktrees SET branch = ?, observed_branch = NULL, observed_at = NULL WHERE id = ?').run(branch, worktreeId)
+        if (base) db.prepare('UPDATE worktrees SET base_ref = ?, base_commit = ? WHERE id = ?').run(base.baseRef, base.baseCommit, worktreeId)
+        db.prepare("UPDATE worktrees SET state = 'active', detail = NULL, updated_at = ? WHERE id = ?").run(now(), worktreeId)
+      })
+    },
+    /** Forgets the technical link of a deleted session with directories other sessions already took. Retained directories stay registered. */
+    forget(conversationId: string): void {
+      transaction(db, () => {
+        db.prepare('DELETE FROM session_worktrees WHERE conversation_id = ?').run(conversationId)
+        db.prepare('DELETE FROM worktree_intents WHERE conversation_id = ?').run(conversationId)
+        // Kept while it is the only record of a saved commit or of a directory that stays out of circulation.
+        db.prepare('DELETE FROM session_checkouts WHERE conversation_id = ? AND saved_ref IS NULL AND NOT EXISTS (SELECT 1 FROM worktrees WHERE owner = ? AND retained IS NOT NULL)').run(conversationId, conversationId)
+      })
     },
 
     /**
@@ -163,7 +218,9 @@ export function worktreeLinks(db: DatabaseSync, now: () => number = Date.now) {
         if (!link) { result.push({ folderId: folder.folderId, path: folder.path, effectivePath: folder.path }); continue }
         const worktree = get(link.worktreeId)
         if (!worktree) throw new WorktreeUnavailableError('missing', MESSAGES.missing)
+        // E4.4.7: a directory released, or handed to another session since, is never used and never replaced by the original folder.
         if (worktree.state !== 'active') throw new WorktreeUnavailableError(worktree.state, MESSAGES[worktree.state])
+        if (worktree.owner !== conversationId) throw new WorktreeUnavailableError('kept', MESSAGES.kept)
         const effectivePath = link.relativePath ? path.join(worktree.path, ...link.relativePath.split('/')) : worktree.path
         const relative = path.relative(worktree.path, effectivePath)
         if (relative.startsWith('..') || path.isAbsolute(relative)) throw new WorktreeUnavailableError('unsupported', 'La ruta del worktree no es válida.')
