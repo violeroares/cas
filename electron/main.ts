@@ -308,6 +308,9 @@ else void app.whenReady().then(async () => {
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)
   // Before any notification. CAS still works if Windows refuses; only the header would show Electron's name.
   if (process.platform === 'win32') await registerWindowsIdentity(path.join(__dirname, '../build/icon.png'), profile).catch(() => console.error('No se pudo registrar la identidad de CAS en Windows.'))
+  // The window takes the configured theme from its first frame, not the one of Windows until the interface loads.
+  const theme = repo.theme()
+  if (theme) nativeTheme.themeSource = theme
   starting = false
   create()
   lifecycle.sync()

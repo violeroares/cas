@@ -205,7 +205,27 @@ Sobre E3. Pi aporta sesiones, herramientas, eventos y cancelación. CAS aplica p
     - Un perfil migrado (base versión 15) no se abre con una versión anterior de CAS.
   - **Mejoras pendientes de E4.4 (solo registradas; las visuales requieren propuesta y aprobación):** terminal integrada en el panel lateral; navegación del panel de Actividad y del panel lateral; panel de tareas en segundo plano; «Hacer commit de los cambios», «Publicar en GitHub» y «Crear PR»; administración de worktrees retenidos en Configuración › Carpetas; ubicación externa configurable de los worktrees; mostrar los repositorios incluidos en una carpeta principal; errores de herramientas más claros para los modelos; ejecuciones concurrentes, indicadores por conversación, no leídos y cola de mensajes; títulos automáticos (ver «Mejoras pendientes de UI/UX»).
   - **Pendiente posterior a E4.4:** ubicación externa configurable de los worktrees.
-- **E4.5** — Optimización del frontend y arranque (pendiente; cualquier cambio visual requiere propuesta y aprobación previa, UI LOCK). Analizar el bundle actual de Vite (aproximadamente 1.056 kB minificados) e identificar dependencias pesadas, duplicadas o innecesarias; implementar code splitting y lazy loading donde aporten beneficios reales; evaluar la optimización de KaTeX y sus fuentes; medir tiempos de arranque y consumo de memoria antes y después; establecer criterios de carga modular para futuras funcionalidades. No ocultar advertencias aumentando artificialmente `chunkSizeWarningLimit`.
+- **E4.5 (completada y aprobada)** — Optimización del frontend y arranque (alcance simplificado a la organización del bundle y el arranque; UI LOCK). Analizar el bundle actual de Vite (aproximadamente 1.056 kB minificados) e identificar dependencias pesadas, duplicadas o innecesarias; implementar code splitting y lazy loading donde aporten beneficios reales; evaluar la optimización de KaTeX y sus fuentes; medir tiempos de arranque y consumo de memoria antes y después; establecer criterios de carga modular para futuras funcionalidades. No ocultar advertencias aumentando artificialmente `chunkSizeWarningLimit`.
+    - **Entregado:** el bundle se divide en React, KaTeX, highlight.js, Markdown y código de CAS, sin quitar lenguajes, fuentes ni funciones y sin tocar `chunkSizeWarningLimit`; la advertencia de Vite desapareció. La ventana toma el tema configurado desde el primer cuadro. Pi se inicializa igual que antes.
+    - **Bundle antes y después** (kB minificados, comprimidos entre paréntesis):
+
+      | Antes | Después |
+      |---|---|
+      | `index.js` 1.084 (337) | CAS 288 (91), KaTeX 261 (78), Markdown 211 (67), highlight.js 178 (55), React 142 (46) |
+      | `index.css` 127 (29) | CAS 98 (20), KaTeX 29 (8) |
+
+    - **Rendimiento antes y después** (perfil temporal vacío, sin conversaciones ni proveedores, con la caché de disco caliente; no se midió un arranque en frío):
+      - Carga del documento de la interfaz aislada: 64 ms → 55 ms.
+      - Interfaz lista en el arranque completo (mediana de 3): ~780 ms → ~750 ms, dentro de la variación normal; sin mejora apreciable.
+      - Memoria: heap del renderer de 9,5 MB antes y después; sin cambios apreciables. En el diagnóstico previo, ~280 MB privados en total.
+      - La carga de Pi ocupa ~500 ms del arranque y no se modificó.
+      - En una medición, el primer arranque posterior a compilar tardó ~11 s en cargar el proceso principal; los siguientes fueron normales. Causa sin diagnosticar.
+    - **Evidencia:** build, prueba de Markdown, carga en Electron sin errores y con las mismas reglas de estilo, y arranques reales con tema claro y oscuro.
+    - **Limitaciones y mejoras pendientes:**
+      - **Logo durante el arranque (no implementado):** el diseño quedó aprobado (`logo.svg` centrado a 96 px sobre el fondo del tema), pero para que se pinte hay que esperar antes de cargar Pi, que bloquea el proceso principal, y la interfaz se retrasa ~210 ms (~720 → ~930 ms). Sin esa espera el logo no llega a verse. Se prioriza que CAS esté operativo cuanto antes; retomarlo solo con una solución sencilla y sin costo.
+      - Identidad en el Administrador de tareas: a validar en E17.1 (ver «Deuda técnica»).
+      - Crecimiento de la ventana en cada arranque: bug pendiente (ver «Deuda técnica»).
+      - Carga bajo demanda descartada por ahora (Markdown y KaTeX ahorraban ~15 ms). Los criterios de carga modular para futuras funcionalidades quedaron fuera del alcance simplificado.
 
 ### E5 — Experiencia de ejecución
 
@@ -323,5 +343,8 @@ Sobre E16 aprobado. CAS integra el runtime y los datos de Pi en el empaquetado d
 - **Títulos automáticos de conversaciones, en Chat y Code.** Cortos, específicos, descriptivos y fáciles de identificar en la barra lateral y en Buscar, como los genera Claude Desktop. Ejemplos: «Archivo prueba-dialogo-oscuro.txt», «Git status check», «Commit sesión A», «Prueba de bandeja», «Recuperación de Worktree». Priorizar el objetivo principal y conservar los nombres relevantes de archivos, módulos o funcionalidades; evitar títulos extensos, genéricos o que describan todos los pasos de la solicitud. Aplicar PI FIRST al implementarlo y respetar el idioma y los títulos modificados manualmente.
 
 ### Deuda técnica
+
+- **Bug pendiente: la ventana crece en cada arranque**, unos 4 px de ancho y 3 px de alto. Observado con perfiles temporales en `main` antes de E4.5. Causa sin diagnosticar.
+- **Identidad en el Administrador de tareas.** En desarrollo (`npm start`) CAS figura como «Electron», con su ícono, porque Windows los toma de `electron.exe` (no se modifica ese ejecutable). La versión empaquetada todavía no existe: en E17.1 el ejecutable debe llevar el nombre «Chris Agent Studio» y `build/icon.ico`, y validarse allí.
 
 - **Revisión de `useS` (`src/store.ts`).** El hook guarda su resultado por estado de la store, no por selector. Un selector que depende de propiedades o de valores capturados del componente devuelve el valor anterior si solo cambian esas entradas. Se corrigió en el panel de Actividad y en `ProjectPanel` (clave por proyecto) y `ProjectSettings`, y `ConvView` y `ProjectView` ya se montaban con clave. Hay un aviso en el código. Revisar el hook como etapa propia: reutilizar el resultado solo con el mismo selector, comparar arrays campo por campo y validar los 47 usos con la suite completa y una revisión visual en claro y oscuro.
