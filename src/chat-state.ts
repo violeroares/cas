@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
+import { applyExecution, type RunRecord } from './execution-model'
 
 const desktop = (window as Window & { desktop?: {
   chat: ChatBridge
@@ -12,7 +13,10 @@ interface ChatView {
   busy?: boolean
   navigating?: boolean
   error?: string
-  execution?: { startedAt: number; phase: ActiveExecutionPhase | ExecutionOutcome; finishedAt?: number }
+  execution?: { startedAt: number; phase: ActiveExecutionPhase | ExecutionOutcome; finishedAt?: number; run?: string }
+  /** E5.1.1: the runs Main recorded, and the one in progress as its events build it. No view shows them yet. */
+  runs?: RunRecord[]
+  live?: RunRecord
 }
 const bridge = (kind: AgentKind) => kind === 'code' ? desktop?.code : desktop?.chat
 const empty: ChatView = { messages: [] }
@@ -27,6 +31,9 @@ const update = (id: string, next: ChatView) => {
   views.set(id, next)
   for (const listener of listeners) listener()
 }
+
+/** E5.1.1: executions that already ended here; a late announcement of one cannot take the place of the next. */
+const ended = new Set<string>()
 
 let titleListener: ((id: string, title: ChatTitle) => void) | undefined
 export const onChatTitle = (listener: (id: string, title: ChatTitle) => void) => { titleListener = listener }
@@ -43,6 +50,16 @@ desktop?.onChatDelta(event => {
   if (event.kind === 'title') { titleListener?.(id, { title: event.title, titleSource: event.titleSource }); return }
   const state = view(id)
   if (!state.busy || !state.execution) return
+  // E5.1.1: an execution is the one announced first; a late event of another one changes nothing.
+  if (event.kind === 'run') {
+    if (!state.execution.run && event.run && !ended.has(event.run)) update(id, { ...state, execution: { ...state.execution, run: event.run }, live: applyExecution(undefined, { ...event, run: event.run }) })
+    return
+  }
+  if (event.run && event.run !== state.execution.run) return
+  if (event.kind === 'turn' || event.kind === 'tool') {
+    update(id, { ...state, live: applyExecution(state.live, { ...event, run: event.run! }) })
+    return
+  }
   if (event.kind === 'approval') { update(id, { ...state, approval: event.approval ?? undefined }); return }
   if (event.kind === 'phase') {
     update(id, { ...state, execution: { ...state.execution, phase: event.phase } })
@@ -94,7 +111,7 @@ export function useChat(id?: string, kind: AgentKind = 'chat') {
     let mounted = true
     void bridge(kind)?.({ action: 'read', id }).then(reply => {
       if (reply.title) titleListener?.(id, reply.title)
-      if (mounted && !views.has(id)) update(id, { messages: reply.messages ?? [], error: reply.error })
+      if (mounted && !views.has(id)) update(id, { messages: reply.messages ?? [], runs: reply.runs, error: reply.error })
     }).catch(() => {
       if (mounted && !views.has(id)) update(id, { messages: [], error: 'No se pudo abrir la sesión de Chat.' })
     })
@@ -110,22 +127,26 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
   const previous = current.messages
   const navigating = request.action === 'select'
   const startedAt = performance.now()
-  const finished = (phase: ExecutionOutcome): ChatView['execution'] =>
-    navigating ? undefined : { phase, startedAt, finishedAt: performance.now() }
+  const finished = (phase: ExecutionOutcome): ChatView['execution'] => {
+    const run = view(id).execution?.run
+    if (run) ended.add(run)
+    return navigating ? undefined : { phase, startedAt, finishedAt: performance.now() }
+  }
   update(id, { messages: preview(previous), busy: !navigating, navigating,
-    execution: navigating ? undefined : { phase: 'initializing', startedAt } })
+    execution: navigating ? undefined : { phase: 'initializing', startedAt }, runs: current.runs })
   void (async () => {
     try {
       const reply = await bridge(kind)?.(request)
       const error = reply ? reply.error : 'Abrí CAS en Electron para usar Chat.'
       update(id, {
         messages: reply?.messages ?? previous,
+        runs: reply?.messages ? reply.runs : current.runs,
         error,
         execution: finished(error ? 'error' : reply?.cancelled ? 'cancelled' : 'completed'),
       })
       if (error) rejected?.()
     } catch {
-      update(id, { messages: previous, execution: finished('error'), error: 'Se interrumpió la comunicación con el servicio de Chat.' })
+      update(id, { messages: previous, runs: current.runs, execution: finished('error'), error: 'Se interrumpió la comunicación con el servicio de Chat.' })
       rejected?.()
     }
   })()
