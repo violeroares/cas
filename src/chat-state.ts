@@ -20,6 +20,8 @@ interface ChatView {
   live?: RunRecord
   /** E5.1.8A: occupancy of the context, Code only. */
   context?: ContextSnapshot
+  /** E5.1.3: what each running command has printed so far, by call id. No view shows it yet. */
+  outputs?: Record<string, { text: string; truncated: boolean }>
 }
 const bridge = (kind: AgentKind) => kind === 'code' ? desktop?.code : desktop?.chat
 const empty: ChatView = { messages: [] }
@@ -60,7 +62,16 @@ desktop?.onChatDelta(event => {
   }
   if (event.run && event.run !== state.execution.run) return
   if (event.kind === 'turn' || event.kind === 'tool') {
-    update(id, { ...state, live: applyExecution(state.live, { ...event, run: event.run! }) })
+    let { outputs } = state
+    if (event.kind === 'tool' && event.tool.status !== 'running' && outputs?.[event.tool.id]) {
+      const { [event.tool.id]: _, ...rest } = outputs
+      outputs = rest
+    }
+    update(id, { ...state, outputs, live: applyExecution(state.live, { ...event, run: event.run! }) })
+    return
+  }
+  if (event.kind === 'tool-output') {
+    update(id, { ...state, outputs: { ...state.outputs, [event.callId]: { text: event.text, truncated: event.truncated } } })
     return
   }
   if (event.kind === 'context') { update(id, { ...state, context: event.context }); return }

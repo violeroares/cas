@@ -1,0 +1,292 @@
+// E5.1.3 (phase A): the data of each tool call, live and reopened: order, one block per call, real states, partial
+// output and results on demand. The model is a local fixture: no inference and no real credentials.
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { app } from 'electron'
+import { createCatalog } from '../electron/catalog'
+import { chatService } from '../electron/chat'
+import { validChatRequest } from '../electron/chat-ipc'
+import { openDatabase } from '../electron/database'
+import { sqliteGrantStore } from '../electron/execution-grants'
+import { executionProtection } from '../electron/execution-protection'
+import { localExecutionService } from '../electron/local-execution'
+import { localFolders } from '../electron/local-folders'
+import { repositories } from '../electron/repositories'
+import { workspaces } from '../electron/workspaces'
+import type { AssistantBlock, ChatDelta, ChatMessage, ChatReply, ChatRequest, CodePermissionMode } from '../src/chat-contract'
+
+const SECRET = 'SECRETO-DE-PRUEBA-123'
+type ToolBlock = Extract<AssistantBlock, { kind: 'tool' }>
+const blocksOf = (messages: ChatMessage[] | undefined) => (messages ?? []).flatMap(message => message.blocks ?? [])
+const toolBlocks = (messages: ChatMessage[] | undefined) => blocksOf(messages).filter((block): block is ToolBlock => block.kind === 'tool')
+const summary = (messages: ChatMessage[] | undefined) => blocksOf(messages).map(block =>
+  block.kind === 'tool' ? `${block.tool.name}:${block.tool.status}` : block.kind === 'denied' ? `${block.tool}:denegada${block.interrupted ? ':' + block.interrupted : ''}` : block.kind)
+
+async function main() {
+  app.disableHardwareAcceleration()
+  await app.whenReady()
+  const base = await realpath(await mkdtemp(path.join(os.tmpdir(), 'cas-tool-activity-test-')))
+  const profile = path.join(base, 'perfil'), folder = path.join(base, 'carpeta')
+  for (const dir of [profile, folder]) await mkdir(dir)
+  await writeFile(path.join(folder, 'base.txt'), 'contenido base con ' + SECRET)
+  // «lento» reads until the test lets it go or the run is stopped; «terco» finishes its read even when stopped.
+  for (const name of ['lento.txt', 'terco.txt']) await writeFile(path.join(folder, name), 'contenido ' + name)
+  const reads: string[] = []
+  let started = (_: string) => {}, release = () => {}, holdModel: Promise<void> | undefined, modelRequests = 0
+  app.setPath('userData', profile)
+
+  type Call = { name: string; args: Record<string, unknown> }
+  type Turn = { reasoning?: string; text?: string; calls: Call[] }
+  let turns: Turn[] = [], ids = 0
+  const server = createServer(async (request, response) => {
+    if (request.url === '/v1/models') return void response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }] }))
+    if (request.url === '/api/show') return void response.end(JSON.stringify({ capabilities: ['completion', 'thinking', 'tools'], thinking: { values: ['low', 'medium', 'high'] } }))
+    if (request.url === '/api/ps') return void response.end(JSON.stringify({ models: [] }))
+    let input = ''
+    for await (const chunk of request) input += chunk
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    const write = (delta: object, finish: string | null = null) => response.write('data: ' + JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'fixture-chat', choices: [{ index: 0, delta, finish_reason: finish }] }) + '\n\n')
+    if (!input.includes('Generate a short conversation title')) modelRequests++
+    const turn = !input.includes('Generate a short conversation title') && turns.shift()
+    if (turn) {
+      if (turn.reasoning) write({ reasoning_content: turn.reasoning })
+      if (turn.text) write({ content: turn.text })
+      write({ tool_calls: turn.calls.map((call, index) => ({ index, id: 'call_' + ++ids, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } })) }, 'tool_calls')
+    } else write({ content: 'listo' }, 'stop')
+    response.end('data: [DONE]\n\n')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert(address && typeof address !== 'string')
+
+  const db = openDatabase(profile)
+  const repo = repositories(db)
+  const catalog = await createCatalog(() => {}, repo)
+  const deltas: { at: number; delta: ChatDelta }[] = []
+  let decide = true, onDelta = (_: ChatDelta) => {}
+  try {
+    const configured = (await catalog.request({ action: 'endpoint', name: 'Fixture', kind: 'ollama', url: 'http://127.0.0.1:' + address.port + '/v1' })).catalog!
+    const model = configured.models.find(item => item.modelId === 'fixture-chat')!.id
+    repo.setModel(model, true)
+    const open = () => {
+      const execution = localExecutionService(executionProtection(profile), { grantStore: () => sqliteGrantStore(db) })
+      const folders = localFolders(db, undefined, undefined, id => { execution.revokeFolder(id) })
+      const spaces = workspaces(db, folders)
+      const prepare = async (id: string, folderIds: string[]) => {
+        const prepared = await execution.prepare(spaces, id, { environmentId: 'local', mode: 'local-trusted', folderIds }, false, true)
+        const tools = prepared.tools.map(tool => tool.name !== 'read' ? tool : { ...tool, execute: async (callId: string, args: any, signal: AbortSignal | undefined, ...rest: any[]) => {
+          reads.push(args.path)
+          let stopped = false
+          if (args.path === 'lento.txt' || args.path === 'terco.txt') {
+            const waiting = new Promise<void>(resolve => { release = resolve; signal?.addEventListener('abort', () => { stopped = true; resolve() }, { once: true }) })
+            started(args.path)
+            await waiting
+          }
+          return (tool.execute as any)(callId, args, stopped && args.path === 'terco.txt' ? undefined : signal, ...rest)
+        } })
+        return { ...prepared, tools: tools as never as typeof prepared.tools }
+      }
+      const resolveModel: typeof catalog.chatModel = async (...args) => { await holdModel; return catalog.chatModel(...args) }
+      const access = { prepare,
+        closeSession: execution.closeSession, secrets: async () => [SECRET] }
+      const listen = (kind: 'chat' | 'code') => (delta: ChatDelta) => {
+        deltas.push({ at: performance.now(), delta })
+        if (delta.kind === 'approval' && delta.approval) void (kind === 'code' ? code : chat).request({ action: 'approve', id: delta.id, token: delta.approval.token, accept: decide })
+        onDelta(delta)
+      }
+      const code = chatService(profile, repo, resolveModel, listen('code'), access, 'code')
+      const chat = chatService(profile, repo, resolveModel, listen('chat'), access)
+      return { execution, folders, code, chat }
+    }
+    let service = open()
+    const picked = await service.folders.select(async () => folder, async () => true)
+    assert('folder' in picked)
+    const send = (id: string, mode: CodePermissionMode, text = 'hacelo'): ChatRequest =>
+      ({ action: 'send', id, model, effort: 'high', text, scope: { folderIds: [picked.folder.selection.folderId], mode } as never })
+    const resultOf = (id: string, block: ToolBlock, kind: 'code' | 'chat' = 'code') => service[kind].request({ action: 'result', id, entry: block.entry, callId: block.tool.id })
+    /** What the interface would hold: the last version of each block of each answer of the live run. */
+    const liveBlocks = () => {
+      const blocks = new Map<string, AssistantBlock>()
+      let answer = 0
+      for (const { delta } of deltas) {
+        if (delta.kind === 'assistant') answer++
+        if (delta.kind === 'block-end' && (delta.block.kind === 'tool' || delta.block.kind === 'denied')) blocks.set(answer + ':' + delta.block.index, delta.block)
+      }
+      return [...blocks.values()]
+    }
+    const toolEvents = () => new Map(deltas.flatMap(({ delta }) => delta.kind === 'tool' ? [[delta.turn + ':' + delta.tool.id, delta.tool.status] as const] : []))
+
+    // Reasoning, text and calls keep their order; each call is one block; partial output arrives redacted and paced.
+    const id = randomUUID()
+    turns = [{ reasoning: 'Primero miro.', text: 'Voy a mirar.', calls: [{ name: 'read', args: { path: 'base.txt' } }, { name: 'read', args: { path: 'no-existe.txt' } }] },
+      { calls: [{ name: 'powershell', args: { command: `Write-Output 'uno ${SECRET}'; Start-Sleep -Milliseconds 900; Write-Output 'dos'; Start-Sleep -Milliseconds 900; Write-Output 'tres'` } }] }]
+    const reply = await service.code.request(send(id, 'Automático'))
+    assert.equal(reply.error, undefined)
+    const expected = ['reasoning', 'text', 'read:done', 'read:error', 'powershell:done', 'text']
+    assert.deepEqual(summary(reply.messages), expected)
+    assert.deepEqual(toolBlocks(reply.messages).map(block => block.tool.id), ['call_1', 'call_2', 'call_3'])
+    assert.deepEqual(liveBlocks(), toolBlocks(reply.messages), 'Lo que se vio en vivo es lo que queda')
+    const partial = deltas.flatMap(({ at, delta }) => delta.kind === 'tool-output' ? [{ at, ...delta }] : [])
+    assert(partial.length >= 2 && partial.every(item => item.callId === 'call_3'), 'Parciales: ' + partial.length)
+    assert(partial.every((item, i) => !i || item.at - partial[i - 1]!.at >= 450))
+    assert(partial.at(-1)!.text.includes('uno') && !JSON.stringify(partial).includes(SECRET))
+    assert(!JSON.stringify(reply.messages?.map(message => message.blocks?.filter(block => block.kind === 'tool'))).includes('contenido base'), 'El historial no lleva resultados')
+
+    // Results on demand: of this session, this branch and this call, without credentials.
+    const [read, missing, shell] = toolBlocks(reply.messages) as [ToolBlock, ToolBlock, ToolBlock]
+    const shown = await resultOf(id, read)
+    assert(shown.result!.text.startsWith('contenido base con ') && !shown.result!.text.includes(SECRET))
+    assert.equal((await resultOf(id, missing)).result!.isError, true)
+    assert((await resultOf(id, shell)).result!.text.includes('tres'))
+    for (const wrong of [{ ...read, entry: shell.entry }, { ...read, entry: 'ffffffff' }, { ...read, tool: { ...read.tool, id: 'call_99' } }]) {
+      assert((await resultOf(id, wrong as ToolBlock)).error)
+    }
+    assert((await resultOf(randomUUID(), read)).error)
+    assert((await resultOf(id, read, 'chat')).error, 'Una sesión de Code no se lee desde Chat')
+    assert(validChatRequest({ action: 'result', id, entry: read.entry, callId: read.tool.id }, 'code'))
+    assert(!validChatRequest({ action: 'result', id, entry: read.entry, callId: '' }, 'code'))
+    assert(!validChatRequest({ action: 'result', id, entry: read.entry, callId: 'a', path: 'x' }, 'code'))
+    // CAS adds no copy of a result: the text of the file is only in Pi's own tool results.
+    const sessions = path.join(profile, 'pi-cas-v1', 'code', 'sessions')
+    const lines = (await readFile(path.join(sessions, (await readdir(sessions)).find(name => name.endsWith('_' + id + '.jsonl'))!), 'utf8')).split('\n')
+    assert(lines.filter(line => line.includes('"customType":"cas.')).every(line => !line.includes('contenido base')))
+
+    service = open()
+    assert.deepEqual(summary((await service.code.request({ action: 'read', id })).messages), expected)
+
+    // Blocked by a rule is not an error of the tool.
+    deltas.length = 0
+    const planned = randomUUID()
+    turns = [{ calls: [{ name: 'powershell', args: { command: 'Set-Content prohibido.txt x' } }] }]
+    const blocked = await service.code.request(send(planned, 'Plan'))
+    assert.deepEqual(summary(blocked.messages), ['powershell:blocked', 'text'])
+    assert.deepEqual([...toolEvents().values()], ['blocked'])
+    assert.deepEqual(summary((await open().code.request({ action: 'read', id: planned })).messages), ['powershell:blocked', 'text'])
+
+    // Denied by the user: one block, the one there already was.
+    deltas.length = 0; decide = false
+    const manual = randomUUID()
+    turns = [{ calls: [{ name: 'write', args: { path: 'nuevo.txt', content: 'x' } }] }]
+    const denied = await service.code.request(send(manual, 'Manual'))
+    decide = true
+    assert.deepEqual(summary(denied.messages), ['write:denegada', 'text'])
+    assert.deepEqual(liveBlocks().map(block => block.kind), ['denied'])
+    assert.deepEqual([...toolEvents().values()], ['denied'])
+
+    // Stopping: what had finished stays finished, what was running is what the journal says, the rest never ran.
+    deltas.length = 0
+    const stopping = randomUUID()
+    turns = [{ calls: [{ name: 'read', args: { path: 'base.txt' } }, { name: 'powershell', args: { command: 'Start-Sleep -Seconds 30' } }, { name: 'read', args: { path: 'base.txt' } }] }]
+    onDelta = delta => {
+      if (delta.kind === 'tool' && delta.tool.name === 'powershell' && delta.tool.status === 'running') void delay(1_500).then(() => service.code.request({ action: 'stop', id: stopping }))
+    }
+    const stopped: ChatReply = await service.code.request(send(stopping, 'Automático'))
+    onDelta = () => {}
+    assert.equal(stopped.cancelled, true)
+    const after = summary(stopped.messages)
+    assert.equal(after[0], 'read:done')
+    assert.match(after[1]!, /^(powershell:(cancelled|unknown|unconfirmed)|powershell:denegada:(unknown|unconfirmed))$/)
+    assert.equal(after[2], 'read:not-run')
+    assert.deepEqual(summary((await open().code.request({ action: 'read', id: stopping })).messages), after)
+
+    // Chat with folders gets the same data.
+    const chatId = randomUUID()
+    turns = [{ calls: [{ name: 'read', args: { path: 'base.txt' } }] }]
+    const chatted = await service.chat.request(send(chatId, 'Automático'))
+    assert.deepEqual(summary(chatted.messages), ['read:done', 'text'])
+    assert((await resultOf(chatId, toolBlocks(chatted.messages)[0]!, 'chat')).result!.text.startsWith('contenido base'))
+
+    // A retry is another branch: the calls of the answer left behind are not offered.
+    const old = toolBlocks(chatted.messages)[0]!
+    turns = []
+    const retried = await service.chat.request({ action: 'retry', id: chatId, model, effort: 'high', response: chatted.messages!.at(-1)!.id!, scope: { folderIds: [picked.folder.selection.folderId], mode: 'Automático' } })
+    assert.equal(retried.error, undefined)
+    assert((await resultOf(chatId, old, 'chat')).error)
+    // Stopping while a read runs: that read is cancelled, the one before it stays done.
+    const reading = () => new Promise<string>(resolve => { started = resolve })
+    for (const [file, final] of [['lento.txt', 'cancelled'], ['terco.txt', 'done']] as const) {
+      deltas.length = 0
+      const cancelling = randomUUID()
+      turns = [{ calls: [{ name: 'read', args: { path: 'base.txt' } }, { name: 'read', args: { path: file } }] }]
+      const running = reading()
+      const pendingRun = service.code.request(send(cancelling, 'Automático'))
+      await running
+      await service.code.request({ action: 'stop', id: cancelling })
+      const cut = await pendingRun
+      assert.equal(cut.cancelled, true)
+      assert.deepEqual(summary(cut.messages), ['read:done', 'read:' + final], file)
+      assert.deepEqual([...toolEvents().values()], ['done', final])
+      assert.deepEqual(summary((await open().code.request({ action: 'read', id: cancelling })).messages), ['read:done', 'read:' + final])
+    }
+
+    // Asking for a result while the run goes on.
+    deltas.length = 0
+    const working = randomUUID()
+    turns = [{ calls: [{ name: 'read', args: { path: 'base.txt' } }] }, { calls: [{ name: 'read', args: { path: 'lento.txt' } }] }]
+    const liveCall = (name: string) => liveBlocks().find((block): block is ToolBlock => block.kind === 'tool' && block.tool.target === name)!
+    let early: Promise<ChatReply> | undefined
+    onDelta = delta => {
+      // As soon as the call shows as done, one message later, as a click through IPC would arrive.
+      if (!early && delta.kind === 'tool' && delta.tool.status === 'done') early = new Promise(resolve => setImmediate(() => resolve(resultOf(working, liveCall('base.txt')))))
+    }
+    let running = reading()
+    const ongoing = service.code.request(send(working, 'Automático'))
+    await running
+    onDelta = () => {}
+    assert((await early!).result?.text.startsWith('contenido base'), 'El resultado está disponible apenas la llamada figura completada')
+    const before = { requests: modelRequests, reads: reads.length, events: deltas.length }
+    const [done, inFlight] = [liveCall('base.txt'), liveCall('lento.txt')]
+    for (let i = 0; i < 3; i++) assert((await resultOf(working, done)).result!.text.startsWith('contenido base'))
+    assert((await resultOf(working, inFlight)).error, 'Una llamada en curso todavía no tiene resultado')
+    assert((await resultOf(randomUUID(), done)).error)
+    assert((await resultOf(chatId, done)).error)
+    assert((await resultOf(working, old)).error)
+    assert((await resultOf(working, done, 'chat')).error)
+    await delay(100)
+    assert.deepEqual({ requests: modelRequests, reads: reads.length, events: deltas.length }, before, 'Consultar no produce llamadas ni eventos')
+    release()
+    const finished = await ongoing
+    assert.equal(finished.error, undefined); assert.equal(finished.cancelled, undefined)
+    assert.deepEqual(summary(finished.messages), ['read:done', 'read:done', 'text'])
+    assert((await resultOf(working, inFlight)).result!.text.includes('lento.txt'))
+
+    // While a retry runs, the calls of the branch it replaces cannot be read.
+    deltas.length = 0
+    const branched = randomUUID()
+    turns = [{ calls: [{ name: 'read', args: { path: 'base.txt' } }] }]
+    const original = await service.chat.request(send(branched, 'Automático'))
+    const replaced = toolBlocks(original.messages)[0]!
+    turns = [{ calls: [{ name: 'read', args: { path: 'lento.txt' } }] }]
+    running = reading()
+    const again = service.chat.request({ action: 'retry', id: branched, model, effort: 'high', response: original.messages!.at(-1)!.id!, scope: { folderIds: [picked.folder.selection.folderId], mode: 'Automático' } })
+    await running
+    assert((await resultOf(branched, replaced, 'chat')).error)
+    release()
+    assert.equal((await again).error, undefined)
+
+    // Just after sending, before the run has opened the session, what was already there is still offered.
+    let letGo = () => {}
+    holdModel = new Promise<void>(resolve => { letGo = resolve })
+    const preparing = service.code.request(send(working, 'Automático', 'seguí'))
+    await delay(50)
+    assert((await resultOf(working, done)).result, 'El resultado anterior se puede abrir mientras se prepara la ejecución')
+    letGo(); holdModel = undefined
+    assert.equal((await preparing).error, undefined)
+    console.log('E5.1.3 A: orden, un bloque por llamada, estados reales, parciales, resultados bajo demanda y reapertura OK')
+  } finally {
+    await catalog.close()
+    db.close()
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await rm(base, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+void main().then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1) })

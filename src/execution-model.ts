@@ -3,6 +3,8 @@
  * the model) and tool call. Shared by Main and the interface, and by any future view (Duet, Projects, subagents).
  */
 export type ToolStatus = 'running' | 'done' | 'error' | 'denied' | 'not-run' | 'unconfirmed' | 'unknown'
+  /** E5.1.3: a rule of CAS refused it, or the user stopped the run while it was running. */
+  | 'blocked' | 'cancelled'
   /** No result was recorded and there is nothing else to say about it. */
   | 'unfinished'
 /** `target` is the file or the command, never the content written. */

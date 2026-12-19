@@ -1,5 +1,6 @@
 import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-agent'
 import type { AssistantBlock, ChatAttachment, ChatMessage } from '../src/chat-contract'
+import type { ToolRecord } from '../src/execution-model'
 import { operations } from './effect-journal'
 import { attachmentInput, chatAttachmentsEntry, documentContents, isChatImage, type AttachmentManifest } from './chat-attachments'
 
@@ -62,7 +63,7 @@ export function attachmentManifests(manager: SessionManager) {
   return manifests
 }
 
-export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<string, ReadonlyMap<number, number>>) {
+export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<string, ReadonlyMap<number, number>>, records?: ReadonlyMap<string, ToolRecord>) {
   const entries = manager.getEntries()
   const committed = new Set(entries.flatMap(entry => entry.type === 'custom' && entry.customType === outcome && typeof entry.data === 'string' ? [entry.data] : []))
   // Index the first answer after each user entry, skipping native metadata
@@ -131,7 +132,8 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
           if (cut) return [{ kind: 'denied', index, tool: cut.tool, path: cut.path, interrupted: cut.state!, ...(cut.description ? { description: cut.description } : {}) }]
           const refused = block.type === 'toolCall' ? denied.get(block.id) : undefined
           if (refused) return [{ kind: 'denied', index, tool: refused.tool, path: refused.path, ...(refused.description ? { description: refused.description } : {}) }]
-          return []
+          const tool = block.type === 'toolCall' ? records?.get(entry.id + ':' + block.id) : undefined
+          return tool ? [{ kind: 'tool', index, entry: entry.id, tool }] : []
         }) : undefined
       if (!text && !blocks?.length && !attachments.length) return []
       const user = answers.get(entry.id)

@@ -21,6 +21,7 @@ async function main() {
     { id, run, kind: 'context', context: { model: run, tokens: 1, estimated: false } },
     { id, run, kind: 'approval', approval: { token: run, tool: 'write', scope: '' } },
     { id, run, kind: 'turn', turn: 9 },
+    { id, run, kind: 'tool-output', turn: 9, callId: 'c', text: 'parcial', truncated: false },
     { id, run, kind: 'tool', turn: 9, tool: { id: 'c', name: 'write', status: 'error' } },
     { id, run, kind: 'user', text: 'tardío' },
     { id, run, kind: 'assistant' },
@@ -56,6 +57,11 @@ async function main() {
   assert.equal(now.context!.model, 'b')
   assert.equal(now.live!.turns[0]!.tools[0]!.status, 'error')
   assert.equal(now.messages.at(-1)!.text, 'tardío')
+  // E5.1.3: what a command printed is held while it runs and dropped once the call ends.
+  deliver({ id, run: 'b', kind: 'tool-output', turn: 9, callId: 'd', text: 'parcial', truncated: false })
+  assert.deepEqual(store.useChat(id).outputs, { d: { text: 'parcial', truncated: false } })
+  deliver({ id, run: 'b', kind: 'tool', turn: 9, tool: { id: 'd', name: 'powershell', status: 'done' } })
+  assert.deepEqual(store.useChat(id).outputs, {})
   console.log('E5.1.1: el almacén de la interfaz ignora los eventos de otra ejecución OK')
 }
 

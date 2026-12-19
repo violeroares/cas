@@ -16,13 +16,14 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { contextProgress } from './context-progress'
 import { contextSnapshot, readContext, saveContext } from './context-record'
 import { toolTarget, type ToolStatus } from '../src/execution-model'
-import { beginRun, endRun, runRecords, saveTurn, thinkingDurations as savedThinking } from './execution-record'
+import { askingEntry, beginRun, endRun, markCall, runRecords, saveTurn, thinkingDurations as savedThinking, toolRecords } from './execution-record'
+import { partialOutputs, toolResultOf } from './tool-output'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
 import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, worktreeNoticeEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
 type ModelResolver = Awaited<ReturnType<typeof import('./catalog').createCatalog>>['chatModel']
-type Run = { workspaceId?: string; approval?: { token: string; tool: string; always?: 'edits' | 'project'; automatic: boolean; finish: (decision: ApprovalDecision) => void; reevaluate: () => Promise<void> }; setMode?: (mode: CodePermissionMode) => void; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
+type Run = { workspaceId?: string; approval?: { token: string; tool: string; always?: 'edits' | 'project'; automatic: boolean; finish: (decision: ApprovalDecision) => void; reevaluate: () => Promise<void> }; setMode?: (mode: CodePermissionMode) => void; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession; manager?: SessionManager }
 
 /** Show bounded, user-facing diagnostics. Provider errors can contain tokens or response bodies. */
 function generationError(error: unknown): string {
@@ -68,7 +69,9 @@ export function chatService(
   execution?: { prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void>
     /** Code only: creates and links the session's worktree (or confirms it exists) before the agent runs. Fails with a user-facing message. */
     ensureWorktree?: (input: { conversationId: string; folderIds: string[]; workspaceId?: string; baseRef: string; hasHistory: boolean; signal: AbortSignal }) => Promise<unknown>
-    worktree?: SessionWorktree },
+    worktree?: SessionWorktree
+    /** E5.1.3: the credentials to strip from what a tool printed before the interface sees it. */
+    secrets?: () => Promise<readonly string[]> },
   kind: AgentKind = 'chat',
 ) {
   const root = path.join(profile, 'pi-cas-v1', kind)
@@ -85,7 +88,7 @@ export function chatService(
     return false
   }
   const messagesFor = (manager: SessionManager) => {
-    const branches = chatBranches(manager, savedThinking(manager))
+    const branches = chatBranches(manager, savedThinking(manager), toolRecords(manager))
     return kind === 'chat' ? branches.messages : branches.messages.map(message => {
       const user = message.id && branches.userFor(message.id)
       return user && mutationSince(manager, user) ? { ...message, retryable: false } : message
@@ -138,8 +141,19 @@ export function chatService(
     /** E4.4.6: operations the model asked for in this run, and those that started or were refused. */
     const asked = new Set<string>(), started = new Set<string>(), blocked = new Set<string>()
     /** After a stop, what never started is recorded as such before the transcript is read back. */
+    // E5.1.3: the calls of the latest answer, by id, which is only unique inside it.
+    const pending = new Set<string>(), ran = new Set<string>(), userDenied = new Set<string>(), ruled = new Set<string>()
+    const callBlocks = new Map<string, { index: number; entry: string }>()
+    let content: ReadonlyArray<{ type: string; id?: string }> = []
+    let outputs: ReturnType<typeof partialOutputs> | undefined
     const markSkipped = () => {
-      if (!manager || kind !== 'code' || !run.controller.signal.aborted) return
+      if (!manager || !run.controller.signal.aborted) return
+      for (const id of pending) {
+        const entry = !ran.has(id) && !ruled.has(id) && !userDenied.has(id) ? askingEntry(manager, id) : undefined
+        if (entry) markCall(manager, entry, id, 'not-run')
+      }
+      pending.clear()
+      if (kind !== 'code') return
       skipOperations(manager, [...asked].filter(id => !started.has(id) && !blocked.has(id)))
       asked.clear()
     }
@@ -189,6 +203,7 @@ export function chatService(
         ? await prepareChatAttachments(text, request.uploads, resolution.model, run.controller.signal) : undefined
       manager = await managerFor(request.id, request.action === 'send')
       if (!manager) return { error: 'No se encontró la sesión de Pi.' }
+      run.manager = manager
       recoverRetry(manager)
       const route = modelRoute(resolution.model)
       const user = request.action === 'retry' ? chatBranches(manager).userFor(request.response) : undefined
@@ -461,6 +476,7 @@ export function chatService(
             if (!decision.accept) {
               guard.settle(name, commandText, true)
               const stopped = run.controller.signal.aborted || !!signal?.aborted
+              if (!stopped) userDenied.add(context.toolCall.id)
               const target = name === 'powershell' ? requestedCommand : requestedPath
               if (!stopped && (name === 'write' || name === 'edit' || name === 'powershell') && target !== undefined) {
                 const refused = { tool: name, path: preview?.path ?? target, ...(described ? { description: described } : {}) } as const
@@ -502,6 +518,10 @@ export function chatService(
           const result = await policyCheck(context, signal)
           const stopped = run.controller.signal.aborted || !!signal?.aborted
           const operation = inFlight.get(context.toolCall.id)
+          if (!stopped) {
+            if (!result?.block) ran.add(context.toolCall.id)
+            else if (!userDenied.has(context.toolCall.id)) ruled.add(context.toolCall.id)
+          }
           if (result?.block) { inFlight.delete(context.toolCall.id); if (!stopped) blocked.add(context.toolCall.id) }
           else if (operation && !stopped) { startOperation(manager!, context.toolCall.id, operation.targets, operation.readonly); started.add(context.toolCall.id) }
           else inFlight.delete(context.toolCall.id)
@@ -542,6 +562,11 @@ export function chatService(
         thinkingDurations.set(index, duration)
         return duration
       }
+      // E5.1.3: without the list of credentials, nothing partial is shown.
+      const secrets = prepared ? await (execution?.secrets?.() ?? Promise.resolve([])).catch(() => undefined) : undefined
+      if (secrets) outputs = partialOutputs(secrets, (turn, callId, text, truncated) => {
+        if (!run.controller.signal.aborted) emit({ id: request.id, kind: 'tool-output', turn, callId, text, truncated })
+      })
       // E5.1.8A: Code shows the occupancy while the run works.
       if (kind === 'code') progress = contextProgress(() => contextSnapshot(manager!, request.model, session.getContextUsage()?.tokens),
         context => emit({ id: request.id, kind: 'context', context }), () => !run.controller.signal.aborted)
@@ -555,15 +580,40 @@ export function chatService(
           toolStarts.set(event.toolCallId, performance.now())
           targets.set(event.toolCallId, event.args)
           const target = toolTarget(event.args)
-          emit({ id: request.id, kind: 'tool', turn, tool: { id: event.toolCallId, name: event.toolName, ...(target ? { target } : {}), status: 'running' } })
+          const tool = { id: event.toolCallId, name: event.toolName, ...(target ? { target } : {}), status: 'running' as const }
+          emit({ id: request.id, kind: 'tool', turn, tool })
+          const entry = askingEntry(manager!, event.toolCallId)
+          const index = content.findIndex(block => block.type === 'toolCall' && block.id === event.toolCallId)
+          if (entry && index >= 0) {
+            callBlocks.set(event.toolCallId, { index, entry })
+            emit({ id: request.id, kind: 'block-end', block: { kind: 'tool', index, entry, tool } })
+          }
+        }
+        if (event.type === 'tool_execution_update' && ran.has(event.toolCallId)) {
+          const printed = (event.partialResult as { content?: Array<{ type: string; text?: string }> } | undefined)?.content ?? []
+          outputs?.update(turn, event.toolCallId, printed.flatMap(block => block.type === 'text' && block.text ? [block.text] : []).join(''))
         }
         if (event.type === 'tool_execution_end') {
           const start = toolStarts.get(event.toolCallId)
           const durationMs = start === undefined || blocked.has(event.toolCallId) ? undefined : Math.round(performance.now() - start)
           if (durationMs !== undefined) toolDurations.set(event.toolCallId, durationMs)
           const target = toolTarget(targets.get(event.toolCallId))
-          const status: ToolStatus = refusedCalls.has(event.toolCallId) ? 'denied' : event.isError ? 'error' : 'done'
-          emit({ id: request.id, kind: 'tool', turn, tool: { id: event.toolCallId, name: event.toolName, ...(target ? { target } : {}), status, ...(durationMs !== undefined ? { durationMs } : {}) } })
+          const id = event.toolCallId, block = callBlocks.get(id)
+          // For what changes something, the interruption journal is what reopening will tell.
+          const journal = event.isError && kind === 'code' && ran.has(id) && block
+            ? operations(manager!).find(operation => operation.key === block.entry + ':' + id)?.state : undefined
+          const status: ToolStatus = refusedCalls.has(id) || userDenied.has(id) ? 'denied' : ruled.has(id) ? 'blocked' : !event.isError ? 'done'
+            : journal ?? (!run.controller.signal.aborted ? 'error' : ran.has(id) ? 'cancelled' : 'not-run')
+          const tool = { id, name: event.toolName, ...(target ? { target } : {}), status, ...(durationMs !== undefined ? { durationMs } : {}) }
+          outputs?.done(id)
+          pending.delete(id)
+          // Pi only records an error: what kind it was is CAS's to remember. A denied write or command has its own record.
+          if (block && !journal && (status === 'blocked' || status === 'cancelled' || status === 'not-run' || status === 'denied' && !refusedCalls.has(id))) {
+            markCall(manager!, block.entry, id, status)
+          }
+          emit({ id: request.id, kind: 'tool', turn, tool })
+          // A refusal already took the place of this call in the answer.
+          if (block && !refusedCalls.has(id)) emit({ id: request.id, kind: 'block-end', block: { kind: 'tool', index: block.index, entry: block.entry, tool } })
         }
         if (event.type === 'turn_end') { saveTimings(); progress?.settle() }
         // Nothing of the answer is saved when it starts, so this reading does not include it.
@@ -579,6 +629,10 @@ export function chatService(
           for (const index of thinkingStarts.keys()) endThinking(index, now)
           providerMessage = event.message.stopReason === 'error' ? event.message.errorMessage ?? '' : undefined
           outputLimit = event.message.stopReason === 'length'
+          content = event.message.content
+          for (const set of [pending, ran, userDenied, ruled]) set.clear()
+          callBlocks.clear()
+          for (const block of event.message.content) if (block.type === 'toolCall') pending.add(block.id)
           for (const block of event.message.content) if (block.type === 'toolCall' && (block.name === 'write' || block.name === 'edit' || block.name === 'powershell')) asked.add(block.id)
           receivedText = !!messageText(event.message.content).trim()
         }
@@ -673,6 +727,7 @@ export function chatService(
     } finally {
       markSkipped()
       progress?.close()
+      outputs?.close()
       over = true
       watchdog.stop()
       unsubscribe?.()
@@ -696,6 +751,14 @@ export function chatService(
           if (manager) recoverRetry(manager, false)
           return { ...(manager ? { ...historyFor(manager), title: titles.read(manager) } : { messages: [] }) }
         } catch { return { error: 'No se pudo leer la sesión de Pi.' } }
+      }
+      if (value.action === 'result') {
+        try {
+          // Reading never waits for the run nor touches it: its own manager once it has one, the saved session before that.
+          const manager = (active?.id === value.id ? active.manager : undefined) ?? await managerFor(value.id, false)
+          const result = manager ? toolResultOf(manager, value.entry, value.callId, await execution?.secrets?.() ?? []) : undefined
+          return result ? { result } : { error: 'No hay un resultado registrado para esa llamada.' }
+        } catch { return { error: 'No se pudo leer el resultado.' } }
       }
       if (value.action === 'rename') {
         const title = await titles.rename(value.id, value.title)
