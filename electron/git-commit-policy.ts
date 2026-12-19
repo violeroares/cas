@@ -36,6 +36,26 @@ export function commitArgumentsProblem(args: readonly string[]): string | undefi
 const MARKERS: readonly (readonly [string, string])[] = [['MERGE_HEAD', 'un merge'], ['rebase-merge', 'un rebase'], ['rebase-apply', 'un rebase'],
   ['CHERRY_PICK_HEAD', 'un cherry-pick'], ['REVERT_HEAD', 'un revert'], ['BISECT_LOG', 'un bisect']]
 
+/**
+ * E4.4.5: what a commit authorization is bound to. Identity of the working tree (its administrative Git directory), HEAD's symbolic reference (or detached)
+ * and the full commit hash: two branches can point at the same commit, so the hash alone does not tell them apart. `undefined`: it could not be verified.
+ * Limits: this is a check right before the authorized command starts, not a lock. An external process can still move HEAD in the instant between the
+ * check and Git reading it, and CAS cannot stop that.
+ */
+export async function commitHeadSnapshot(protection: ExecutionProtection, cwd: string, signal?: AbortSignal, executable = 'git'): Promise<string | undefined> {
+  const git = (args: string[]) => runGit(executable, protection, cwd, args, signal)
+  const dir = await git(['rev-parse', '--absolute-git-dir'])
+  if (!dir || dir.code !== 0 || dir.truncated || !dir.stdout.trim()) return undefined
+  const ref = await git(['symbolic-ref', '-q', 'HEAD'])
+  // `symbolic-ref -q` exits 1 with no output when HEAD is detached; any other outcome is not a reading.
+  if (!ref || ref.truncated || (ref.code !== 0 && !(ref.code === 1 && !ref.stdout.trim()))) return undefined
+  const head = await git(['rev-parse', '--verify', '-q', 'HEAD'])
+  if (!head || head.truncated) return undefined
+  const hash = head.code === 0 ? head.stdout.trim() : head.code === 1 && !head.stdout.trim() && ref.code === 0 ? '(unborn)' : undefined
+  if (!hash) return undefined
+  return [path.normalize(dir.stdout.trim()), ref.code === 0 ? ref.stdout.trim() : '(detached)', hash].join('\n')
+}
+
 /** Repository conditions that make a commit unsafe or impossible. Git's effective identity is only read, never invented or changed. */
 export async function commitStateProblem(protection: ExecutionProtection, cwd: string, signal?: AbortSignal, executable = 'git'): Promise<string | undefined> {
   const git = (args: string[]) => runGit(executable, protection, cwd, args, signal)

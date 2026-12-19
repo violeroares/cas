@@ -9,13 +9,13 @@ import type { WorkspaceRecord, WorkspaceSelection } from '../environment-contrac
 import { headLabel, useGit, useGithubUrl } from '../git'
 import { openWorktree, revealFolder, useWorktreeInfo, worktreeTooltip } from '../worktree'
 import { gitSelection } from '../git-target'
-import { branchChangeRequest, canChangeBranch, otherSessionRunning } from '../git-branch'
+import { branchChangeRequest, canChangeBranch, otherSessionRunning, selectableBranches } from '../git-branch'
 import './code-session.css'
 
 /** Opciones del menú de carpeta, compartidas por el pie del composer y el panel de Actividad. Con un worktree vinculado se bloquean los cambios de carpeta y entorno. */
 export function folderMenuItems(c: Conv, busy: boolean | undefined, wt: object | undefined, workspace: ReturnType<typeof savedEnvs>[number] | undefined, github?: string, openIn = false): MenuItem[] {
   const selection = gitSelection(c)?.selection
-  const linkedReason = 'Esta sesión usa un worktree: no se puede cambiar de carpeta, entorno ni rama.'
+  const linkedReason = 'Esta sesión usa un worktree: no se puede cambiar de carpeta ni de entorno.'
   const folderIds = c.folderIds ?? (c.folderId ? [c.folderId] : [])
   const copy = (text: string, done: string) => { void navigator.clipboard?.writeText(text).then(() => toast(done), () => toast('No se pudo copiar.')) }
   const choose = async (selection: WorkspaceSelection) => {
@@ -52,13 +52,15 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   const live = c.runtime === 'pi'
   const git = useGit(live ? c : undefined, { branches: true })
   const branch = live ? headLabel(git.status) : c.branch ?? 'main'
+  // Detached HEAD: the short commit is shown as the branch, and the full one is what can be copied.
+  const detached = live && git.status?.head.detached ? git.status.head.commit ?? undefined : undefined
   const convs = useS(s => s.convs)
   const busyChats = useBusyChats()
   // A session linked to a worktree keeps its folder, branch and environment: Main owns that link, so the changes that would break it are blocked here.
   const info = useWorktreeInfo(c.id, live && c.kind === 'code', busyChats.includes(c.id) + ':' + (useChatPhase(c.id) === 'preparing'))
   const wt = info?.linked ? info : undefined
   const github = useGithubUrl(live ? c : undefined)
-  const linkedReason = 'Esta sesión usa un worktree: no se puede cambiar de carpeta, entorno ni rama.'
+  const linkedReason = 'Esta sesión usa un worktree: no se puede cambiar de carpeta ni de entorno.'
   const environments = useS(s => s.prefs.envs ?? []) as WorkspaceRecord[]
   // Choosing a branch asks the agent to change it. Only with confirmed state and nothing running on the same working tree.
   const canSwitch = live && canChangeBranch(git.status, !!busy, otherSessionRunning(c, convs, busyChats, environments))
@@ -90,9 +92,9 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   ], 330)
 
   const branchMenu = (e: React.MouseEvent<HTMLButtonElement>) => open(e.currentTarget, [
-    { label: 'Cambiar rama', trail: wt ? undefined : 'Se lo pide a CAS', disabled: !!wt, title: wt ? 'La rama de un worktree la administra CAS: no se puede cambiar desde esta sesión.' : undefined, submenuWidth: 360, items: [{ search: true, label: 'Buscar ramas…' },
-      ...(live ? (git.branches ?? []).filter(item => !item.remote).map(item => ({ label: item.name, find: true, checked: item.current, disabled: item.current || !canSwitch, onClick: () => switchTo(item.name) })) : c.branch ? [{ label: c.branch, find: true, checked: true, disabled: true }] : [])] },
-    { label: 'Copiar nombre de rama', disabled: !branch, onClick: () => branch && copy(branch, 'Nombre de rama copiado') },
+    { label: 'Cambiar rama', trail: 'Se lo pide a CAS', submenuWidth: 360, items: [{ search: true, label: 'Buscar ramas…' },
+      ...(live ? selectableBranches(git.branches ?? [], wt?.branch).map(item => ({ label: item.name, find: true, checked: item.current, disabled: item.current || !canSwitch, onClick: () => switchTo(item.name) })) : c.branch ? [{ label: c.branch, find: true, checked: true, disabled: true }] : [])] },
+    detached ? { label: 'Copiar commit', onClick: () => copy(detached, 'Commit copiado') } : { label: 'Copiar nombre de rama', disabled: !branch, onClick: () => branch && copy(branch, 'Nombre de rama copiado') },
     ...(wt ? [{ label: 'Copiar ruta del worktree', onClick: () => copy(wt.path, 'Ruta copiada') }, { sep: true },
       { label: 'Mostrar en el Explorador', disabled: !wt.usable, onClick: () => void openWorktree(c.id, 'explorer') },
       { label: 'Abrir en terminal', disabled: !wt.usable, onClick: () => void openWorktree(c.id, 'terminal') }] : []),
@@ -101,6 +103,6 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   return <span className="fl code-foot">
     <button className="fsel" onClick={folderMenu} title={c.folder}><Icon n={workspace ? 'cube' : 'folder'} s={15} />{middleEllipsis(label)}</button>
     <button className="fsel" onClick={whereMenu}><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</button>
-    {branch && <button className="fsel" onClick={branchMenu} title={wt ? worktreeTooltip(wt, branch) : undefined}><Icon n={wt ? 'worktree' : 'branch'} s={15} />{branch}</button>}
+    {branch && <button className="fsel" onClick={branchMenu} title={wt ? worktreeTooltip(wt, branch, detached) : undefined}><Icon n={wt ? 'worktree' : 'branch'} s={15} />{branch}</button>}
   </span>
 }

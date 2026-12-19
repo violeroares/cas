@@ -69,6 +69,11 @@ export function showMenuTip(text: string, row: HTMLElement, placement: 'right' |
     if (rest.length) { const sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = rest.join('\n'); tip.appendChild(sub) }
     tip.style.cssText = placement === 'above' ? `position:fixed;top:${box.top - 6}px;left:${Math.max(8, box.left)}px;transform:translateY(-100%)` : `position:fixed;top:${box.top + box.height / 2}px;left:${box.right + 6}px;transform:translateY(-50%)`
     document.body.appendChild(tip); menuTip = tip
+    // Keep the whole tooltip inside the window: shift it back when its placement would cut it off.
+    const fit = tip.getBoundingClientRect()
+    const shift = (prop: 'left' | 'top', d: number) => { if (d) tip.style[prop] = `${parseFloat(tip.style[prop]) + d}px` }
+    shift('left', fit.right > innerWidth - 8 ? innerWidth - 8 - fit.right : fit.left < 8 ? 8 - fit.left : 0)
+    shift('top', fit.bottom > innerHeight - 8 ? innerHeight - 8 - fit.bottom : fit.top < 8 ? 8 - fit.top : 0)
     addEventListener('keydown', hideMenuTip, true); addEventListener('pointerdown', hideMenuTip, true)
   }, 350)
 }

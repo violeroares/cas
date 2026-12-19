@@ -21,5 +21,9 @@ export function canChangeBranch(status: GitStatus | undefined, busy: boolean, ot
   return !!status && !busy && !othersRunning && !status.operation && status.conflicts === 0 && !status.head.unborn
 }
 
+/** CAS creates one `cas/wt-…` branch per worktree. The selector lists the local branches, but hides the ones that belong to other sessions' worktrees (the session's own stays). */
+export const selectableBranches = <T extends { name: string; remote?: boolean }>(branches: readonly T[], own?: string): T[] =>
+  branches.filter(item => !item.remote && (!/^cas\/wt-/.test(item.name) || item.name === own))
+
 /** The text placed in the composer when a branch is chosen (as Claude Desktop does). The user edits it and decides when to send it; protections against discarding work live in Code's system prompt. */
 export const branchChangeRequest = (name: string): string => `Cambia a la rama \`${name}\`.`

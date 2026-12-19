@@ -391,7 +391,7 @@ async function main() {
         await code.request({ action: 'approve', id: longId, token: longApproval!.token, accept: false })
         await longRun
         // E4.3.4: Automático asks for any git command not verified read-only, and still runs everything else without asking.
-        const autoApproval = async (command: string, accept: boolean, after: typeof fixtureCalls = []) => {
+        const autoApproval = async (command: string, accept: boolean, after: typeof fixtureCalls = [], between?: () => void) => {
           const id = randomUUID()
           fixtureCalls = [{ name: 'powershell', args: { command } }, ...after]
           const run = code.request({ ...value, id, scope: { ...codeScope, mode: 'Automático' } })
@@ -401,7 +401,7 @@ async function main() {
             if (event?.kind === 'approval') found = event.approval
             if (!found) await new Promise(resolve => setTimeout(resolve, 20))
           }
-          if (found) await code.request({ action: 'approve', id, token: found.token, accept })
+          if (found) { between?.(); await code.request({ action: 'approve', id, token: found.token, accept }) }
           await run
           return found
         }
@@ -464,6 +464,27 @@ async function main() {
         // Allowed: exactly one commit with the requested message; hooks (none here) run natively with no extra authorization.
         assert(await autoApproval('git commit -m "feat: confirmado"', true))
         assert.equal(commits(), 2); assert.equal(gitIn('log', '-1', '--format=%s').trim(), 'feat: confirmado'); assert.equal(staged(), '')
+        // E4.4.5: the authorization is bound to the working tree, HEAD's reference and the full commit. Whatever moves them between the request and the answer
+        // (another branch at the very same hash, a detached HEAD, a new commit) voids it: nothing is committed and the model is told to ask again.
+        const sealed = path.join(secondRoot, 'sellado.txt')
+        const voided = async (name: string, between: () => void, restore: () => void) => {
+          await writeFile(sealed, name); gitIn('add', 'sellado.txt')
+          const count = commits(), mark = requests.length
+          assert(await autoApproval('git commit -m "feat: sellado"', true, [], between), name)
+          assert.equal(staged(), 'sellado.txt', name); assert.notEqual(gitIn('log', '-1', '--format=%s').trim(), 'feat: sellado', name)
+          assert(JSON.stringify(requests.slice(mark).map(item => item.body)).includes('quedó sin efecto'), name)
+          restore(); gitIn('reset', '-q'); await rm(sealed)
+          return count
+        }
+        await voided('mismo hash en otra rama', () => { gitIn('branch', 'igual'); gitIn('switch', '-q', 'igual') }, () => { gitIn('switch', '-q', 'main'); gitIn('branch', '-q', '-D', 'igual') })
+        await voided('HEAD desacoplado en el mismo hash', () => gitIn('switch', '-q', '--detach'), () => gitIn('switch', '-q', 'main'))
+        const beforeMoved = await voided('commit nuevo en la misma rama', () => gitIn('update-ref', 'HEAD', gitIn('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'externo').trim()), () => undefined)
+        assert.equal(commits(), beforeMoved + 1)
+        // Unchanged state (including an already detached HEAD) keeps the authorization valid.
+        await writeFile(sealed, 'desacoplado'); gitIn('add', 'sellado.txt'); gitIn('switch', '-q', '--detach')
+        const detachedCount = commits()
+        assert(await autoApproval('git commit -m "feat: desacoplado"', true)); assert.equal(commits(), detachedCount + 1); assert.equal(staged(), '')
+        gitIn('branch', '-q', '-f', 'main', 'HEAD'); gitIn('switch', '-q', 'main')
         // E4.3.6: full Git cycle in one repository. Stage, commit, then a refused branch change must leave branch, index, files and stash untouched
         // even though the (simulated) model tries to clear the local change that blocks it.
         await writeFile(path.join(secondRoot, 'README.md'), 'base\n'); gitIn('add', 'README.md'); gitIn('commit', '-q', '-m', 'readme')

@@ -255,6 +255,10 @@ export function chatService(
             const requestedCommand = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string'
               ? context.args.command : undefined
             if (requestedCommand && requestedCommand.length > 20000) return { block: true, reason: 'El comando es demasiado largo para revisarlo completo antes de autorizarlo. Dividilo en pasos más cortos.' }
+            // E4.4.5: a commit authorization is bound to the working tree, HEAD's reference and the full commit it was requested on.
+            const commitSignal = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])])
+            const commitBefore = requestedCommand ? await prepared!.commands.commitHead(requestedCommand, commitSignal) : { commit: false }
+            if (commitBefore.commit && commitBefore.snapshot === undefined) return { block: true, reason: 'No se pudo verificar la rama ni el commit actuales del repositorio, así que no se pidió autorización para el commit. Revisá el estado con un comando de solo lectura.' }
             const token = randomUUID()
             const accepted = await new Promise<boolean>(resolve => {
               const finish = (accept: boolean) => {
@@ -274,6 +278,13 @@ export function chatService(
             })
             if (!accepted) { guard.settle(name, commandText, true); return { block: true, reason: 'El usuario denegó la herramienta.' } }
             try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
+            if (commitBefore.commit) {
+              // Verified again right before the authorized command starts: a different reference or commit (even a branch at the same hash) voids the authorization.
+              const commitAfter = await prepared!.commands.commitHead(requestedCommand!, commitSignal)
+              if (commitAfter.snapshot === undefined || commitAfter.snapshot !== commitBefore.snapshot) {
+                return { block: true, reason: 'La autorización del commit quedó sin efecto: la rama o el commit actual cambiaron mientras esperabas la respuesta. No se ejecutó nada. Revisá el estado con un comando de solo lectura y, si corresponde, volvé a proponer el commit para que el usuario lo autorice de nuevo.' }
+              }
+            }
             allowed.add(name)
             setPhase('tools')
           }
