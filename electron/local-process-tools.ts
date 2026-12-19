@@ -59,7 +59,10 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
     sessionTools.set(sessionId, token)
     const cwd = bound[0].root.path
     const tool = createPowerShellTool(cwd, { exposeSessionEnvironment: false })
-    return { ...tool, async execute(id: string, args: Command, signal?: AbortSignal, onUpdate?: Update): Promise<Result> {
+    // CAS adds one argument for the authorization card: what the command is for, in the model's words. Pi ignores it when running.
+    const parameters = { ...tool.parameters, properties: { ...tool.parameters.properties,
+      description: { type: 'string', description: 'Short description, in the language of the user, of what this command does. Shown to the user when asking for authorization.' } } } as typeof tool.parameters
+    return { ...tool, parameters, async execute(id: string, args: Command, signal?: AbortSignal, onUpdate?: Update): Promise<Result> {
       if (shuttingDown || running.has(sessionId)) throw new Error('Ya hay una ejecución activa o el supervisor está cerrando.')
       if (sessionTools.get(sessionId) !== token) throw new Error('La sesión de ejecución dejó de estar vigente.')
       if (signal?.aborted) throw new Error('Command aborted')

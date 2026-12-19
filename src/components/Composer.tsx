@@ -1,5 +1,6 @@
 import { ModelSelector } from './ModelSelector'
 import { ContextMeter } from './Context'
+import { ModeChip } from './ModeChip'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { chooseWorktree, useEligibility, useFolderDefault, type WorktreeChoice } from '../worktree'
 import { Icon } from '../icons'
@@ -401,7 +402,8 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     {home && (kind === 'code' ? <div className="selrow code-selectors">
       <button className="sel" onClick={envMenu} title={folderWarning}><Icon n={startsFromScratch ? 'edit' : selectedWorkspace ? 'cube' : 'folder'} s={16} />{startsFromScratch ? 'Empezar desde cero' : envLabel}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button>
       <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : worktreeChoice.on ? 'worktree' : 'laptop'} s={16} />{worktreeChoice.on ? 'Worktree' : src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
-      <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} /></div>
+      <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />
+      <ModeChip mode={codePermissionMode(perm)} onClear={() => { if (conv) updateConv(conv.id, { perm: 'Automático' }); else put({ perm: 'Automático' }); setPref('codePermission', 'Automático') }} /></div>
       : <div className="selrow">
         <button className="sel plain" onClick={projMenu} title={folderWarning ?? src.folder}>{proj ?? (piChat && selectedIds.length ? `${middleEllipsis(src.folder?.split(/[\\/]/).pop() ?? 'Carpeta')}${selectedIds.length > 1 ? ' +' + (selectedIds.length - 1) : ''}` : selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? middleEllipsis(src.folder.split('\\').pop() ?? '') : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
         <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />

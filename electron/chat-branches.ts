@@ -5,6 +5,10 @@ import { attachmentInput, chatAttachmentsEntry, documentContents, isChatImage, t
 const attempt = 'cas.chat.retry'
 const outcome = 'cas.chat.retry.result'
 const selection = 'cas.chat.branch'
+/** A file operation the user denied from its card: the only record of what the card was about, kept in Pi's own session. */
+export const deniedOperationEntry = 'cas.chat.denied'
+/** `path` is the file, or the command for a PowerShell card. */
+export interface DeniedOperation { toolCallId: string; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string }
 
 export const messageText = (content: string | { type: string; text?: string }[]) =>
   typeof content === 'string' ? content : content.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n')
@@ -83,6 +87,11 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
   }
   const active = manager.getBranch()
   const manifests = attachmentManifests(manager)
+  const denied = new Map(entries.flatMap((entry): Array<[string, DeniedOperation]> => {
+    if (entry.type !== 'custom' || entry.customType !== deniedOperationEntry) return []
+    const data = entry.data as DeniedOperation | undefined
+    return data && typeof data.toolCallId === 'string' && (data.tool === 'write' || data.tool === 'edit' || data.tool === 'powershell') && typeof data.path === 'string' ? [[data.toolCallId, data]] : []
+  }))
   const userFor = (response: string) => active.some(entry => entry.id === response) ? answers.get(response) : undefined
   return {
     messages: active.flatMap((entry): ChatMessage[] => {
@@ -111,6 +120,8 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
           if (block.type === 'thinking' && !block.redacted && block.thinking) {
             return [{ kind: 'reasoning', index, text: block.thinking, durationMs: durations?.get(entry.id)?.get(index) }]
           }
+          const refused = block.type === 'toolCall' ? denied.get(block.id) : undefined
+          if (refused) return [{ kind: 'denied', index, tool: refused.tool, path: refused.path, ...(refused.description ? { description: refused.description } : {}) }]
           return []
         }) : undefined
       if (!text && !blocks?.length && !attachments.length) return []

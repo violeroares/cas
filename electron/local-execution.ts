@@ -1,5 +1,7 @@
 import path from 'node:path'
-import { executionGrants } from './execution-grants'
+import { createHash } from 'node:crypto'
+import { redactText } from './execution-protection'
+import { executionGrants, explicitGrant, type GrantStore } from './execution-grants'
 import { gitLocalProblem } from './git-local-policy'
 import { hookBaselines, hookState } from './git-hooks'
 import { planRun } from './runner-plan'
@@ -18,12 +20,19 @@ import { powerShellClassifier } from './powershell-policy'
 import type { workspaces } from './workspaces'
 import type { WorktreeLinks } from './worktree-links'
 
+type CommandOperation = Classification & {
+  run?: { signature: string; fingerprint: string }; granted?: boolean; verified?: boolean
+  /** A check of the repository failed: the command is not what it seemed. */
+  downgraded?: boolean
+  /** Permisos 2.7: the user saved this exact command for the project, and how to save it (only when it can be saved). */
+  saved?: boolean; remember?: () => void
+}
 /** Main-owned preparation and lifecycle. Consumers explicitly select available tools. */
-export function localExecutionService(protection: ExecutionProtection, options: { worktrees?: () => WorktreeLinks | undefined } = {}) {
+export function localExecutionService(protection: ExecutionProtection, options: { worktrees?: () => WorktreeLinks | undefined; grantStore?: () => GrantStore | undefined } = {}) {
   const processes = localProcessSupervisor(protection)
   const classifier = powerShellClassifier(protection)
   /** Explicit grants for test and build runs (2.4). Nothing in the authorization flow adds to it; the future interface for wider scopes (2.7) will. */
-  const grants = executionGrants()
+  const grants = executionGrants(Date.now, options.grantStore)
   const sessionWorkspace = new Map<string, string>()
   /** Git hooks as first seen, before any tool of a session runs. */
   const hooks = hookBaselines()
@@ -73,23 +82,39 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         if (!chat && git) await Promise.all(scopes.map(async scope => hooks.observe(await hookState(git, protection, scope.root.path))))
         stillActive()
         classifier.warm()
-        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
+        return { cwd: files.cwd, preview: files.preview, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
           /** Permisos 2.1: what the command would do (class and file effects), from the real parser and the effective environment. Computed; no decision uses it yet. */
           classify: async (command: string, signal?: AbortSignal) => classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope),
           /**
            * Permisos 2.2: the class the permission policy decides on. Read-only (`R`) is only what the established read-only check also verifies in this repository
            * (trusted Git executable, no configuration that makes Git run programs); a command the tree calls read-only but that check does not is `U`.
            */
-          operation: async (command: string, signal?: AbortSignal): Promise<Classification & { run?: { signature: string; fingerprint: string }; granted?: boolean; verified?: boolean }> => {
+          operation: async (command: string, signal?: AbortSignal): Promise<CommandOperation> => {
+            const owner = scopes.find(scope => { const relative = path.relative(scope.root.path, files.cwd); return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)) })
+            /**
+             * "Permitir siempre" (2.7) is for this exact command, in this directory, with the class it has now: if it later means something else (a check fails,
+             * a test script changes) the saved permission no longer matches. Remote and destructive commands, and ones whose verification failed, keep asking.
+             */
+            const saveable = async (result: CommandOperation): Promise<CommandOperation> => {
+              if (!owner || result.downgraded || ['G2', 'X', 'P'].includes(result.class) || result.class === 'T' && !result.run || command.length > 2000) return result
+              // A command that carries a stored credential is never written to the database.
+              const secrets = await protection.secrets().catch(() => undefined)
+              if (!secrets || redactText(command, secrets) !== command) return result
+              const signature = createHash('sha256').update(JSON.stringify(['command', result.class, files.cwd, command])).digest('hex')
+              const fingerprint = result.run?.fingerprint ?? signature
+              const folder = { folderId: owner.root.folderId, identity: owner.root.identity }
+              return { ...result, saved: grants.matches(signature, fingerprint, { sessionId, folder }),
+                remember: () => { grants.add(explicitGrant({ scope: 'project', folderId: folder.folderId, identity: folder.identity, signature, fingerprint, command })) } }
+            }
+            const classified = async (): Promise<CommandOperation> => {
             const result = classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope)
-            if (result.class === 'R' && !await classifier.readOnly(command, files.cwd, sessionId, signal)) return { class: 'U', effects: [], reason: 'Lectura que no se pudo verificar en este repositorio.' }
+            if (result.class === 'R' && !await classifier.readOnly(command, files.cwd, sessionId, signal)) return { class: 'U', effects: [], reason: 'Lectura que no se pudo verificar en este repositorio.', downgraded: true }
             if (result.class === 'T') {
               // Permisos 2.4: a test or build runs project code. It is only covered by an explicit grant for this exact run; otherwise it asks, and the one-time
               // authorization is bound to `run.fingerprint` (what the run is defined by) so a change between the request and the answer voids it.
               if (!result.runner) return result
               const plan = await planRun(result.runner, { cwd: files.cwd, roots: operationScope.roots, reserved: operationScope.reserved, env: toolEnvironment(process.env, protection) })
               if (!plan.ok) return { ...result, reason: plan.reason }
-              const owner = scopes.find(scope => { const relative = path.relative(scope.root.path, files.cwd); return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)) })
               const granted = !!owner && grants.matches(plan.signature, plan.fingerprint, { sessionId, folder: { folderId: owner.root.folderId, identity: owner.root.identity } })
               return { ...result, run: { signature: plan.signature, fingerprint: plan.fingerprint }, granted, verified: plan.routine }
             }
@@ -98,7 +123,9 @@ export function localExecutionService(protection: ExecutionProtection, options: 
             const executable = resolveGitExecutable()
             const problem = !result.git || !executable ? 'Git local combinado con otros comandos o sin Git verificable.'
               : await gitLocalProblem(result.git, result.effects.map(effect => effect.path), { protection, cwd: files.cwd, executable, hooks, ...(signal ? { signal } : {}), roots: operationScope.roots, reserved: operationScope.reserved })
-            return problem ? { class: 'U', effects: [], reason: problem } : result
+            return problem ? { class: 'U', effects: [], reason: problem, downgraded: true } : result
+            }
+            return saveable(await classified())
           } }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)

@@ -1,7 +1,8 @@
+import type { DiffRow, FilePreview } from '../src/chat-contract'
 import { closeSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, writeFileSync, type BigIntStats } from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { createEditTool, createFindTool, createLsTool, createReadTool, createWriteTool, detectSupportedImageMimeTypeFromFile } from '@earendil-works/pi-coding-agent'
+import { createEditTool, createFindTool, createLsTool, createReadTool, createWriteTool, detectSupportedImageMimeTypeFromFile, generateDiffString } from '@earendil-works/pi-coding-agent'
 import { folderIdentity } from './folder-identity'
 import { scopedPathComponents } from './restricted-file-tools'
 import type { WorkspaceFolderScope } from './workspaces'
@@ -36,6 +37,19 @@ function inspectPath(scope: WorkspaceFolderScope, target: string, allowMissing =
 }
 
 /** Main-only factory. No IPC endpoint or agent registration is added at this stage. */
+const maxPreviewBytes = 1_000_000
+const maxPreviewRows = 400
+/** Pi's display diff (`+12 text`, `-12 text`, ` 12 text`, ` ... `) as typed rows, bounded. */
+function diffRows(diff: string): { rows: DiffRow[]; truncated?: boolean } {
+  const lines = diff ? diff.split('\n') : []
+  const rows = lines.slice(0, maxPreviewRows).map((line): DiffRow => {
+    const found = /^([+\- ])\s*(\d*) (.*)$/.exec(line)
+    if (!found || !found[2]) return { type: 'gap', text: '…' }
+    return { type: found[1] === '+' ? 'add' : found[1] === '-' ? 'del' : 'ctx', line: Number(found[2]), text: found[3]!.slice(0, 500) }
+  })
+  return { rows, ...(lines.length > maxPreviewRows ? { truncated: true } : {}) }
+}
+
 export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], protection: ExecutionProtection, shield: FileShield = fileShield()) {
   if (!scopes.length) throw new Error('No hay carpetas autorizadas.')
   const cwd = scopes[0].root.path
@@ -198,7 +212,34 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
 
   // Wrap native tools before Pi can probe or normalize a path; discard caller cwd overrides.
   const read = createReadTool(cwd), write = createWriteTool(cwd), edit = createEditTool(cwd), ls = createLsTool(cwd), find = createFindTool(cwd)
-  return { cwd, tools: [
+  /**
+   * What an authorization card shows for a `write` or an `edit`: the same path checks and secret redaction as the tools, and Pi's own edit and diff
+   * logic, without writing anything. Undefined when it cannot be computed; the tool then reports its own error if it runs.
+   */
+  async function preview(tool: 'write' | 'edit', args: unknown, signal?: AbortSignal): Promise<FilePreview | undefined> {
+    try {
+      return await protectedResult(async () => {
+        const input = args as { path: string; content?: unknown }
+        const ops = operations(signal)
+        const { target, stats } = await ops.check(input.path, tool === 'write')
+        // Reserved data is never read for a preview: the write itself is refused.
+        if (shield.protectedForWrite(target) || stats && stats.size > BigInt(maxPreviewBytes)) return undefined
+        let diff: string
+        if (tool === 'write') {
+          if (typeof input.content !== 'string' || input.content.length > maxPreviewBytes) return undefined
+          const before = stats ? (await ops.read.readFile(target)).toString('utf8') : ''
+          diff = generateDiffString(before.replace(/\r\n/g, '\n'), input.content.replace(/\r\n/g, '\n')).diff
+        } else {
+          const dry = createEditTool(cwd, { operations: { access: ops.edit.access, readFile: ops.edit.readFile, writeFile: async () => {} } })
+          const result = await dry.execute('preview', { ...(args as Parameters<typeof edit.execute>[1]), path: target }, signal)
+          diff = result.details?.diff ?? ''
+        }
+        return { path: target, ...diffRows(diff) }
+      })
+    } catch { return undefined }
+  }
+
+  return { cwd, preview, tools: [
     { ...read, async execute(id: string, args: Parameters<typeof read.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
         const ops = operations(signal)

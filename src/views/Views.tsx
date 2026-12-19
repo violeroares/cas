@@ -1,9 +1,10 @@
 import { folderIsTrusted, folderRegistry } from '../environment'
 import { profileGreeting } from '../profile-contract'
-import { decideChatApproval, retryChat, selectChatReply, useChat } from '../chat-state'
+import { changeCodeMode, decideChatApproval, retryChat, selectChatReply, useChat } from '../chat-state'
 import { modelEffort, selectableModels } from '../catalog'
 import { ModelSelector } from '../components/ModelSelector'
 import { ContextMeter } from '../components/Context'
+import { ModeChip } from '../components/ModeChip'
 import { CodeFoot } from '../components/CodeFoot'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
@@ -13,8 +14,9 @@ import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
 import { MessageAttachments } from '../components/Attachments'
-import { chatPermissionMode, looksLikeChatImage } from '../chat-contract'
-import { chatScope, createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, togglePanel, updateConv, updateProject, useS } from '../store'
+import { ApprovalCard, DeniedOperation } from '../components/ApprovalCard'
+import { chatPermissionMode, codePermissionMode, looksLikeChatImage, type ApprovalDecision } from '../chat-contract'
+import { chatScope, createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, setPref, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
 import { PIcon } from './Project'
 export { Library } from './Library'
@@ -128,6 +130,13 @@ export function ConvView({ id }: { id: string }) {
     }, 200)
     return () => clearInterval(timer)
   }, [live, busy])
+  // Changing the mode (selector or chip) while the run waits re-decides the pending authorization.
+  const sentMode = useRef<{ id: string; mode?: string }>(undefined)
+  useEffect(() => {
+    const mode = c?.kind === 'code' ? codePermissionMode(c.perm) : undefined, previous = sentMode.current
+    sentMode.current = { id, mode }
+    if (live && mode && previous?.id === id && previous.mode !== mode) changeCodeMode(id, mode)
+  }, [id, live, c?.kind, c?.perm])
   if (!c) return <div className="empty">Conversación no encontrada</div>
   const model = c.model ?? ''
   const locked = busy || !!chat.navigating
@@ -136,6 +145,12 @@ export function ConvView({ id }: { id: string }) {
     if (!entry) { toast('Seleccioná un modelo habilitado y disponible.'); return }
     retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c), kind)
   }
+  const cardApproval = chat.approval?.tool === 'write' || chat.approval?.tool === 'edit' || chat.approval?.tool === 'powershell'
+  // A mode option of the card changes this session only; the selector below the composer reads it from the session.
+  const answerApproval = (decision: ApprovalDecision) => void decideChatApproval(id, chat.approval!.token, decision, kind).then(ok => {
+    if (!ok) toast('La aprobación ya no está vigente.')
+    else if (decision.mode) updateConv(id, { perm: decision.mode })
+  })
   return <>
     <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc} onScroll={live ? event => {
       const viewport = event.currentTarget
@@ -148,7 +163,8 @@ export function ConvView({ id }: { id: string }) {
         const alternatives = response?.alternatives ?? []
         const selected = responseId ? alternatives.indexOf(responseId) : -1
         const streaming = live && busy && !responseId && mi === messages.length - 1
-        const assistantBlocks = response?.blocks?.filter(block => block.text) ?? []
+        const assistantBlocks = response?.blocks?.filter(block => block.text || block.kind === 'denied') ?? []
+        const onlyDenied = live && !!assistantBlocks.length && assistantBlocks.every(block => block.kind === 'denied')
         if (live && m.role === 'assistant' && !assistantBlocks.length) return null
         return m.role === 'user' ? response?.attachments?.length ? <div key={m.id} className="um-group">
           <MessageAttachments attachments={response.attachments} />
@@ -156,13 +172,14 @@ export function ConvView({ id }: { id: string }) {
           {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
           {response ? response.text : (m.blocks[0] as any).text}</div> :
         <div key={m.id} className="am">
-          {live ? assistantBlocks.map(block => block.kind === 'reasoning'
+          {live ? assistantBlocks.map(block => block.kind === 'denied' ? <DeniedOperation key={block.index} tool={block.tool} path={block.path} description={block.description} />
+            : block.kind === 'reasoning'
             ? <ReasoningBlock key={block.index} text={block.text} durationMs={block.durationMs}
                 receiving={streaming && !!block.receiving && chat.execution?.phase === 'reasoning'} />
             : <Markdown key={block.index} text={block.text} streaming={streaming} />)
             : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
           {!live && m.blocks.length === 0 && <span className="spinner" />}
-          {(!live || m.blocks.length > 0) && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || !alternatives.length || response?.retryable === false || undefined : undefined} onClick={piChat
+          {(!live || m.blocks.length > 0) && !onlyDenied && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || !alternatives.length || response?.retryable === false || undefined : undefined} onClick={piChat
             ? live && responseId && alternatives.length && response?.retryable !== false && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
             {responseId && selected >= 0 && alternatives.length > 1 && <>
               <button className="ib" data-tip="Respuesta anterior" aria-label="Respuesta anterior" disabled={locked || selected === 0 || response?.retryable === false}
@@ -173,13 +190,14 @@ export function ConvView({ id }: { id: string }) {
             </>}
           </div>}
         </div>})}
-      {live && chat.approval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => void decideChatApproval(id, chat.approval!.token, accept, kind).then(ok => { if (!ok) toast('La aprobación ya no está vigente.') })} />}
+      {live && chat.approval && cardApproval && <ApprovalCard key={chat.approval.token} approval={chat.approval} decide={answerApproval} />}
+      {live && chat.approval && !cardApproval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => answerApproval({ accept })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {live && chat.execution && <ExecutionStatus {...chat.execution} />}
     </div></div>
     <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
       onAttachmentSubmit={realCapable ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />
-      <div className="foot">{c.kind === 'code' ? <span className="fl">{!live && <span>Simulado</span>}<CodeFoot c={c} busy={busy} /></span> : <span>{live ? 'CAS es una IA y puede cometer errores' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <ContextMeter cid={id} pending={live} /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
+      <div className="foot">{c.kind === 'code' ? <span className="fl">{!live && <span>Simulado</span>}<CodeFoot c={c} busy={busy} /></span> : <span>{live ? 'CAS es una IA y puede cometer errores' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <><ModeChip mode={codePermissionMode(c.perm)} onClear={() => { updateConv(id, { perm: 'Automático' }); setPref('codePermission', 'Automático') }} /><ContextMeter cid={id} pending={live} /></> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
 
 export function Projects() {

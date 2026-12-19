@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, nativeTheme, dialog, shell, Notification }
 import path from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { openDatabase } from './database'
+import { sqliteGrantStore } from './execution-grants'
 import { repositories } from './repositories'
 import { importBrowser, importFiles } from './legacy-import'
 import { persistenceRequest } from './persistence-ipc'
@@ -61,7 +62,7 @@ const getCredentials = () => {
 }
 const protection = executionProtection(profilePath, getCredentials)
 let worktreeStore: ReturnType<typeof worktreeLinks> | undefined
-const processes = localExecutionService(protection, { worktrees: () => worktreeStore })
+const processes = localExecutionService(protection, { worktrees: () => worktreeStore, grantStore: () => database && sqliteGrantStore(database) })
 const worktreeOperations = worktreeService(protection, () => worktreeStore)
 const worktreeSession = worktreeSessions({ spaces: () => spaces, links: () => worktreeStore, service: () => worktreeOperations,
   explorer: directory => shell.openPath(directory), terminal: directory => openExternalTerminal(directory) })

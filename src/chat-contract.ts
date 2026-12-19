@@ -3,6 +3,8 @@ import type { InferenceSelection } from './environment-contract'
 export type AssistantBlock =
   | { index: number; kind: 'text'; text: string }
   | { index: number; kind: 'reasoning'; text: string; receiving?: boolean; durationMs?: number }
+  /** A file write or edit the user denied from its authorization card. It carries no `text`, so it never counts as part of the answer. */
+  | { index: number; kind: 'denied'; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; text?: never }
 
 export interface ChatMessage {
   id?: string
@@ -22,7 +24,20 @@ export interface CodeScope { folderIds: string[]; workspaceId?: string; mode: Co
 export type AgentScope = ChatScope | CodeScope
 export type AgentKind = 'chat' | 'code'
 export const codePermissionMode = (mode: unknown): CodePermissionMode => mode === 'Aceptar ediciones' || mode === 'Plan' || mode === 'Manual' ? mode : 'Automático'
-export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string; requestedCommand?: string }
+/** One line of the preview of a file change, as Pi's own diff produces it. */
+export interface DiffRow { type: 'add' | 'del' | 'ctx' | 'gap'; line?: number; text: string }
+export interface FilePreview { path: string; rows: DiffRow[]; truncated?: boolean }
+export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string; requestedCommand?: string; preview?: FilePreview
+  /** Command cards: what the model says the command is for. */
+  description?: string
+  /** What "Permitir siempre" would do, decided in Main: switch the session to Aceptar ediciones, or save this exact command for the project. Absent: not offered. */
+  always?: 'edits' | 'project'
+  /** "Permitir y cambiar a Automático" is offered. */
+  automatic?: boolean }
+/** The modes a file authorization card can switch the current session to. */
+export type ApprovalMode = 'Aceptar ediciones' | 'Automático'
+export interface ApprovalDecision { accept: boolean; mode?: ApprovalMode; note?: string; save?: boolean }
+export const MAX_APPROVAL_NOTE_CHARS = 10_000
 export const chatPermissionMode = (mode: unknown): ChatPermissionMode => mode === 'Manual' ? 'Manual' : 'Automático'
 
 export type ChatTitleSource = 'provisional' | 'generated' | 'manual'
@@ -37,7 +52,10 @@ export type ChatRequest =
   | { action: 'read'; id: string }
   | { action: 'rename'; id: string; title: string }
   | { action: 'stop'; id: string }
-  | { action: 'approve'; id: string; token: string; accept: boolean }
+  /** `mode` or `save` (only with accept) and `note` (only without) belong to the authorization cards of Code. */
+  | { action: 'approve'; id: string; token: string; accept: boolean; mode?: ApprovalMode; note?: string; save?: boolean }
+  /** The user changed the permission mode of a running Code session: the pending authorization is decided again. It never accepts by itself. */
+  | { action: 'mode'; id: string; mode: CodePermissionMode }
   | { action: 'select'; id: string; response: string; target: string }
   | ({ action: 'retry'; id: string; response: string; scope?: AgentScope } & InferenceSelection)
   | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: AgentScope } & InferenceSelection)
@@ -54,6 +72,8 @@ export type ChatDelta = { id: string } & (
   | { kind: 'phase'; phase: ActiveExecutionPhase }
   | ({ kind: 'title' } & ChatTitle)
   | { kind: 'assistant' }
+  /** The note sent with a denial, as the agent receives it. */
+  | { kind: 'user'; text: string }
   | { kind: 'approval'; approval: ChatApproval | null }
   | { kind: 'text' | 'reasoning'; index: number; text: string }
   | { kind: 'reasoning-paused'; index: number; durationMs: number }
