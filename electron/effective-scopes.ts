@@ -104,6 +104,8 @@ export async function effectiveScopes(conversationId: string, bound: readonly Wo
         await original.verify() // The user's trust in the original folder, its revision and its workspace link.
         const current = links.get(record.id)
         if (!current || current.state !== 'active') throw fail('El worktree de esta sesión ya no está activo.')
+        // E4.4.7: tools built for an earlier assignment of the directory stop working, even if it went back to the same session.
+        if (current.owner !== conversationId || current.generation !== record.generation) throw fail('El worktree fue reasignado.')
         await assertWorktreePointer(current)
         let again
         try { again = identifyFolderForMigration(root.path) } catch { throw fail('El directorio del worktree dejó de estar disponible.') }

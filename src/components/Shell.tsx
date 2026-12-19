@@ -1,3 +1,4 @@
+import { archiveConv, unarchiveConv } from '../session-close'
 import { useEffect, useRef, useState } from 'react'
 import { Icon, DuetFace } from '../icons'
 import { actToggle } from './Activity'
@@ -80,7 +81,7 @@ const codeConvMenu = (anchor: HTMLElement | { x: number; y: number }, c: Conv, h
         sub: id === 'Plan' ? 'Explora y presenta un plan antes de editar' : PERMS.find(p => p.id === id)?.d, checked: id === perm, onClick: () => { updateConv(c.id, { perm: id }); setPref('codePermission', id) } })) } as MenuItem,
     ] : []),
     { label: 'Más', items: [], disabled: true }, { sep: true },
-    { label: 'Archivar', kbd: 'A', onClick: () => { updateConv(c.id, { archived: true }); toast('Archivado') } },
+    { label: c.archived ? 'Desarchivar' : 'Archivar', kbd: 'A', onClick: () => c.archived ? unarchiveConv(c.id) : void archiveConv(c.id) },
     { label: 'Eliminar', kbd: 'Retroceso', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }], 310)
 }
 export const convMenu = (e: React.MouseEvent | { currentTarget: HTMLElement }, c: Conv, header = false) => c.kind === 'code' ? codeConvMenu((e as any).currentTarget, c, header) : openMenu((e as any).currentTarget, [

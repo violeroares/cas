@@ -1,3 +1,4 @@
+import { archiveConv, unarchiveConv } from '../session-close'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { Toggle } from '../components/ui'
@@ -57,7 +58,7 @@ function codeMenu(c: Conv, chat = false): MenuItem[] {
       { label: 'Abrir PR', kbd: 'G', onClick: () => toast('Abrir PR (simulado)') }, { label: 'Abrir en', items: ['VS Code', 'Terminal', 'Explorador de archivos'].map(x => ({ label: x, onClick: () => toast('Abrir en ' + x + ' (simulado)') })) }, { sep: true },
       { label: c.pinned ? 'Desfijar' : 'Fijar', kbd: 'P', onClick: () => updateConv(c.id, { pinned: !c.pinned }) }, { label: 'Marcar como no leído', kbd: 'U', onClick: () => toast('Marcada como no leída (simulado)') }, { label: 'Cambiar nombre', kbd: 'R', onClick: () => openModal({ k: 'rename', id: c.id, value: c.title }) }, { sep: true },
       { label: 'Bifurcar', kbd: 'F', onClick: () => { createConv('code', { title: c.title + ' (copia)', msgs: c.msgs, env: c.env }); toast('Sesión bifurcada') } }, { label: 'Más', items: [{ label: 'Copiar enlace', onClick: () => { navigator.clipboard?.writeText('https://claude.ai/code/' + c.id); toast('Enlace copiado') } }] }, { sep: true },
-      { label: c.archived ? 'Desarchivar' : 'Archivar', kbd: 'A', onClick: () => updateConv(c.id, { archived: !c.archived }) }, { label: 'Eliminar', kbd: 'Retroceso', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }]
+      { label: c.archived ? 'Desarchivar' : 'Archivar', kbd: 'A', onClick: () => c.archived ? unarchiveConv(c.id) : void archiveConv(c.id) }, { label: 'Eliminar', kbd: 'Retroceso', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }]
   if (!chat) return items
   const out = items.filter(it => it.label !== 'Abrir PR')
   out.splice(out.findIndex(it => it.label === 'Marcar como no leído') + 1, 0, { label: 'Marcar como completado', disabled: true })

@@ -51,7 +51,6 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   // Sesiones reales: la rama sale de Git. Sin repositorio o sin datos confirmados no se muestra ninguna rama.
   const live = c.runtime === 'pi'
   const git = useGit(live ? c : undefined, { branches: true })
-  const branch = live ? headLabel(git.status) : c.branch ?? 'main'
   // Detached HEAD: the short commit is shown as the branch, and the full one is what can be copied.
   const detached = live && git.status?.head.detached ? git.status.head.commit ?? undefined : undefined
   const convs = useS(s => s.convs)
@@ -59,6 +58,7 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   // A session linked to a worktree keeps its folder, branch and environment: Main owns that link, so the changes that would break it are blocked here.
   const info = useWorktreeInfo(c.id, live && c.kind === 'code', busyChats.includes(c.id) + ':' + (useChatPhase(c.id) === 'preparing'))
   const wt = info?.linked ? info : undefined
+  const branch = wt?.released ? wt.branch : live ? headLabel(git.status) : c.branch ?? 'main'
   const github = useGithubUrl(live ? c : undefined)
   const linkedReason = 'Esta sesión usa un worktree: no se puede cambiar de carpeta ni de entorno.'
   const environments = useS(s => s.prefs.envs ?? []) as WorkspaceRecord[]
@@ -95,7 +95,7 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
     { label: 'Cambiar rama', trail: 'Se lo pide a CAS', submenuWidth: 360, items: [{ search: true, label: 'Buscar ramas…' },
       ...(live ? selectableBranches(git.branches ?? [], wt?.branch).map(item => ({ label: item.name, find: true, checked: item.current, disabled: item.current || !canSwitch, onClick: () => switchTo(item.name) })) : c.branch ? [{ label: c.branch, find: true, checked: true, disabled: true }] : [])] },
     detached ? { label: 'Copiar commit', onClick: () => copy(detached, 'Commit copiado') } : { label: 'Copiar nombre de rama', disabled: !branch, onClick: () => branch && copy(branch, 'Nombre de rama copiado') },
-    ...(wt ? [{ label: 'Copiar ruta del worktree', onClick: () => copy(wt.path, 'Ruta copiada') }, { sep: true },
+    ...(wt ? [{ label: 'Copiar ruta del worktree', disabled: !wt.path, onClick: () => copy(wt.path, 'Ruta copiada') }, { sep: true },
       { label: 'Mostrar en el Explorador', disabled: !wt.usable, onClick: () => void openWorktree(c.id, 'explorer') },
       { label: 'Abrir en terminal', disabled: !wt.usable, onClick: () => void openWorktree(c.id, 'terminal') }] : []),
   ], 330)

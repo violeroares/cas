@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 
 /**
@@ -109,6 +110,8 @@ export function executionGrants(now: () => number = Date.now, persistent?: () =>
       return false
     },
     revoke(id: string) { load(); const grant = grants.get(id); if (grant) remove(grant); return !!grant },
+    /** E4.4.7: a worktree was released: what was saved for commands run inside it does not pass to whoever takes the directory next. */
+    revokeWithin(directory: string) { drop(grant => { const relative = grant.cwd === undefined ? '..' : path.relative(directory, grant.cwd); return !relative.startsWith('..') && !path.isAbsolute(relative) }) },
     /** The folder was revoked or its trust changed. */
     revokeFolder(folderId: string) { drop(grant => grant.folderId === folderId) },
     /** The session ended. */

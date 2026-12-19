@@ -142,6 +142,7 @@ export function repositories(db: DatabaseSync) {
       if (!['modelEfforts', 'addedProviders', 'envs', 'envPins'].includes(key)) pref.run('pref.' + key, JSON.stringify(value))
     }
   }
+  const dropChatFile = statement('DELETE FROM chat_sessions WHERE conversation_id = ?')
   const getChatFile = statement('SELECT filename FROM chat_sessions WHERE conversation_id = ?')
   const putChatFile = statement('INSERT INTO chat_sessions VALUES (?, ?) ON CONFLICT(conversation_id) DO UPDATE SET filename = excluded.filename')
   const storedConversations = (): Record<string, unknown>[] => {
@@ -165,6 +166,7 @@ export function repositories(db: DatabaseSync) {
     setProfileAvatar: (avatar: string | null) => { putPref.run('state.profileAvatar', JSON.stringify(avatar)) },
     chatFile: (id: string) => getChatFile.get(id)?.filename as string | undefined,
     setChatFile: (id: string, filename: string) => { putChatFile.run(id, filename) },
+    removeChatFile: (id: string) => { dropChatFile.run(id) },
     imported: (source: string) => !!hasImport.get(source),
     import(source: string, apply: () => void) {
       transaction(db, () => {

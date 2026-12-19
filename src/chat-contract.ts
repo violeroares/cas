@@ -2,6 +2,8 @@ import type { InferenceSelection } from './environment-contract'
 
 export type AssistantBlock =
   | { index: number; kind: 'text'; text: string }
+  /** E4.4.7: the session now runs in another directory. It is not part of any answer. */
+  | { index: number; kind: 'notice'; notice: string; text?: never }
   | { index: number; kind: 'reasoning'; text: string; receiving?: boolean; durationMs?: number }
   /** A file write or edit the user denied from its authorization card. It carries no `text`, so it never counts as part of the answer. */
   | { index: number; kind: 'denied'; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; /** E4.4.6: set when it was interrupted instead of denied. */ interrupted?: 'not-run' | 'unconfirmed' | 'unknown'; text?: never }

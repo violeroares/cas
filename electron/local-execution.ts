@@ -156,6 +156,8 @@ export function localExecutionService(protection: ExecutionProtection, options: 
     invalidateWorkspace(workspaceId: string) { grants.invalidateWorkspace(workspaceId); processes.invalidateWorkspace(workspaceId) },
     /** Explicit grants (2.4). Exposed to Main only, for the future interface that lets the user choose a wider scope; it is not reachable from the renderer or the model. */
     grants,
+    /** E4.4.7: whether a command CAS started is still running inside a directory. */
+    busy: (directory: string) => processes.busy(directory),
     /** The workspace a session was prepared for, so an explicit grant can be tied to it (2.7). */
     workspaceOf: (sessionId: string) => sessionWorkspace.get(sessionId),
     async closeSession(sessionId: string) {
