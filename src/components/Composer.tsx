@@ -1,6 +1,6 @@
 import { ModelSelector } from './ModelSelector'
 import { ContextMeter } from './Context'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { middleEllipsis } from '../middle-ellipsis'
 import { BRANCHES, PERMS, PLUGINS, SLASH } from '../data'
@@ -148,7 +148,18 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     return () => { current = false; unsubscribe?.() }
   }, [selectionKey, selectedWorkspace, src.folder, chatSessionId])
   const put = (p: any) => conv ? updateConv(conv.id, p) : setLocal ? setLocal(p) : set({ defaults: { ...defs, ...p } })
-  useEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px' } }, [draft])
+  // The in-session composer stays compact for one line. Once the text needs more, the controls move to their own bottom row (same layout as with attachments)
+  // and stay there until the draft is emptied, so typing never makes the layout jump back and forth.
+  const [wide, setWide] = useState(false)
+  useLayoutEffect(() => {
+    const t = ta.current
+    if (!t) return
+    t.style.height = 'auto'
+    const needed = t.scrollHeight
+    t.style.height = Math.min(needed, 240) + 'px'
+    if (!draft) setWide(false)
+    else if (!wide && (needed > 30 || draft.includes('\n'))) setWide(true)
+  }, [draft, wide])
   const setDraft = (v: string) => set(s => ({ drafts: { ...s.drafts, [draftKey]: v } }))
   const has = !!(draft.trim() || files.length)
   const submit = async () => {
@@ -212,7 +223,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     setFiles(() => [])
   }
   const model = src.model ?? defs.model; const effort = src.effort ?? defs.effort; const perm = piChat ? chatPermissionMode(src.perm ?? defs.perm) : kind === 'code' ? codePermissionMode(src.perm ?? codePref) : src.perm ?? defs.perm
-  const col = !home && files.length > 0
+  const col = !home && (files.length > 0 || wide)
   const slash = draft.startsWith('/') && !draft.includes(' ') && kind === 'code'
   // Code lists the modes in Claude Desktop's order and wording; stored identifiers are unchanged.
   const CODE_PERMS = ['Automático', 'Manual', 'Aceptar ediciones', 'Plan']
