@@ -90,6 +90,15 @@ try {
   writeFileSync(path.join(project, 'package.json'), '{ no es json'); await problem(form(['test']), /JSON/, 'JSON inválido'); manifest({ test: 'node --test' })
   rmSync(path.join(project, 'package.json')); await problem(form(['test']), /No hay package\.json/, 'sin package.json'); manifest({ test: 'node --test' })
 
+  // Only a test, build or check by name and arguments is routine: the rest has a plan but does not run unattended on it.
+  manifest({ test: 'node --test', build: 'node b.js', lint: 'node l.js', 'test:unit': 'node u.js', typecheck: 'tsc --noEmit', dev: 'node d.js', start: 'node s.js', e2e: 'node e.js', 'test:watch': 'node w.js', 'build:deploy': 'node x.js' })
+  for (const script of ['test', 'build', 'lint', 'test:unit', 'typecheck']) assert.equal((await ok(form(['run', script]))).routine, true, script)
+  for (const script of ['dev', 'start', 'e2e', 'test:watch', 'build:deploy']) assert.equal((await ok(form(['run', script]))).routine, false, script)
+  assert.equal((await ok(form(['run', 'build', '--', '--outDir=C:/fuera']))).routine, false)
+  assert.equal((await ok(form(['run', 'test', '--', '--watch']))).routine, false)
+  manifest({ build: 'vercel deploy' }); await problem(form(['run', 'build']), /incluye/, 'build que despliega')
+  manifest({ test: 'node --test' })
+
   // tsc: arguments, configuration chain, and what it refuses.
   const compile = await ok(form([], 'tsc', tsc)); assert.equal(compile.signature, 'tsc -p tsconfig.json @ .')
   assert.equal((await ok(form(['--noEmit', '-p', 'tsconfig.json'], 'tsc', tsc))).signature, 'tsc --noEmit -p tsconfig.json @ .')

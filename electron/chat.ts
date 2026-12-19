@@ -65,7 +65,6 @@ export function chatService(
     })
   }
   let active: Run | undefined
-  const approved = new Map<string, { scope: string; tools: Set<string> }>()
 
   async function managerFor(id: string, create: boolean) {
     const conversationKind = repo.conversationKind(id)
@@ -185,7 +184,7 @@ export function chatService(
         } catch (error) {
           return complete({ error: error instanceof Error ? error.message : 'No se pudo autorizar el contexto de las carpetas.' })
         }
-      } else approved.delete(request.id)
+      }
       if (request.action === 'send') titles.initialize(manager, text)
       const permissionMode = request.scope?.mode ?? 'Automático'
       const readTools = prepared ? [prepared.tools[0], prepared.tools[3], prepared.tools[4]] : []
@@ -215,13 +214,6 @@ export function chatService(
       if (prepared) {
         const destination = prepared.destination
         const resolvedModel = resolution.model
-        const scope = JSON.stringify([route, prepared.roots.map(root => [root.folderId, root.revision, root.identity]).sort()])
-        let permission = approved.get(request.id)
-        if (!permission || permission.scope !== scope) {
-          permission = { scope, tools: new Set() }
-          approved.set(request.id, permission)
-        }
-        const allowed = permission.tools
         const nativeStream = session.agent.streamFunction
         session.agent.streamFunction = destination.guardStream(nativeStream)
         const nativeBefore = session.agent.beforeToolCall
@@ -255,14 +247,14 @@ export function chatService(
           let runBefore: string | undefined
           if (kind === 'code' && name === 'powershell') {
             const operation = await prepared!.commands.operation(commandText, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
-            const policy = decidePowerShell(permissionMode, operation.class, { granted: operation.granted === true })
+            const policy = decidePowerShell(permissionMode, operation.class, { granted: operation.granted === true, verified: operation.verified === true })
             if (policy.decision === 'block') return { block: true, reason: policy.reason ?? 'Operación no permitida.' }
             askCommand = policy.decision === 'ask'
             // Permisos 2.4: a one-time authorization of a test or build is for the run as it was defined when the user was asked.
             if (operation.class === 'T') runBefore = operation.run?.fingerprint
           }
-          // Manual (Code): verified reads run without asking (the native read tools here, PowerShell by its class above); everything else asks. Chat is unchanged.
-          const manualAsk = permissionMode === 'Manual' && (kind === 'code' ? name !== 'powershell' && !['read', 'ls', 'find'].includes(name) : !allowed.has(name))
+          // Manual: verified reads run without asking (the native read tools here, PowerShell by its class above), in Chat and in Code; everything else asks.
+          const manualAsk = permissionMode === 'Manual' && !['read', 'ls', 'find', 'powershell'].includes(name)
           if (manualAsk || askCommand) {
             setPhase('authorization')
             const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
@@ -308,7 +300,6 @@ export function chatService(
                 return { block: true, reason: 'La autorización del commit quedó sin efecto: la rama o el commit actual cambiaron mientras esperabas la respuesta. No se ejecutó nada. Revisá el estado con un comando de solo lectura y, si corresponde, volvé a proponer el commit para que el usuario lo autorice de nuevo.' }
               }
             }
-            allowed.add(name)
             setPhase('tools')
           }
           return prior

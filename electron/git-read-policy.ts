@@ -11,7 +11,7 @@ import { toolEnvironment, type ExecutionProtection } from './execution-protectio
  *     `status`, `diff`, `log` and local branch queries. Options are matched by their full spelling; anything else asks.
  *  2. `repositoryAllowsAgentRead`: the repository itself cannot make those commands run programs or leave the folder. A repository can
  *     carry its own configuration (`core.fsmonitor`, textconv/external diff drivers, clean filters, pagers, signature programs, a
- *     different work tree) and submodules with their own configuration, so any of those means the user is asked.
+ *     different work tree), a `post-index-change` hook and submodules with their own configuration, so any of those means the user is asked.
  * Git is never executed to classify anything except `git config --list`, `rev-parse` and `ls-files`, which run no repository code.
  */
 
@@ -153,7 +153,7 @@ export function classifyGitArguments(args: readonly string[], isProtected: (valu
 
 // Repository-controlled configuration that can execute programs, run signature tools or move the work tree.
 const DANGEROUS_KEYS: readonly RegExp[] = [
-  /^core\.(?:fsmonitor|pager|editor|sshcommand|askpass|gitproxy|hookspath|worktree|alternaterefscommand)$/, /^pager\./, /^alias\.(?:status|diff|log|branch)$/,
+  /^core\.(?:fsmonitor|pager|editor|sshcommand|askpass|gitproxy|worktree|alternaterefscommand)$/, /^pager\./, /^alias\.(?:status|diff|log|branch)$/,
   /^diff\.external$/, /^diff\..+\.(?:command|textconv)$/, /^filter\..+\.(?:clean|smudge|process)$/, /^gpg\./, /^log\.showsignature$/, /^credential\./,
   /^extensions\.worktreeconfig$/, /^submodule\..+\.update$/, /^core\.sparsecheckout$/,
 ]
@@ -215,6 +215,10 @@ export async function repositoryAllowsAgentRead(protection: ExecutionProtection,
     for (const dir of new Set([root, cwd])) {
       if (await stat(path.join(dir, '.gitmodules')).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error })) return false
     }
+    // A read can start one hook: `post-index-change`, when `status` or `diff` refresh the index. `core.hooksPath` on its own starts nothing on a read.
+    const hooks = await runGit(executable, protection, cwd, ['rev-parse', '--git-path', 'hooks'], signal)
+    if (!hooks || hooks.truncated || hooks.code !== 0 || !hooks.stdout.trim()) return false
+    if (await stat(path.resolve(cwd, hooks.stdout.trim(), 'post-index-change')).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false; throw error })) return false
     // A submodule (gitlink) would make status/diff run git inside another repository with its own configuration.
     const files = await runGit(executable, protection, cwd, ['ls-files', '--stage', '-z'], signal, 4_194_304, 8000)
     if (!files || files.truncated || files.code !== 0) return false

@@ -311,7 +311,7 @@ try {
   // Permisos 2.2: the class the policy decides on, from the real sessions. Local and Worktree apply the same rules over their own effective directory.
   const operationOf = async (session: Awaited<ReturnType<typeof prepare>>, command: string) => (await session.commands.operation(command)).class
   for (const [label, session, own, foreign] of [['Local', metaLocal, meta.dir, undefined], ['Worktree', wtSession, metaWt.record.path, meta.dir]] as const) {
-    assert.equal(await operationOf(session, 'Get-ChildItem -Name'), 'R', label); assert.equal(await operationOf(session, 'git status'), 'U', label + ': con core.hooksPath en el repositorio la lectura de Git no se verifica (pregunta)'); assert.equal(await operationOf(session, 'Set-Content src/clasificado.txt hola'), 'E', label)
+    assert.equal(await operationOf(session, 'Get-ChildItem -Name'), 'R', label); assert.equal(await operationOf(session, 'git status'), 'R', label + ': core.hooksPath por sí solo no impide verificar la lectura'); assert.equal(await operationOf(session, 'Set-Content src/clasificado.txt hola'), 'E', label)
     assert.equal(await operationOf(session, 'Remove-Item src/clasificado.txt'), 'U', label + ' (no existe: no se prueba el borrado)')
     assert.equal(await operationOf(session, 'Set-Content .git/hooks/pre-commit x'), 'P', label); assert.equal(await operationOf(session, 'git status > .git/x'), 'P', label)
     assert.equal(await operationOf(session, 'node script.js'), 'U', label); assert.equal(await operationOf(session, 'git push'), 'G2', label); assert.equal(await operationOf(session, 'Remove-Item -Recurse src'), 'X', label)

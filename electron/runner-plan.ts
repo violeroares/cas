@@ -19,13 +19,18 @@ export interface PlanContext {
   /** The environment the command would receive. */
   env: NodeJS.ProcessEnv
 }
-export interface RunPlan { ok: true; signature: string; fingerprint: string; files: Array<{ path: string; sha256: string }> }
+/** `routine`: a test, build or check by its name and arguments, which "Automático" runs on the plan alone; anything else needs the user or an explicit grant. */
+export interface RunPlan { ok: true; routine: boolean; signature: string; fingerprint: string; files: Array<{ path: string; sha256: string }> }
 export type RunPlanResult = RunPlan | { ok: false; reason: string }
 
 const MAX_FILE = 2_000_000
 const MAX_SCRIPT = 2000
 const MAX_PASSTHROUGH = 20
 const SCRIPT_NAME = /^[A-Za-z0-9:_.-]{1,60}$/
+const ROUTINE_SCRIPT = /^(?:test|tests|build|lint|typecheck|type-check|check|verify|validate|compile)(?::[A-Za-z0-9_.-]+)*$/i
+/** A variant of a routine name that does something else: it does not end, or it sends something out. */
+const NOT_ROUTINE = /(?:^|[:_.-])(?:watch|serve|dev|start|deploy|publish|release|push|upload)(?:$|[:_.-])/i
+const ESCAPING_VALUE = /=(?:[A-Za-z]:|[\\/]|~)|\.\.|^--?watch/i
 const TOKEN = /^[A-Za-z0-9._/\\:=@%,+-]{1,200}$/
 const key = (value: string) => { const resolved = path.resolve(value); return process.platform === 'win32' ? resolved.toLowerCase() : resolved }
 const inside = (target: string, root: string) => { const relative = path.relative(key(root), key(target)); return relative === '' || (!!relative && !relative.startsWith('..') && !path.isAbsolute(relative)) }
@@ -35,7 +40,7 @@ const fail = (reason: string): RunPlanResult => ({ ok: false, reason })
 /** Environment variables that change what a runner loads or where it runs it from. Present, they make the run unverifiable. */
 const RISKY_ENV = /^(?:NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NPM_CONFIG_(?:SCRIPT_SHELL|NODE_OPTIONS|IGNORE_SCRIPTS|PREFIX|USERCONFIG|GLOBALCONFIG|CACHE|REGISTRY|ONLINE|OFFLINE)|PYTHONSTARTUP|PYTHONPATH|PYTEST_PLUGINS|PYTEST_ADDOPTS|TS_NODE_.*|COREPACK_.*|BASH_ENV|ENV)$/i
 /** Script text that reaches the network, installs, publishes, or runs Git or another program from the network or elsewhere: never covered by a grant. */
-const RISKY_SCRIPT = /(?:\bnpx\b|\bnpm\s+(?:i|install|ci|add|publish|exec|x|login|adduser|unpublish)\b|\bpnpm\s+(?:i|install|add|publish|dlx|exec)\b|\byarn\s+(?:add|install|publish|dlx)\b|\bcurl\b|\bwget\b|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|https?:\/\/|\bssh\b|\bscp\b|\bgit\s|\bsudo\b|start-process|invoke-expression|\biex\b|\bpowershell\b|\bpwsh\b|\bcmd(?:\.exe)?\s+\/c\b|\bnode\s+-e\b.*\bchild_process\b|\bcurl\.exe\b|\bbash\b|\bsh\s+-c\b)/i
+const RISKY_SCRIPT = /(?:\bnpx\b|\bnpm\s+(?:i|install|ci|add|publish|exec|x|login|adduser|unpublish)\b|\bpnpm\s+(?:i|install|add|publish|dlx|exec)\b|\byarn\s+(?:add|install|publish|dlx)\b|\bcurl\b|\bwget\b|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|https?:\/\/|\bssh\b|\bscp\b|\bgit\s|\bsudo\b|start-process|invoke-expression|\biex\b|\bpowershell\b|\bpwsh\b|\bcmd(?:\.exe)?\s+\/c\b|\bnode\s+-e\b.*\bchild_process\b|\bcurl\.exe\b|\bbash\b|\bsh\s+-c\b|\bdeploy\b|\bdocker\s+push\b|\bkubectl\b|\bterraform\b)/i
 /** Deletion that leaves the project: `..`, an absolute path or the home directory after a delete command. */
 const OUTSIDE_DELETE = /(?:\brm\b|\brimraf\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|remove-item)[^&|;\n]*?(?:\.\.|\s[A-Za-z]:[\\/]|\s[\\/]|~|\$)/i
 
@@ -152,7 +157,8 @@ async function planPackage(form: RunnerForm, ctx: PlanContext): Promise<RunPlanR
   try { const info = await stat(form.executable); if (!info.isFile()) return fail('El ejecutable del runner no es un archivo.'); identity = `${key(form.executable)}|${info.size}|${Math.trunc(info.mtimeMs)}` } catch { return fail('No se pudo verificar el ejecutable del runner.') }
   const signature = [form.name.toLowerCase(), parsed.label, parsed.script, ...parsed.flags, ...(parsed.pass.length ? ['--', ...parsed.pass] : []), '@', path.relative(ctx.roots.find(root => inside(ctx.cwd, root)) ?? ctx.cwd, ctx.cwd).split(path.sep).join('/') || '.'].join(' ')
   const fingerprint = sha(JSON.stringify({ signature, runner: identity, scripts, files }))
-  return { ok: true, signature, fingerprint, files }
+  const routine = ROUTINE_SCRIPT.test(parsed.script) && !NOT_ROUTINE.test(parsed.script) && !parsed.pass.some(item => ESCAPING_VALUE.test(item))
+  return { ok: true, routine, signature, fingerprint, files }
 }
 
 const TS_ALLOWED = new Set(['--noEmit', '--pretty', '--noemit'])
@@ -196,7 +202,7 @@ async function planTsc(form: RunnerForm, ctx: PlanContext): Promise<RunPlanResul
   let identity: string
   try { const info = await stat(form.executable); if (!info.isFile()) return fail('El ejecutable del runner no es un archivo.'); identity = `${key(form.executable)}|${info.size}|${Math.trunc(info.mtimeMs)}` } catch { return fail('No se pudo verificar el ejecutable del runner.') }
   const signature = ['tsc', ...flags, '-p', project.split(path.sep).join('/'), '@', path.relative(ctx.roots.find(root => inside(ctx.cwd, root)) ?? ctx.cwd, ctx.cwd).split(path.sep).join('/') || '.'].join(' ')
-  return { ok: true, signature, fingerprint: sha(JSON.stringify({ signature, runner: identity, files })), files }
+  return { ok: true, routine: true, signature, fingerprint: sha(JSON.stringify({ signature, runner: identity, files })), files }
 }
 
 /** The verifiable plan of a test or build command, or the reason it has none (and therefore only ever runs with the user's authorization). */

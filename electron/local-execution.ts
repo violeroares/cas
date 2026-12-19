@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { executionGrants } from './execution-grants'
 import { gitLocalProblem } from './git-local-policy'
+import { hookBaselines, hookState } from './git-hooks'
 import { planRun } from './runner-plan'
 import { toolEnvironment } from './execution-protection'
 import { resolveGitExecutable } from './git-executable'
@@ -24,6 +25,8 @@ export function localExecutionService(protection: ExecutionProtection, options: 
   /** Explicit grants for test and build runs (2.4). Nothing in the authorization flow adds to it; the future interface for wider scopes (2.7) will. */
   const grants = executionGrants()
   const sessionWorkspace = new Map<string, string>()
+  /** Git hooks as first seen, before any tool of a session runs. */
+  const hooks = hookBaselines()
   const sessions = new Map<string, symbol>()
   const closingSessions = new Set<string>()
   let closing = false
@@ -66,6 +69,9 @@ export function localExecutionService(protection: ExecutionProtection, options: 
           reserved: target => { try { return shield.blocked(target) || shield.protectedForWrite(target) || protection.protectedPath(target) } catch { return true } },
           readOnly: { isProtected: value => { try { return protection.protectedPath(path.resolve(files.cwd, value)) } catch { return true } }, sameDirectory: value => !!value && !/[*?[\]]/.test(value) && path.resolve(files.cwd, value).toLowerCase() === path.resolve(files.cwd).toLowerCase() },
         }
+        const git = resolveGitExecutable()
+        if (!chat && git) await Promise.all(scopes.map(async scope => hooks.observe(await hookState(git, protection, scope.root.path))))
+        stillActive()
         classifier.warm()
         return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
           /** Permisos 2.1: what the command would do (class and file effects), from the real parser and the effective environment. Computed; no decision uses it yet. */
@@ -74,7 +80,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
            * Permisos 2.2: the class the permission policy decides on. Read-only (`R`) is only what the established read-only check also verifies in this repository
            * (trusted Git executable, no configuration that makes Git run programs); a command the tree calls read-only but that check does not is `U`.
            */
-          operation: async (command: string, signal?: AbortSignal): Promise<Classification & { run?: { signature: string; fingerprint: string }; granted?: boolean }> => {
+          operation: async (command: string, signal?: AbortSignal): Promise<Classification & { run?: { signature: string; fingerprint: string }; granted?: boolean; verified?: boolean }> => {
             const result = classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope)
             if (result.class === 'R' && !await classifier.readOnly(command, files.cwd, sessionId, signal)) return { class: 'U', effects: [], reason: 'Lectura que no se pudo verificar en este repositorio.' }
             if (result.class === 'T') {
@@ -85,13 +91,13 @@ export function localExecutionService(protection: ExecutionProtection, options: 
               if (!plan.ok) return { ...result, reason: plan.reason }
               const owner = scopes.find(scope => { const relative = path.relative(scope.root.path, files.cwd); return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)) })
               const granted = !!owner && grants.matches(plan.signature, plan.fingerprint, { sessionId, folder: { folderId: owner.root.folderId, identity: owner.root.identity } })
-              return { ...result, run: { signature: plan.signature, fingerprint: plan.fingerprint }, granted }
+              return { ...result, run: { signature: plan.signature, fingerprint: plan.fingerprint }, granted, verified: plan.routine }
             }
             if (result.class !== 'G1') return result
             // Permisos 2.3: local Git that records work runs unattended only when the repository, the real paths and the staged index pass their own checks.
             const executable = resolveGitExecutable()
             const problem = !result.git || !executable ? 'Git local combinado con otros comandos o sin Git verificable.'
-              : await gitLocalProblem(result.git, result.effects.map(effect => effect.path), { protection, cwd: files.cwd, executable, ...(signal ? { signal } : {}), roots: operationScope.roots, reserved: operationScope.reserved })
+              : await gitLocalProblem(result.git, result.effects.map(effect => effect.path), { protection, cwd: files.cwd, executable, hooks, ...(signal ? { signal } : {}), roots: operationScope.roots, reserved: operationScope.reserved })
             return problem ? { class: 'U', effects: [], reason: problem } : result
           } }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {

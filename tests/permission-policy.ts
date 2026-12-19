@@ -25,4 +25,8 @@ assert.equal(decidePowerShell('Plan', 'E').reason, PLAN_BLOCK_REASON)
 for (const mode of ['Aceptar ediciones', 'Automático'] as const) for (const operation of ['T', 'U', 'I', 'X', 'O', 'G2'] as const) assert.equal(decidePowerShell(mode, operation).decision, 'ask')
 // Local Git is unattended in Automático only; the other modes keep asking.
 assert.equal(decidePowerShell('Automático', 'G1').decision, 'allow'); for (const mode of ['Manual', 'Aceptar ediciones'] as const) assert.equal(decidePowerShell(mode, 'G1').decision, 'ask')
+// A verified routine test or build runs unattended in Automático only.
+assert.equal(decidePowerShell('Automático', 'T', { verified: true }).decision, 'allow')
+assert.equal(decidePowerShell('Manual', 'T', { verified: true }).decision, 'ask'); assert.equal(decidePowerShell('Aceptar ediciones', 'T', { verified: true }).decision, 'ask'); assert.equal(decidePowerShell('Plan', 'T', { verified: true }).decision, 'block')
+for (const operation of ['I', 'G2', 'X', 'O', 'U'] as const) assert.equal(decidePowerShell('Automático', operation, { verified: true }).decision, 'ask', operation)
 console.log('Permisos 2.2: matriz de decisiones (4 modos × 11 clases), P no autorizable, sin excepciones para pruebas y compilaciones OK.')
