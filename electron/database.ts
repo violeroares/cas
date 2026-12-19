@@ -162,6 +162,19 @@ const migrations = [
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
   ) STRICT;
   `,
+  // Permisos 2.7: commands the user chose to always allow ("Permitir siempre") in a project. Exact command and working directory, tied to the folder identity.
+  `
+  CREATE TABLE IF NOT EXISTS command_permissions (
+    id TEXT PRIMARY KEY,
+    folder_id TEXT NOT NULL REFERENCES local_folders(id) ON DELETE CASCADE,
+    identity TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64),
+    command TEXT NOT NULL CHECK (length(command) BETWEEN 1 AND 2000),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
+    UNIQUE (folder_id, identity, signature)
+  ) STRICT;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

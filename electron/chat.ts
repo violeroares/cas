@@ -7,16 +7,16 @@ import { randomUUID } from 'node:crypto'
 import { chatTitles } from './chat-titles'
 import { hasProtectedContext } from './context-destination'
 import type { localExecutionService } from './local-execution'
-import type { ActiveExecutionPhase, AgentKind, ChatDelta, ChatReply, ChatRequest, CodeScope } from '../src/chat-contract'
+import type { ActiveExecutionPhase, AgentKind, ApprovalDecision, ChatDelta, CodePermissionMode, ChatReply, ChatRequest, CodeScope } from '../src/chat-contract'
 import type { Repositories } from './repositories'
-import { decidePowerShell } from './permission-policy'
+import { decidePowerShell, PLAN_BLOCK_REASON } from './permission-policy'
 import { branchGuard } from './branch-guard'
 import { validChatRequest } from './chat-ipc'
-import { attachmentManifests, beginRetry, chatBranches, finishRetry, messageText, recoverRetry } from './chat-branches'
+import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
 type ModelResolver = Awaited<ReturnType<typeof import('./catalog').createCatalog>>['chatModel']
-type Run = { workspaceId?: string; approval?: { token: string; finish: (accept: boolean) => void }; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
+type Run = { workspaceId?: string; approval?: { token: string; tool: string; always?: 'edits' | 'project'; automatic: boolean; finish: (decision: ApprovalDecision) => void; reevaluate: () => Promise<void> }; setMode?: (mode: CodePermissionMode) => void; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession }
 
 /** Show bounded, user-facing diagnostics. Provider errors can contain tokens or response bodies. */
 function generationError(error: unknown): string {
@@ -211,6 +211,8 @@ export function chatService(
       })
       run.session = session
       if (session.getActiveToolNames().length !== tools.length || session.getActiveToolNames().some(name => !tools.some(tool => tool.name === name))) throw new Error('Unexpected Chat tools')
+      /** True from a denial with a note until Pi delivers it to the model. */
+      let redirected = false
       if (prepared) {
         const destination = prepared.destination
         const resolvedModel = resolution.model
@@ -218,6 +220,8 @@ export function chatService(
         session.agent.streamFunction = destination.guardStream(nativeStream)
         const nativeBefore = session.agent.beforeToolCall
         session.agent.toolExecution = 'sequential'
+        let mode: CodePermissionMode = permissionMode
+        run.setMode = next => { mode = next; void run.approval?.reevaluate().catch(() => {}) }
         // A refused or denied branch change locks the rest of this run to read-only calls (E4.3.4).
         const guard = branchGuard()
         const nativeAfter = session.agent.afterToolCall
@@ -235,8 +239,12 @@ export function chatService(
           const lockedCommand = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
           const lockReason = await guard.check(name, lockedCommand, () => prepared!.commands.readOnly(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])])))
           if (lockReason) return { block: true, reason: lockReason }
+          // A denial with a note redirects the turn: nothing else the model had already asked for runs before it reads the new indication.
+          if (redirected) return { block: true, reason: 'El usuario dio una nueva indicación; esta operación no se ejecutó.' }
+          // The mode can change during a run, after the tools were offered: Plan never writes.
+          if (mode === 'Plan' && (name === 'write' || name === 'edit')) return { block: true, reason: PLAN_BLOCK_REASON }
           // E4.3.5: a commit must have the accepted form and a repository in a state where it makes sense, before the user is even asked.
-          if (name === 'powershell' && lockedCommand && permissionMode !== 'Plan') {
+          if (name === 'powershell' && lockedCommand && mode !== 'Plan') {
             const commitReason = await prepared!.commands.commit(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
             if (commitReason) return { block: true, reason: commitReason }
           }
@@ -245,16 +253,21 @@ export function chatService(
           const commandText = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
           let askCommand = false
           let runBefore: string | undefined
+          let always: 'edits' | 'project' | undefined = name === 'write' || name === 'edit' ? 'edits' : undefined
+          let remember: (() => void) | undefined
           if (kind === 'code' && name === 'powershell') {
             const operation = await prepared!.commands.operation(commandText, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
-            const policy = decidePowerShell(permissionMode, operation.class, { granted: operation.granted === true, verified: operation.verified === true })
+            const policy = decidePowerShell(mode, operation.class, { granted: operation.granted === true, verified: operation.verified === true, saved: operation.saved === true })
             if (policy.decision === 'block') return { block: true, reason: policy.reason ?? 'Operación no permitida.' }
             askCommand = policy.decision === 'ask'
+            // "Permitir siempre": a command that is a verified edit switches the session, any other one is saved for the project.
+            if (operation.class !== 'R' && decidePowerShell('Aceptar ediciones', operation.class).decision === 'allow') always = 'edits'
+            else if (operation.remember) { always = 'project'; remember = operation.remember }
             // Permisos 2.4: a one-time authorization of a test or build is for the run as it was defined when the user was asked.
             if (operation.class === 'T') runBefore = operation.run?.fingerprint
           }
           // Manual: verified reads run without asking (the native read tools here, PowerShell by its class above), in Chat and in Code; everything else asks.
-          const manualAsk = permissionMode === 'Manual' && !['read', 'ls', 'find', 'powershell'].includes(name)
+          const manualAsk = mode === 'Manual' && !['read', 'ls', 'find', 'powershell'].includes(name)
           if (manualAsk || askCommand) {
             setPhase('authorization')
             const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
@@ -266,26 +279,65 @@ export function chatService(
             const commitSignal = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])])
             const commitBefore = requestedCommand ? await prepared!.commands.commitHead(requestedCommand, commitSignal) : { commit: false }
             if (commitBefore.commit && commitBefore.snapshot === undefined) return { block: true, reason: 'No se pudo verificar la rama ni el commit actuales del repositorio, así que no se pidió autorización para el commit. Revisá el estado con un comando de solo lectura.' }
+            const preview = name === 'write' || name === 'edit' ? await prepared!.preview(name, context.args, commitSignal) : undefined
+            // A commit authorization is bound to the HEAD it was asked on, so it is never saved.
+            if (commitBefore.commit && always === 'project') always = undefined
+            const described = name === 'powershell' && context.args && typeof context.args === 'object' && 'description' in context.args && typeof context.args.description === 'string'
+              ? context.args.description.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
             const token = randomUUID()
-            const accepted = await new Promise<boolean>(resolve => {
-              const finish = (accept: boolean) => {
+            const decision = await new Promise<ApprovalDecision>(resolve => {
+              const finish = (answer: ApprovalDecision) => {
                 run.controller.signal.removeEventListener('abort', cancelApproval)
                 signal?.removeEventListener('abort', cancelApproval)
                 if (run.approval?.token === token) run.approval = undefined
                 watchdog.release('approval:' + token)
                 sendDelta({ id: request.id, kind: 'approval', approval: null })
                 if (!run.controller.signal.aborted && !signal?.aborted) setPhase('waiting')
-                resolve(accept)
+                resolve(answer)
               }
-              const cancelApproval = () => finish(false)
-              run.approval = { token, finish }
+              const cancelApproval = () => finish({ accept: false })
+              // A mode change decides the pending operation again with the same policy. It answers only if the new mode would not have asked, or blocks it.
+              const reevaluate = async () => {
+                const next = mode
+                let answer: ApprovalDecision & { blocked?: string } | undefined
+                if (name === 'powershell') {
+                  const operation = await prepared!.commands.operation(commandText, commitSignal)
+                  const policy = decidePowerShell(next, operation.class, { granted: operation.granted === true, verified: operation.verified === true, saved: operation.saved === true })
+                  if (policy.decision !== 'ask') answer = policy.decision === 'allow' ? { accept: true } : { accept: false, blocked: policy.reason ?? 'Operación no permitida.' }
+                } else if (name === 'write' || name === 'edit') {
+                  if (next === 'Plan') answer = { accept: false, blocked: PLAN_BLOCK_REASON }
+                  else if (next !== 'Manual') answer = { accept: true }
+                }
+                if (answer && mode === next && run.approval?.token === token) finish(answer)
+              }
+              const automatic = kind === 'code' && mode !== 'Automático'
+              run.approval = { token, tool: name, always, automatic, finish, reevaluate }
               watchdog.hold('approval:' + token)
               run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
               signal?.addEventListener('abort', cancelApproval, { once: true })
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
-              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand } })
+              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(described ? { description: described } : {}), ...(always ? { always } : {}), automatic } })
             })
-            if (!accepted) { guard.settle(name, commandText, true); return { block: true, reason: 'El usuario denegó la herramienta.' } }
+            const blocked = (decision as { blocked?: string }).blocked
+            if (blocked) return { block: true, reason: blocked }
+            if (!decision.accept) {
+              guard.settle(name, commandText, true)
+              const stopped = run.controller.signal.aborted || !!signal?.aborted
+              const target = name === 'powershell' ? requestedCommand : requestedPath
+              if (!stopped && (name === 'write' || name === 'edit' || name === 'powershell') && target !== undefined) {
+                const refused = { tool: name, path: preview?.path ?? target, ...(described ? { description: described } : {}) } as const
+                manager!.appendCustomEntry(deniedOperationEntry, { toolCallId: context.toolCall.id, ...refused })
+                const index = context.assistantMessage.content.findIndex(block => block.type === 'toolCall' && block.id === context.toolCall.id)
+                sendDelta({ id: request.id, kind: 'block-end', block: { kind: 'denied', index, ...refused } })
+              }
+              if (!decision.note || stopped) return { block: true, reason: 'El usuario denegó la herramienta.' }
+              // Pi's own steering: the note becomes a user message of this same run, saved in the session, delivered before the next request to the model.
+              redirected = true
+              await session.steer(decision.note)
+              return { block: true, reason: 'El usuario denegó la operación y te dio una nueva indicación: seguila.' }
+            }
+            // A card option that carries a mode applies to the rest of this run here, and to the session in the interface.
+            if (decision.mode) mode = decision.mode
             try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
             if (runBefore !== undefined) {
               const again = await prepared!.commands.operation(commandText, commitSignal)
@@ -300,6 +352,8 @@ export function chatService(
                 return { block: true, reason: 'La autorización del commit quedó sin efecto: la rama o el commit actual cambiaron mientras esperabas la respuesta. No se ejecutó nada. Revisá el estado con un comando de solo lectura y, si corresponde, volvé a proponer el commit para que el usuario lo autorice de nuevo.' }
               }
             }
+            // Saved only now, once the authorization is known to still hold.
+            if (decision.save) remember?.()
             setPhase('tools')
           }
           return prior
@@ -359,6 +413,10 @@ export function chatService(
           receivedText = !!messageText(event.message.content).trim()
         }
         if (run.controller.signal.aborted) return
+        if (event.type === 'message_start' && event.message.role === 'user' && redirected) {
+          redirected = false
+          sendDelta({ id: request.id, kind: 'user', text: messageText(event.message.content) })
+        }
         if (event.type === 'turn_start') setPhase('connecting')
         if (event.type === 'message_start' && event.message.role === 'assistant') {
           thinkingStarts.clear()
@@ -470,7 +528,14 @@ export function chatService(
       if (value.action === 'approve') {
         const pending = active?.id === value.id ? active.approval : undefined
         if (!pending || pending.token !== value.token) return { error: 'La solicitud de aprobación ya no está vigente.' }
-        pending.finish(value.accept)
+        const offered = (value.mode !== 'Aceptar ediciones' || pending.always === 'edits') && (value.mode !== 'Automático' || pending.automatic) && (!value.save || pending.always === 'project')
+          && (value.note === undefined || ['write', 'edit', 'powershell'].includes(pending.tool))
+        if (!offered) return { error: 'Esta autorización no admite esa opción.' }
+        pending.finish({ accept: value.accept, ...(value.mode ? { mode: value.mode } : {}), ...(value.save ? { save: true } : {}), ...(value.note ? { note: value.note.trim() } : {}) })
+        return {}
+      }
+      if (value.action === 'mode') {
+        if (active?.id === value.id) active.setMode?.(value.mode)
         return {}
       }
       if (value.action === 'stop') {

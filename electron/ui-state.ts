@@ -108,6 +108,7 @@ export function cleanUi(input: unknown, importing = false) {
       ...copyText(prefs, textPrefs), ...copyBool(prefs, boolPrefs),
       ...(prefs.chatDefaultFolderId === null || typeof prefs.chatDefaultFolderId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(prefs.chatDefaultFolderId) ? { chatDefaultFolderId: prefs.chatDefaultFolderId } : {}),
       ...(['Manual', 'Aceptar ediciones', 'Plan', 'Automático'].includes(String(prefs.codePermission)) ? { codePermission: prefs.codePermission } : {}),
+      ...(['once', 'always', 'auto'].includes(String(prefs.approvalAction)) ? { approvalAction: prefs.approvalAction } : {}),
       ...(text(prefs.fullName, 120) ? { fullName: prefs.fullName } : {}),
       ...(text(prefs.callMe, 60) ? { callMe: prefs.callMe } : {}),
       ...(Array.isArray(prefs.addedProviders) ? { addedProviders: prefs.addedProviders.filter(id) } : {}),

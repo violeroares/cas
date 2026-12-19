@@ -30,9 +30,11 @@ const FREE_AUTOMATIC: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B', 'G1'
  * `granted`: an explicit grant (a wider scope the user chose on purpose, see `execution-grants`) covers this exact test or build run. It only matters for T in Automático;
  * it never applies to anything else, and it is never set by pressing Permitir.
  */
-export function decidePowerShell(mode: PermissionMode, operation: OperationClass, options: { granted?: boolean; verified?: boolean } = {}): { decision: Decision; reason?: string } {
+export function decidePowerShell(mode: PermissionMode, operation: OperationClass, options: { granted?: boolean; verified?: boolean; saved?: boolean } = {}): { decision: Decision; reason?: string } {
   if (operation === 'P') return { decision: 'block', reason: RESERVED_BLOCK_REASON }
   if (mode === 'Plan') return operation === 'R' ? { decision: 'allow' } : { decision: 'block', reason: PLAN_BLOCK_REASON }
+  // `saved`: the user chose "Permitir siempre" for this exact command in this project. It answers a question; it never lifts a block (both are above).
+  if (options.saved === true) return { decision: 'allow' }
   if (mode === 'Manual') return { decision: operation === 'R' ? 'allow' : 'ask' }
   if (mode === 'Automático' && operation === 'T' && (options.verified === true || options.granted === true)) return { decision: 'allow' }
   return { decision: (mode === 'Automático' ? FREE_AUTOMATIC : FREE).has(operation) ? 'allow' : 'ask' }

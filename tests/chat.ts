@@ -16,6 +16,7 @@ import { documentContents } from '../electron/chat-attachments'
 import { saveAttachmentCopy, validAttachmentCopy } from '../electron/attachment-copy'
 import { validChatRequest } from '../electron/chat-ipc'
 import { openDatabase } from '../electron/database'
+import { executionGrants, sqliteGrantStore } from '../electron/execution-grants'
 import { worktreeLinks } from '../electron/worktree-links'
 import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
@@ -149,7 +150,7 @@ async function main() {
     repo.setModel(model.id, true)
     repo.setModel(textModel.id, true)
     repo.saveUi({ defaults: { model: model.id, effort: 'high' } })
-    const execution = localExecutionService(executionProtection(profile))
+    const execution = localExecutionService(executionProtection(profile), { grantStore: () => sqliteGrantStore(db) })
     const readFolders = localFolders(db, undefined, undefined, id => { execution.revokeFolder(id); chat?.revokeFolder(id); code?.revokeFolder(id) })
     const readSpaces = workspaces(db, readFolders)
     chat = chatService(profile, repo, catalog.chatModel, delta => {
@@ -782,6 +783,133 @@ async function main() {
         assert.equal(await readFile(path.join(secondRoot, 'lectura-25.txt'), 'utf8'), 'contenido-lectura-25')
         assert.equal(execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: secondRoot, encoding: 'utf8' }).trim(), '')
         await rm(path.join(secondRoot, 'lectura-25.txt'))
+        // 2.7: the file authorization card. Preview without writing; "Permitir una vez" covers one call; the two options switch the rest of the run; a denial with a
+        // note redirects the same run through Pi's steering and stays in the history.
+        {
+          const card = path.join(secondRoot, 'tarjeta.txt')
+          const writeCall = (content: string, file = 'tarjeta.txt') => ({ name: 'write', args: { path: file, content } })
+          const begin = (calls: typeof fixtureCalls) => { const id = randomUUID(); fixtureCalls = [...calls]; return { id, done: code.request({ ...value, id, scope: manualScope }) } }
+          const answer = async (id: string, decision: { accept: boolean; mode?: 'Aceptar ediciones' | 'Automático'; note?: string }) => {
+            const pending = await askFor(id)
+            assert.equal((await code.request({ action: 'approve', id, token: pending.token, ...decision })).error, undefined)
+            // Waits for this card to close, so the next one is not confused with it.
+            for (let i = 0; i < 500 && chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1)?.kind === 'approval' && (chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1) as { approval?: { token: string } | null }).approval?.token === pending.token; i++) await new Promise(resolve => setTimeout(resolve, 10))
+            return pending
+          }
+          const cards = (id: string) => chatDelta.filter(delta => delta.id === id && delta.kind === 'approval' && delta.approval).length
+          // Once: two identical writes, two cards, and nothing is written before the answer.
+          const once = begin([writeCall('uno\ndos\n'), writeCall('uno\ndos\n')])
+          const first = await askFor(once.id)
+          assert.deepEqual(first.preview, { path: card, rows: [{ type: 'add', line: 1, text: 'uno' }, { type: 'add', line: 2, text: 'dos' }] })
+          await assert.rejects(readFile(card))
+          await answer(once.id, { accept: true }); await answer(once.id, { accept: true }); await once.done
+          assert.equal(cards(once.id), 2); assert.equal(await readFile(card, 'utf8'), 'uno\ndos\n')
+          // Edit: Pi's diff, without touching the file; a plain denial leaves a "Denegado" record and no user message.
+          const edited = begin([{ name: 'edit', args: { path: 'tarjeta.txt', edits: [{ oldText: 'dos', newText: 'tres' }] } }])
+          const editCard = await askFor(edited.id)
+          assert.deepEqual(editCard.preview?.rows.filter(row => row.type !== 'ctx'), [{ type: 'del', line: 2, text: 'dos' }, { type: 'add', line: 2, text: 'tres' }])
+          assert.equal(await readFile(card, 'utf8'), 'uno\ndos\n')
+          await answer(edited.id, { accept: false })
+          const editReply = await edited.done
+          assert.equal(await readFile(card, 'utf8'), 'uno\ndos\n')
+          assert.equal(editReply.messages!.filter(message => message.role === 'user').length, 1)
+          assert(editReply.messages!.some(message => message.blocks?.some(block => block.kind === 'denied' && block.tool === 'edit' && block.path === card)))
+          // Invalid combinations never reach the pending authorization.
+          const token = randomUUID(), bad = { action: 'approve' as const, id: randomUUID(), token }
+          for (const invalid of [{ accept: false, mode: 'Automático' }, { accept: true, note: 'x' }, { accept: false, note: '   ' }, { accept: true, mode: 'Plan' }]) assert(!validChatRequest({ ...bad, ...invalid }, 'code'), JSON.stringify(invalid))
+          assert(!validChatRequest({ ...bad, accept: true, mode: 'Automático' }), 'Chat no admite opciones de la tarjeta de archivos')
+          const shellCard = begin([{ name: 'powershell', args: { command: 'Set-Content negado.txt x' } }])
+          const shellPending = await askFor(shellCard.id)
+          assert.equal(shellPending.preview, undefined)
+          assert.equal(shellPending.always, 'edits')
+          await answer(shellCard.id, { accept: false }); await shellCard.done
+          // Note: the operation is denied, the note is one user message of the same run, the agent answers it and the history keeps both.
+          const noted = begin([writeCall('no', 'con-nota.txt')])
+          const mark = requests.length
+          await answer(noted.id, { accept: false, note: 'Mostrame el contenido en el chat' })
+          const notedReply = await noted.done
+          assert.equal(notedReply.error, undefined); assert.equal(cards(noted.id), 1)
+          await assert.rejects(readFile(path.join(secondRoot, 'con-nota.txt')))
+          assert.deepEqual(notedReply.messages!.map(message => [message.role, message.text || message.blocks?.map(block => block.kind).join()]),
+            [['user', value.text], ['assistant', 'denied'], ['user', 'Mostrame el contenido en el chat'], ['assistant', 'Hola desde Pi']])
+          assert.equal(chatDelta.filter(delta => delta.id === noted.id && delta.kind === 'user').length, 1)
+          assert(JSON.stringify(requests.slice(mark).map(item => item.body)).includes('Mostrame el contenido en el chat'))
+          assert.deepEqual((await code.request({ action: 'read', id: noted.id })).messages, notedReply.messages)
+          // "Permitir siempre": this write and the next edits run; a command is still asked, so nothing wider than Aceptar ediciones was granted.
+          const always = begin([writeCall('a'), writeCall('b'), { name: 'powershell', args: { command: 'node -e "1"' } }])
+          await answer(always.id, { accept: true, mode: 'Aceptar ediciones' })
+          assert.equal((await answer(always.id, { accept: false })).tool, 'powershell'); await always.done
+          assert.equal(cards(always.id), 2); assert.equal(await readFile(card, 'utf8'), 'b')
+          const nextRun = begin([writeCall('c')])
+          await answer(nextRun.id, { accept: false }); await nextRun.done
+          assert.equal(cards(nextRun.id), 1, 'No hay permiso global: otra ejecución en Manual vuelve a preguntar')
+          const auto = begin([writeCall('d'), { name: 'powershell', args: { command: 'git add tarjeta.txt' } }])
+          await answer(auto.id, { accept: true, mode: 'Automático' }); await auto.done
+          assert.equal(cards(auto.id), 1); assert.equal(await readFile(card, 'utf8'), 'd')
+          // Commands: "Permitir siempre" saves that exact command for the project, without changing the mode. It survives a restart and can be revoked.
+          {
+            const shell = (command: string, description?: string) => ({ name: 'powershell', args: { command, ...(description ? { description } : {}) } })
+            const listed = () => execution.grants.list().filter(grant => grant.scope === 'project')
+            const save = async (id: string) => { const pending = await askFor(id); assert.equal((await code.request({ action: 'approve', id, token: pending.token, accept: true, save: true })).error, undefined); return pending }
+            const first = begin([shell('node -e "1"', 'Ejecuta una prueba')])
+            const card1 = await save(first.id); await first.done
+            assert.deepEqual([card1.always, card1.automatic, card1.description], ['project', true, 'Ejecuta una prueba'])
+            assert.deepEqual(listed().map(grant => grant.command), ['node -e "1"'])
+            const again = begin([shell('node -e "1"'), shell('node -e "2"')])
+            const card2 = await askFor(again.id)
+            assert.equal(card2.requestedCommand, 'node -e "2"', 'Solo el comando exacto quedó permitido')
+            await answer(again.id, { accept: false })
+            const denied = await again.done
+            assert(denied.messages!.some(message => message.blocks?.some(block => block.kind === 'denied' && block.tool === 'powershell' && block.path === 'node -e "2"')))
+            assert.equal(sqliteGrantStore(db).all().length, 1)
+            assert.equal(executionGrants(Date.now, () => sqliteGrantStore(db)).list().length, 1, 'El permiso se lee de nuevo al reiniciar')
+            const planned = randomUUID(); fixtureCalls = [shell('node -e "1"')]
+            await code.request({ ...value, id: planned, scope: planScope25 })
+            assert.equal(cards(planned), 0)
+            assert(JSON.stringify(requests.at(-1)!.body).includes('En Planificación'), 'Un permiso guardado no supera Planificación')
+            execution.grants.revoke(listed()[0]!.id)
+            assert.equal(sqliteGrantStore(db).all().length, 0)
+            const revoked = begin([shell('node -e "1"')])
+            await answer(revoked.id, { accept: false }); await revoked.done
+            // An edit command offers the session mode instead; a remote one offers nothing to keep.
+            for (const [command, always] of [['Set-Content orden.txt x', 'edits'], ['git push origin main', undefined]] as const) {
+              const run = begin([shell(command)])
+              const pending = await askFor(run.id)
+              assert.equal(pending.always, always, command)
+              assert((await code.request({ action: 'approve', id: run.id, token: pending.token, accept: true, save: true })).error)
+              await answer(run.id, { accept: false }); await run.done
+            }
+            // Changing the mode decides the pending operation again; it never just accepts.
+            const switching = begin([shell('node -e "3"')])
+            const waiting = await askFor(switching.id)
+            await code.request({ action: 'mode', id: switching.id, mode: 'Automático' })
+            await new Promise(resolve => setTimeout(resolve, 3000))
+            assert.equal((await askFor(switching.id)).token, waiting.token, 'Automático tampoco permite este comando')
+            await code.request({ action: 'mode', id: switching.id, mode: 'Plan' })
+            await switching.done
+            assert.equal(cards(switching.id), 1)
+            const freed = begin([shell('Set-Content orden.txt x')])
+            await askFor(freed.id)
+            await code.request({ action: 'mode', id: freed.id, mode: 'Automático' })
+            await freed.done
+            assert.equal((await readFile(path.join(secondRoot, 'orden.txt'), 'utf8')).trim(), 'x')
+            await rm(path.join(secondRoot, 'orden.txt'))
+            const stopped = begin([writeCall('z', 'plan.txt')])
+            await askFor(stopped.id)
+            await code.request({ action: 'mode', id: stopped.id, mode: 'Plan' })
+            await stopped.done
+            await assert.rejects(readFile(path.join(secondRoot, 'plan.txt')))
+            const modeRequest = { action: 'mode' as const, id: randomUUID(), mode: 'Manual' as const }
+            assert(validChatRequest(modeRequest, 'code')); assert(!validChatRequest(modeRequest)); assert(!validChatRequest({ ...modeRequest, mode: 'Todo' }, 'code'))
+            const approve = { action: 'approve' as const, id: randomUUID(), token: randomUUID(), accept: true, save: true }
+            assert(validChatRequest(approve, 'code')); assert(!validChatRequest(approve)); assert(!validChatRequest({ ...approve, accept: false }, 'code')); assert(!validChatRequest({ ...approve, mode: 'Automático' }, 'code'))
+          }
+          // Reserved data is never previewed.
+          const reserved = begin([writeCall('x', '.git/config')])
+          assert.equal((await askFor(reserved.id)).preview, undefined)
+          await answer(reserved.id, { accept: false }); await reserved.done
+          execFileSync('git', ['rm', '--cached', '-q', '--ignore-unmatch', 'tarjeta.txt'], { cwd: secondRoot }); await rm(card)
+        }
         // Native write and edit never ask in this mode, and a read-only command with an obfuscated name still runs unattended.
         const quietId = randomUUID()
         fixtureCalls = [{ name: 'write', args: { path: 'quiet.txt', content: 'q' } }, { name: 'edit', args: { path: 'quiet.txt', edits: [{ oldText: 'q', newText: 'quiet' }] } }, { name: 'powershell', args: { command: 'gci -Name | Measure-Object -Line' } }]

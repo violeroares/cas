@@ -1,13 +1,17 @@
 import { modelIdentity, record } from '../src/persistence-contract'
-import { MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_UPLOAD_BYTES, type AgentKind, type ChatRequest } from '../src/chat-contract'
+import { MAX_APPROVAL_NOTE_CHARS, MAX_CHAT_FILES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_UPLOAD_BYTES, type AgentKind, type ChatRequest } from '../src/chat-contract'
 
 export function validChatRequest(value: unknown, kind: AgentKind = 'chat'): value is ChatRequest {
   const request = record(value)
   if (typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(request.id)) return false
-  if (request.action === 'approve') return Object.keys(request).every(key => ['action', 'id', 'token', 'accept'].includes(key)) && typeof request.token === 'string' && /^[0-9a-f-]{36}$/.test(request.token) && typeof request.accept === 'boolean'
+  if (request.action === 'approve') return Object.keys(request).every(key => ['action', 'id', 'token', 'accept', ...(kind === 'code' ? ['mode', 'note', 'save'] : [])].includes(key)) && typeof request.token === 'string' && /^[0-9a-f-]{36}$/.test(request.token) && typeof request.accept === 'boolean' &&
+    (request.mode === undefined || request.accept === true && (request.mode === 'Aceptar ediciones' || request.mode === 'Automático')) &&
+    (request.save === undefined || request.save === true && request.accept === true && request.mode === undefined) &&
+    (request.note === undefined || request.accept === false && typeof request.note === 'string' && !!request.note.trim() && request.note.length <= MAX_APPROVAL_NOTE_CHARS)
   const only = (keys: string[]) => Object.keys(request).every(key => keys.includes(key))
   if (request.action === 'rename') return only(['action', 'id', 'title']) && typeof request.title === 'string' && !!request.title.trim() && request.title.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(request.title)
   if (request.action === 'read' || request.action === 'stop') return only(['action', 'id'])
+  if (request.action === 'mode') return kind === 'code' && only(['action', 'id', 'mode']) && ['Manual', 'Aceptar ediciones', 'Plan', 'Automático'].includes(request.mode as string)
   const entry = (id: unknown) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)
   if (request.action === 'select') return only(['action', 'id', 'response', 'target']) && entry(request.response) && entry(request.target)
   if (request.scope !== undefined) {

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ActiveExecutionPhase, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome } from './chat-contract'
+import type { ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
 
 const desktop = (window as Window & { desktop?: {
   chat: ChatBridge
@@ -48,6 +48,7 @@ desktop?.onChatDelta(event => {
     update(id, { ...state, execution: { ...state.execution, phase: event.phase } })
     return
   }
+  if (event.kind === 'user') { update(id, { ...state, messages: [...state.messages, { role: 'user', text: event.text }] }); return }
   const previous = state.messages.at(-1)
   const draft = previous?.role === 'assistant' && !previous.id ? previous : undefined
   if (event.kind === 'assistant') {
@@ -153,6 +154,10 @@ export function stopChat(id: string, kind: AgentKind = 'chat') {
   })
 }
 
-export async function decideChatApproval(id: string, token: string, accept: boolean, kind: AgentKind = 'chat') {
-  try { const reply = await bridge(kind)?.({ action: 'approve', id, token, accept }); return !!reply && !reply.error } catch { return false }
+/** The session's permission mode changed: Main decides a pending authorization again with its own policy. */
+export function changeCodeMode(id: string, mode: CodePermissionMode) {
+  void bridge('code')?.({ action: 'mode', id, mode }).catch(() => {})
+}
+export async function decideChatApproval(id: string, token: string, decision: ApprovalDecision, kind: AgentKind = 'chat') {
+  try { const reply = await bridge(kind)?.({ action: 'approve', id, token, ...decision }); return !!reply && !reply.error } catch { return false }
 }
