@@ -38,11 +38,15 @@ const gitAllowed = [
   'log', 'log --oneline', 'log --oneline -n 5', 'log -5', 'log --max-count=10 --graph --decorate --all', 'log --format=%H', 'log --pretty=oneline --since=2.weeks', 'log --author=chris --grep=fix',
   'log -p -- src/a.ts', 'log --stat main..HEAD', 'log -S foo'.replace(' foo', 'foo'), 'log --follow -- src/a.ts', 'log --date=short --pretty=format:%h-%s',
   'branch', 'branch -a', 'branch -r', 'branch -vv', 'branch --show-current', 'branch --list', 'branch --list feat/*', 'branch -a --list main',
+  // Permisos, fase 1: consultas de lectura adicionales.
+  'rev-parse HEAD', 'rev-parse --abbrev-ref HEAD', 'rev-parse --short HEAD', 'rev-parse --short=8 HEAD', 'rev-parse --show-toplevel', 'rev-parse --is-inside-work-tree', 'symbolic-ref -q HEAD', 'symbolic-ref --short HEAD',
+  'show', 'show HEAD', 'show HEAD --stat', 'show -s --format=%H HEAD', 'show HEAD:README.md', 'remote', 'remote -v', 'remote get-url origin', 'stash list', 'ls-files', 'ls-files -m -o --exclude-standard', 'tag', 'tag -l', 'tag --list v1',
+  'worktree list', 'worktree list --porcelain', 'config --get user.name', 'config --local --get user.email', 'describe --tags --always', 'rev-list --count HEAD', 'rev-list --max-count=5 main..HEAD',
 ].map(text => text.split(' '))
 for (const args of gitAllowed) assert(classifyGitArguments(args), 'git debe permitirse: ' + args.join(' '))
 const gitAsks = [
   '', 'commit -m x', 'add .', 'checkout main', 'checkout -b x', 'switch x', 'restore a', 'reset --hard', 'clean -fd', 'stash', 'push', 'pull', 'fetch', 'merge x', 'rebase x', 'cherry-pick x', 'revert x', 'tag v1', 'rm a', 'mv a b',
-  'config user.name x', 'config --list', 'remote -v', 'remote add o u', 'show', 'blame a', 'grep x', 'reflog', 'rev-parse HEAD', 'ls-files', 'worktree add x', 'submodule update', 'gc', 'init', 'clone u', 'apply p', 'am p', 'bisect start', 'notes add', 'update-ref x y',
+  'config user.name x', 'config --list', 'config --get remote.origin.url', 'config --get-all user.name', 'remote add o u', 'remote show origin', 'remote set-url o u', 'blame a', 'grep x', 'reflog', 'rev-parse --git-path hooks', 'rev-parse -- x', 'symbolic-ref HEAD refs/heads/x', 'symbolic-ref -d HEAD', 'stash drop', 'stash pop', 'tag -d v1', 'ls-files --exclude-from=x', 'describe --broken', 'show --output=x HEAD', 'worktree remove x', 'worktree prune', 'worktree add x', 'submodule update', 'gc', 'init', 'clone u', 'apply p', 'am p', 'bisect start', 'notes add', 'update-ref x y',
   '-C x status', '-c core.pager=evil status', '--git-dir=x status', '--no-pager status', '--exec-path=x status', 'help status', 'Status', 'STATUS',
   'branch new', 'branch new main', 'branch -d x', 'branch -D x', 'branch -m a b', 'branch -M a b', 'branch -c a b', 'branch --delete x', 'branch --move a b', 'branch --copy a b', 'branch --set-upstream-to=x', 'branch -u x', 'branch --unset-upstream',
   'branch -f x main', 'branch --force x', 'branch --edit-description', 'branch -l x', 'branch --track x', 'branch --contains x', 'branch -a x', 'branch -- x', 'branch --list -d x', 'branch --create-reflog x',
@@ -154,11 +158,23 @@ try {
   const clean = await makeRepo('limpio')
   const gitAllowedCommands = ['git status', 'git status -sb', 'git status --porcelain=v2 --branch', 'git diff', 'git diff --stat', 'git diff --cached --name-only', 'git diff HEAD -- a.txt', 'git log', 'git log --oneline -n 5',
     'git log -5', 'git log --format=%H', 'git log --graph --decorate --all --oneline', 'git log --pretty=format:%h-%s', "git log '--format=%H'", 'git branch', 'git branch -a', 'git branch -vv', 'git branch --show-current',
-    'git branch --list main', 'git log --oneline | Select-Object -First 3', 'git status | Select-String a.txt', 'git diff --stat | Measure-Object -Line', 'GIT status']
+    'git branch --list main', 'git log --oneline | Select-Object -First 3', 'git status | Select-String a.txt', 'git diff --stat | Measure-Object -Line', 'GIT status',
+    // Permisos, fase 1: las consultas habituales que pidieron autorización en la validación real, y sus variantes verificables.
+    'git rev-parse --abbrev-ref HEAD; git status -sb', '(Get-Location).Path; git rev-parse --abbrev-ref HEAD; git status -sb',
+    'git rev-parse --abbrev-ref HEAD; git rev-parse --short HEAD; git status --short; git log --oneline -3', 'git symbolic-ref -q HEAD; git branch --show-current; git status -sb',
+    'git rev-parse HEAD', 'git rev-parse --show-toplevel', 'git rev-parse --verify -q HEAD', 'git symbolic-ref --short HEAD', 'git show', 'git show HEAD --stat', 'git show HEAD:a.txt', 'git remote', 'git remote -v',
+    'git remote get-url origin', 'git stash list', 'git ls-files', 'git ls-files -m -o --exclude-standard', 'git tag', 'git tag -l', 'git worktree list', 'git worktree list --porcelain', 'git config --get user.name',
+    'git rev-list --count HEAD', 'git rev-list --max-count=5 HEAD', 'git describe --tags --always', 'git status 2>&1', 'git log --oneline -5 2>$null', 'cd .; git status',
+    'Set-Location .; git status', 'git -C . status', 'git -C "' + clean + '" status', 'Set-Location "' + clean + '"; git status']
   await expectAll(gitAllowedCommands, true, text => readOnlyIn(clean, text), 'Debe permitirse: ')
   const gitAskCommands = ['git commit -m x', 'git add .', 'git checkout main', 'git switch main', 'git branch nueva', 'git branch -d main', 'git branch -m a b', 'git reset --hard', 'git clean -fd', 'git stash', 'git push', 'git fetch',
-    'git config user.name x', 'git diff --output=salida.txt', 'git log --output=salida.txt', 'git diff --no-index a.txt b.txt', 'git -C . status', 'git -c core.pager=evil status', 'git --git-dir=.git status', 'git status > salida.txt',
-    'git status; git add .', 'git status && git add .', 'git status | Out-File x.txt', 'git log --show-signature', 'git diff --ext-diff', 'git diff --textconv', 'git remote -v', 'git show', 'git blame a.txt', 'git rev-parse HEAD',
+    'git config user.name x', 'git diff --output=salida.txt', 'git log --output=salida.txt', 'git diff --no-index a.txt b.txt', 'git -C .. status', 'git -C subcarpeta status', 'git -c core.pager=evil status', 'git --git-dir=.git status', 'git status > salida.txt',
+    // Permisos, fase 1: lo que sigue sin poder verificarse como lectura.
+    'git rev-parse HEAD > x.txt', 'git status 2>salida.txt', 'git status *> x.txt', 'git symbolic-ref HEAD refs/heads/otra', 'git symbolic-ref -d HEAD', 'git -C ..\\otro status', 'cd ..; git status', 'cd; git status',
+    'git config --get remote.origin.url', 'git config --list', 'git config --get-all user.name', 'git tag v1', 'git tag -d v1', 'git remote add x y', 'git remote show origin', 'git remote set-url origin x', 'git stash drop', 'git stash pop',
+    'git worktree remove x', 'git worktree add x', 'git worktree prune', 'git rev-parse --git-path hooks', 'git ls-files --exclude-from=x', 'git describe --broken', 'git show --output=x.txt HEAD', 'git show HEAD > x.txt',
+    '(Get-Location).Path.Trim()', '(Get-Item a.txt).Delete()', '[System.IO.File]::Delete("a")', '(Get-Location).Parent', '$x = (Get-Location).Path',
+    'git status; git add .', 'git status && git add .', 'git status | Out-File x.txt', 'git log --show-signature', 'git diff --ext-diff', 'git diff --textconv', 'git blame a.txt',
     'git status $(Remove-Item a.txt)', 'git log "$(Remove-Item a.txt)"', 'git status @args', 'git log -n:5', 'git log "--format=%h %s"', "git log --format='%h %s'", 'git status --%', 'git status --% --x',
     '& git status', '& "C:\\Program Files\\Git\\cmd\\git.exe" status', 'git.exe status', 'Start-Process git', 'cmd /c git status', 'function git { Remove-Item a.txt }; git status', 'Set-Alias git Remove-Item; git a.txt',
     'git log -- ..\\..\\x', 'git diff -- C:\\Windows', 'git status \\\\server\\share', 'git log -- ' + path.join(privateProfile, 'cas.sqlite'), 'git status -- ' + privateProfile]
@@ -204,7 +220,9 @@ try {
   await expectAll(['git switch main', 'git checkout main', 'git checkout -b nueva', 'git switch -c nueva', 'git branch nueva', 'git commit -m x', 'git add .', 'git stash', 'git stash pop', 'git switch -f main', 'git checkout -f main',
     'git switch --discard-changes main', 'git restore a.txt', 'git reset --hard', 'git merge main', 'git rebase main', 'git push', '& git switch main', 'cmd /c git switch main', 'git.exe switch main', 'Get-ChildItem; git switch main',
     'powershell -Command "git switch main"', 'git status; git switch main', 'git log | Out-File x.txt', 'git config core.fsmonitor calc'], true, asksInAutomatic, 'Automático debe solicitar autorización: ')
-  await expectAll(['git status', 'git status -sb', 'git diff --stat', 'git log --oneline -n 5', 'git branch --list', 'git branch --show-current', 'git log --oneline | Select-Object -First 3', 'Get-ChildItem', 'Get-Content a.txt', 'Get-Content .gitignore'],
+  await expectAll(['git status', 'git status -sb', 'git diff --stat', 'git log --oneline -n 5', 'git branch --list', 'git branch --show-current', 'git log --oneline | Select-Object -First 3', 'Get-ChildItem', 'Get-Content a.txt', 'Get-Content .gitignore',
+    'git rev-parse --abbrev-ref HEAD; git status -sb', '(Get-Location).Path; git rev-parse --abbrev-ref HEAD; git status -sb',
+    'git rev-parse --abbrev-ref HEAD; git rev-parse --short HEAD; git status --short; git log --oneline -3', 'git symbolic-ref -q HEAD; git branch --show-current; git status -sb'],
     false, asksInAutomatic, 'Automático no debe solicitar autorización para lectura: ')
   // A repository with configuration that runs programs also makes Automático ask, even for status.
   const dangerous = await makeRepo('automatico-peligroso'); git(dangerous, 'config', '--local', 'core.fsmonitor', 'calc.exe')

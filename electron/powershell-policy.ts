@@ -19,9 +19,14 @@ export interface ParsedCommand {
   resolved?: { name: string; module: string; type: string; source?: string }
   elements: ParsedElement[]
 }
-export interface ParsedPowerShell { errors: number; types: string[]; commands: ParsedCommand[]; text?: string }
+/** Property reads (`(Get-Location).Path`) and redirections found in the tree, reported by the parser process. Absent in trees that have neither. */
+export interface ParsedMember { invoke: boolean; static: boolean; name: string | null; target: string }
+export interface ParsedRedirect { file: boolean; target: string | null }
+export interface ParsedPowerShell { errors: number; types: string[]; commands: ParsedCommand[]; text?: string; members?: ParsedMember[]; redirects?: ParsedRedirect[] }
+/** What only the caller knows: whether a path names the folder the command already runs in. */
+export interface ReadOnlyContext { sameDirectory?: (value: string) => boolean }
 
-interface CommandPolicy { canonical: string; params: readonly string[]; modules: readonly string[] }
+interface CommandPolicy { canonical: string; params: readonly string[]; modules: readonly string[]; /** Every path argument must be the working folder itself, and there must be one (Set-Location). */ onlyWorkingFolder?: boolean }
 const management = ['Microsoft.PowerShell.Management'], utility = ['Microsoft.PowerShell.Utility']
 const common = ['erroraction']
 
@@ -37,10 +42,12 @@ const POLICIES: readonly CommandPolicy[] = [
   { canonical: 'Measure-Object', modules: utility, params: ['property', 'line', 'word', 'character', 'sum', 'average', 'maximum', 'minimum', ...common] },
   { canonical: 'Select-Object', modules: utility, params: ['first', 'last', 'skip', 'property', 'expandproperty', 'unique', ...common] },
   { canonical: 'Sort-Object', modules: utility, params: ['property', 'descending', 'unique', ...common] },
+  // Staying in the folder the command already runs in changes nothing, so `cd <that folder>; git status` stays verifiable.
+  { canonical: 'Set-Location', modules: management, params: ['path', 'literalpath'], onlyWorkingFolder: true },
 ]
 const ALIASES: Readonly<Record<string, string>> = {
   gci: 'Get-ChildItem', ls: 'Get-ChildItem', dir: 'Get-ChildItem', gc: 'Get-Content', cat: 'Get-Content', type: 'Get-Content',
-  gi: 'Get-Item', gl: 'Get-Location', pwd: 'Get-Location', sls: 'Select-String', measure: 'Measure-Object', select: 'Select-Object', sort: 'Sort-Object',
+  gi: 'Get-Item', gl: 'Get-Location', pwd: 'Get-Location', cd: 'Set-Location', sl: 'Set-Location', chdir: 'Set-Location', sls: 'Select-String', measure: 'Measure-Object', select: 'Select-Object', sort: 'Sort-Object',
 }
 const byName = new Map<string, CommandPolicy>()
 for (const policy of POLICIES) byName.set(policy.canonical.toLowerCase(), policy)
@@ -51,7 +58,11 @@ export const knownCommandNames = [...byName.keys(), ...Object.keys(ALIASES), 'gi
 // Only syntax with no side effects and no code blocks: no assignments, redirections, method calls, types,
 // script blocks, sub-expressions, functions, hashtables or loops. Nested commands are classified separately.
 const ALLOWED_NODE_TYPES = new Set(['ScriptBlockAst', 'NamedBlockAst', 'PipelineAst', 'CommandAst', 'CommandExpressionAst', 'CommandParameterAst',
-  'StringConstantExpressionAst', 'ConstantExpressionAst', 'ExpandableStringExpressionAst', 'VariableExpressionAst', 'ParenExpressionAst', 'ArrayLiteralAst'])
+  'StringConstantExpressionAst', 'ConstantExpressionAst', 'ExpandableStringExpressionAst', 'VariableExpressionAst', 'ParenExpressionAst', 'ArrayLiteralAst',
+  // `a && b` (PowerShell 7), property reads and stream redirections: each is checked separately below.
+  'PipelineChainAst', 'MemberExpressionAst', 'MergingRedirectionAst', 'FileRedirectionAst'])
+/** Properties that only report where something is or what it is called. */
+const SAFE_PROPERTIES = new Set(['path', 'name', 'fullname', 'length', 'count', 'basename', 'extension'])
 
 /** Arguments exactly as git receives them, or null when any element could be expanded, evaluated or reinterpreted by PowerShell. */
 function gitArguments(command: ParsedCommand): string[] | null {
@@ -75,9 +86,13 @@ function gitArguments(command: ParsedCommand): string[] | null {
 }
 
 /** Pure decision over the parsed tree. `isProtected` reports paths that must never be read automatically. */
-export function isReadOnlyCommand(parsed: ParsedPowerShell, isProtected: (value: string) => boolean = () => false): boolean {
+export function isReadOnlyCommand(parsed: ParsedPowerShell, isProtected: (value: string) => boolean = () => false, context: ReadOnlyContext = {}): boolean {
   if (!parsed || parsed.errors !== 0 || !Array.isArray(parsed.types) || !Array.isArray(parsed.commands) || !parsed.commands.length) return false
   if (!parsed.types.every(type => ALLOWED_NODE_TYPES.has(type))) return false
+  // Property reads: only plain (non-static, non-invoked) reads of a safe property on a parenthesised command. Redirections: stream merges and `$null` only, never a file.
+  if (parsed.types.includes('MemberExpressionAst') && (!Array.isArray(parsed.members) || !parsed.members.length ||
+    !parsed.members.every(item => item && !item.invoke && !item.static && item.target === 'ParenExpressionAst' && typeof item.name === 'string' && SAFE_PROPERTIES.has(item.name.toLowerCase())))) return false
+  if (parsed.types.includes('FileRedirectionAst') && (!Array.isArray(parsed.redirects) || !parsed.redirects.every(item => item && (!item.file || item.target?.toLowerCase() === '$null')))) return false
   const unsafeValue = (value: string | null | undefined) => value != null && (/^[\\/]{2}/.test(value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(value) || isProtected(value))
   for (const command of parsed.commands) {
     if (command.name === null || command.op !== 'Unknown') return false
@@ -85,18 +100,24 @@ export function isReadOnlyCommand(parsed: ParsedPowerShell, isProtected: (value:
       // E4.3.3: only `git` resolved to the real application, with verified read-only arguments (the repository itself is checked by the caller).
       const app = command.resolved
       if (!app || app.type !== 'Application' || !/^git(?:\.exe)?$/i.test(app.name) || !app.source || !/[\\/]git\.exe$/i.test(app.source) || /--%/.test(parsed.text ?? '--%')) return false
-      const args = gitArguments(command)
+      let args = gitArguments(command)
+      // `git -C <this folder> …` is the same as running in it; any other directory could be a nested repository with its own configuration.
+      while (args && args[0] === '-C') {
+        if (!context.sameDirectory?.(args[1] ?? '')) return false
+        args = args.slice(2)
+      }
       if (!args || !classifyGitArguments(args, isProtected)) return false
       continue
     }
     const policy = policyFor(command.name)
     const resolved = command.resolved
     if (!policy || !resolved || resolved.type !== 'Cmdlet' || resolved.name.toLowerCase() !== policy.canonical.toLowerCase() || !policy.modules.includes(resolved.module)) return false
+    if (policy.onlyWorkingFolder && !command.elements.some(element => element.k === 's' || (element.k === 'p' && element.av != null))) return false
     for (const element of command.elements) {
       if (element.k === 'p') {
-        if (!element.n || !policy.params.includes(element.n.toLowerCase()) || unsafeValue(element.av)) return false
+        if (!element.n || !policy.params.includes(element.n.toLowerCase()) || unsafeValue(element.av) || (policy.onlyWorkingFolder && element.av != null && !context.sameDirectory?.(element.av))) return false
       } else if (element.k === 's') {
-        if (unsafeValue(element.v)) return false
+        if (unsafeValue(element.v) || (policy.onlyWorkingFolder && !context.sameDirectory?.(element.v ?? ''))) return false
       } else if (element.k === 'v') {
         if (element.splat) return false
       } else if (element.k === 'o') {
@@ -165,7 +186,14 @@ try {
     })
     @{ name = $name; op = [string]$_.InvocationOperator; resolved = $resolved; elements = $elements }
   })
-  @{ errors = @($errors).Count; types = $types; commands = $commands; text = $text } | ConvertTo-Json -Compress -Depth 8
+  $members = @($nodes | Where-Object { $_ -is [System.Management.Automation.Language.MemberExpressionAst] } | ForEach-Object {
+    @{ invoke = ($_ -is [System.Management.Automation.Language.InvokeMemberExpressionAst]); static = [bool]$_.Static
+       name = $(if ($_.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$_.Member.Value } else { $null }); target = $_.Expression.GetType().Name }
+  })
+  $redirects = @($nodes | Where-Object { $_ -is [System.Management.Automation.Language.RedirectionAst] } | ForEach-Object {
+    if ($_ -is [System.Management.Automation.Language.FileRedirectionAst]) { @{ file = $true; target = $_.Location.Extent.Text } } else { @{ file = $false; target = $null } }
+  })
+  @{ errors = @($errors).Count; types = $types; commands = $commands; text = $text; members = $members; redirects = $redirects } | ConvertTo-Json -Compress -Depth 8
 } catch { @{ error = [string]$_ } | ConvertTo-Json -Compress }
 `
 
@@ -220,9 +248,11 @@ export function powerShellClassifier(protection: ExecutionProtection, timeoutMs 
       try {
         const parsed = await parse(command, sessionId, signal)
         if (!parsed) return false
+        const here = path.resolve(cwd)
+        const normalize = (value: string) => { const resolved = path.resolve(here, value); return process.platform === 'win32' ? resolved.toLowerCase() : resolved }
         if (!isReadOnlyCommand(parsed, value => {
           try { return protection.protectedPath(path.resolve(cwd, value)) } catch { return true }
-        })) return false
+        }, { sameDirectory: value => !!value && !/[*?[\]]/.test(value) && normalize(value) === normalize(here) })) return false
         const git = parsed.commands.filter(item => item.name?.toLowerCase() === 'git')
         if (!git.length) return true
         // The executable must live outside the working folder, and the repository must not carry configuration that makes git run programs.

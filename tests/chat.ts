@@ -408,6 +408,11 @@ async function main() {
         const switched = await autoApproval('git switch otra-rama', false)
         assert(switched && switched.tool === 'powershell' && switched.requestedCommand === 'git switch otra-rama')
         assert.equal(await autoApproval('Get-ChildItem -Name', false), undefined)
+        // Permisos, fase 1: consultas Git de lectura verificadas no interrumpen a Automático (y el resto de Git sigue pidiendo).
+        for (const readCommand of ['git rev-parse --abbrev-ref HEAD; git status -sb', '(Get-Location).Path; git rev-parse --abbrev-ref HEAD; git status -sb', 'git symbolic-ref -q HEAD; git branch --show-current; git status -sb']) {
+          assert.equal(await autoApproval(readCommand, false), undefined, 'No debe pedir autorización: ' + readCommand)
+        }
+        assert((await autoApproval('git symbolic-ref HEAD refs/heads/otra', false))?.requestedCommand === 'git symbolic-ref HEAD refs/heads/otra')
         // E4.3.4: once a branch change is refused (Git fails or the user denies it), a model that keeps going cannot edit files,
         // write through PowerShell or try other options. Only reads continue. A new request starts with a fresh guard.
         const guarded = path.join(secondRoot, 'guardado.txt')
