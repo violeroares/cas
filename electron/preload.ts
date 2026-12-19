@@ -48,6 +48,9 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('chat:delta', receive)
     return () => ipcRenderer.removeListener('chat:delta', receive)
   },
+  onOpenConversation: (listener: (id: string, kind: 'chat' | 'code') => void) => {
+    ipcRenderer.on('app:open-conversation', (_event, id: string, kind: 'chat' | 'code') => listener(id, kind))
+  },
   onPersistenceFlush: (flush: () => Promise<void>) => {
     ipcRenderer.on('persistence:flush', (_event, token: number) => {
       void flush().then(

@@ -560,6 +560,8 @@ export function chatService(
       })() : generate(value, run)
       return run.promise
     },
+    /** A run is in progress, including one waiting for an authorization. */
+    busy: () => active !== undefined,
     revokeFolder(id: string) { if (active?.roots?.includes(id)) active.controller.abort() },
     invalidateWorkspace(id: string) { if (active?.workspaceId === id) active.controller.abort() },
     async stop() {

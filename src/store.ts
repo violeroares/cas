@@ -39,7 +39,7 @@ const defaults: State = {
 let state: State = defaults
 const persistentFields = ['theme', 'mode', 'sidebarPref', 'sidebarW', 'panel', 'collapsed', 'defaults',
   'prefs', 'convs', 'projects', 'drafts', 'scheduled'] as const
-const desktop = (window as Window & { desktop?: { persist: PersistenceBridge } }).desktop
+const desktop = (window as Window & { desktop?: { persist: PersistenceBridge; onOpenConversation?: (listener: (id: string, kind: 'chat' | 'code') => void) => void } }).desktop
 let canPersist = false
 let saving = Promise.resolve()
 let pending: UiState = {}
@@ -116,6 +116,12 @@ export const isDocked = (s: State) => s.sidebarPref && !isNarrow(s)
 export function go(v: View, mode?: Mode) {
   set(s => ({ panel: v.n === 'project' && !isNarrow(s) ? { ...s.panel, open: true, w: Math.max(s.panel.w, 480) } : s.view.n === 'project' ? { ...s.panel, open: false } : s.panel, view: v, mode: mode ?? s.mode, history: [...s.history, s.view].slice(-60), fwd: [], menu: null, drawerOpen: false }))
 }
+// A clicked notification opens its conversation, closing whatever dialog was on top.
+desktop?.onOpenConversation?.((id, kind) => {
+  if (!getState().convs.some(c => c.id === id)) return
+  set({ modal: null })
+  go({ n: 'conv', id }, kind)
+})
 export const back = () => set(s => s.history.length ? { view: s.history[s.history.length - 1], history: s.history.slice(0, -1), fwd: [s.view, ...s.fwd], menu: null } : {})
 export const forward = () => set(s => s.fwd.length ? { view: s.fwd[0], fwd: s.fwd.slice(1), history: [...s.history, s.view], menu: null } : {})
 export function setMode(m: Mode) { set(s => ({ mode: m, view: { n: 'home' }, history: [...s.history, s.view], panel: { ...s.panel, open: false }, menu: null })) }

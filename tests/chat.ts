@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
@@ -2392,10 +2392,45 @@ async function main() {
     assert.equal(chatFoldersUi, true)
     assert.equal(chatFolderPrompts, 2)
     assert(await folderRegistry.trustedRoot(uiFolderBRecord.folder.selection.folderId))
+    // «Carpetas de confianza»: the shared trust records, listed and revoked from Aplicación de escritorio. Code keeps its folder list.
+    const trustedUi = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i=0; i<100; i++) { const value=predicate(); if(value)return value; await new Promise(r=>setTimeout(r,30)) } throw new Error('UI timeout') }
+      const section = name => [...document.querySelectorAll('.snav .row')].find(el=>el.textContent===name)
+      const rows = () => [...document.querySelectorAll('.tf .tf-row')]
+      window.dispatchEvent(new KeyboardEvent('keydown',{key:',',ctrlKey:true,bubbles:true}))
+      ;(await until(()=>section('Aplicación de escritorio'))).click()
+      await until(()=>document.querySelector('.scont').textContent.includes('Mantener CAS en ejecución en la bandeja del sistema'))
+      document.querySelector('[aria-label="Administrar carpetas de confianza"]').click()
+      const row = await until(()=>rows().find(el=>el.textContent.includes('chat-beta')))
+      row.querySelector('button').click()
+      await until(()=>!rows().some(el=>el.textContent.includes('chat-beta')))
+      ;[...document.querySelectorAll('.tf button')].find(b=>b.textContent==='Listo').click()
+      await until(()=>!document.querySelector('.tf'))
+      section('Code').click()
+      await until(()=>document.querySelector('.cs-folders')?.textContent.includes('chat-beta'))
+      if(!document.querySelector('[aria-label="Permisos guardados"], .cs-pproject, .cs-folders')) return 'code settings missing'
+      document.querySelector('.setm [aria-label=Cerrar]').click()
+      return true
+    })().catch(error=>String(error.stack))`)
+    assert.equal(trustedUi, true)
+    assert.equal(await folderRegistry.trustedRoot(uiFolderBRecord.folder.selection.folderId), undefined)
+    await stat(uiFolderB)
+    // A clicked notification: the real preload and store open that conversation over the Settings dialog.
+    const notified = (repo.ui() as { convs?: { id: string; title: string; kind?: string }[] }).convs!.find(item => item.kind !== 'code')!
+    assert(notified, 'Se espera una conversación de Chat guardada')
+    await window.webContents.executeJavaScript(`document.querySelector('.sb-nav button[title="Ctrl+N"]').click(); window.dispatchEvent(new KeyboardEvent('keydown',{key:',',ctrlKey:true,bubbles:true}))`)
+    window.webContents.send('app:open-conversation', notified.id, 'chat')
+    assert.equal(await window.webContents.executeJavaScript(`(async () => {
+      for (let i=0; i<100; i++) { if (!document.querySelector('.snav') && [...document.querySelectorAll('.item.on .t')].some(el=>el.textContent===${JSON.stringify(notified.title)})) return true; await new Promise(r=>setTimeout(r,30)) }
+      return false
+    })()`), true)
     console.log('Chat: selector múltiple, nombre y ruta, estrella, permisos independientes y confirmaciones reales en Electron OK')
     const raceId = randomUUID()
     holdNextTitle = true
-    assert.equal((await chat.request({ ...value, id: raceId, text: 'Una pregunta en castellano' })).error, undefined)
+    const answering = chat.request({ ...value, id: raceId, text: 'Una pregunta en castellano' })
+    assert.equal(chat.busy(), true)
+    assert.equal((await answering).error, undefined)
+    assert.equal(chat.busy(), false)
     assert.deepEqual(await waitForTitle(raceId, 'provisional'), { title: 'Una pregunta en castellano', titleSource: 'provisional' })
     for (let i = 0; i < 100 && !heldTitle; i++) await new Promise(resolve => setTimeout(resolve, 20))
     assert(heldTitle, 'The title request must be pending while Chat can continue')

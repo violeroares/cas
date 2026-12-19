@@ -3,6 +3,7 @@ import { EnvModal } from './EnvModal'
 import { EnvEditor } from './EnvEditor'
 import { FolderSettings } from './FolderSettings'
 import { SavedPermissions } from './SavedPermissions'
+import { TrustedFolders } from './TrustedFolders'
 import './settings-dark.css'
 import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
@@ -135,7 +136,7 @@ export function SettingsModal({ section }: { section: string }) {
     Bienestar: <><h3>Bienestar</h3><T k="breaks" t="Recordatorios de descanso" d="Sugerir pausas durante sesiones largas" /></>,
     Plugins: <><h3>Plugins</h3>{plugins.map(x => <Row key={x.id} t={x.name} d={x.desc}><Toggle on={x.on} onChange={v => set(s => ({ plugins: s.plugins.map(y => y.id === x.id ? { ...y, on: v } : y) }))} /></Row>)}</>,
     Code: <CodeSettings />,
-    'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Icono en la bandeja" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row></>,
+    'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Mantener CAS en ejecución en la bandeja del sistema" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row><TrustedFolders /></>,
   }
   const cur = section === 'Modelos' ? 'Proveedores' : section === 'desktop' ? 'Aplicación de escritorio' : section
   const filt = (n: string) => !q || n.toLowerCase().includes(q.toLowerCase())
