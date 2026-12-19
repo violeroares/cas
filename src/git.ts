@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { GitBranch, GitBridge, GitDiffFile, GitFailure, GitReply, GitRequest, GitSelection, GitStatus } from './git-contract'
 import { useS } from './store'
+import { gitKey, gitSelection, type GitTarget } from './git-target'
 import type { Conv } from './types'
 
 // Estado Git de la sesión de Code visible. Main es la fuente; aquí solo se guarda lo último recibido.
@@ -15,7 +16,7 @@ export interface GitView {
   reason?: GitFailure | 'unavailable'
 }
 type Want = { branches?: boolean; diff?: boolean }
-interface Demand { selection: GitSelection; users: number; branches: number; diff: number }
+interface Demand { target: GitTarget; users: number; branches: number; diff: number }
 
 const bridge = () => (window as Window & { desktop?: { git?: GitBridge; onGitChanged?: (listener: () => void) => () => void } }).desktop
 const views = new Map<string, GitView>()
@@ -28,14 +29,8 @@ let wired = false
 const emit = () => listeners.forEach(listener => listener())
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 
-/** Selection of a real Code session: its environment, or the folders it was started with. */
-export function gitSelection(c: Conv | undefined): GitSelection | undefined {
-  if (!c || c.kind !== 'code' || c.runtime !== 'pi') return
-  if (c.workspaceId) return { workspaceId: c.workspaceId }
-  const ids = c.folderIds?.length ? c.folderIds : c.folderId ? [c.folderId] : []
-  return ids.length ? { folderIds: ids } : undefined
-}
-const keyOf = (selection: GitSelection) => JSON.stringify(selection)
+const keyOf = gitKey
+const requestFor = (target: GitTarget) => ({ conversationId: target.conversationId, selection: target.selection })
 
 function put(key: string, patch: Partial<GitView>) {
   views.set(key, { ...views.get(key), loading: false, ...patch })
@@ -52,17 +47,17 @@ async function load(key: string) {
   if (current) { current.again = true; return }
   running.set(key, { again: false })
   try {
-    const status = await ask({ action: 'status', selection: wanted.selection })
+    const status = await ask({ action: 'status', ...requestFor(wanted.target) })
     const result = status && 'status' in status ? status.status : undefined
     if (!result) { put(key, { status: undefined, branches: undefined, diff: undefined, reason: 'unavailable' }); return }
     if (!result.ok) { put(key, { status: undefined, branches: undefined, diff: undefined, reason: result.reason }); return }
     const next: Partial<GitView> = { status: result.status, reason: undefined }
     if (wanted.branches) {
-      const reply = await ask({ action: 'branches', selection: wanted.selection })
+      const reply = await ask({ action: 'branches', ...requestFor(wanted.target) })
       next.branches = reply && 'branches' in reply && reply.branches.ok ? reply.branches.branches : undefined
     }
     if (wanted.diff) {
-      const reply = await ask({ action: 'diff', selection: wanted.selection, mode: 'head' })
+      const reply = await ask({ action: 'diff', ...requestFor(wanted.target), mode: 'head' })
       next.diff = reply && 'diff' in reply && reply.diff.ok ? { files: reply.diff.files, untracked: reply.diff.untracked, untrackedAdded: reply.diff.untrackedAdded, untrackedUncounted: reply.diff.untrackedUncounted, patch: reply.diff.patch, truncated: reply.diff.truncated } : undefined
     }
     put(key, next)
@@ -83,13 +78,13 @@ function wire() {
 function watch(key: string | undefined) {
   if (watched === key) return
   watched = key
-  const selection = key ? demand.get(key)?.selection : undefined
-  void ask(selection ? { action: 'watch', selection } : { action: 'unwatch' })
+  const target = key ? demand.get(key)?.target : undefined
+  void ask(target ? { action: 'watch', ...requestFor(target) } : { action: 'unwatch' })
 }
 
-function register(selection: GitSelection, want: Want) {
-  const key = keyOf(selection)
-  const entry = demand.get(key) ?? { selection, users: 0, branches: 0, diff: 0 }
+function register(target: GitTarget, want: Want) {
+  const key = keyOf(target)
+  const entry = demand.get(key) ?? { target, users: 0, branches: 0, diff: 0 }
   entry.users++; if (want.branches) entry.branches++; if (want.diff) entry.diff++
   demand.set(key, entry)
   wire()
@@ -107,15 +102,15 @@ function register(selection: GitSelection, want: Want) {
 const idle: GitView = { loading: false }
 /** Git data for a real Code session. Sessions without a local folder (or prototype sessions) never get Git information. */
 export function useGit(c: Conv | undefined, want: Want = {}): GitView & { enabled: boolean } {
-  const selection = gitSelection(c)
-  const key = selection ? keyOf(selection) : undefined
+  const target = gitSelection(c)
+  const key = target ? keyOf(target) : undefined
   const runs = useS(s => s.running)
   const busy = !!(c && runs[c.id])
-  useEffect(() => selection ? register(selection, want) : undefined, [key, !!want.branches, !!want.diff])
+  useEffect(() => target ? register(target, want) : undefined, [key, !!want.branches, !!want.diff])
   // A finished run may have changed files; refresh when the run state flips.
   useEffect(() => { if (key) void load(key) }, [busy])
   const view = useSyncExternalStore(subscribe, () => key ? views.get(key) : undefined)
-  return { ...(view ?? idle), enabled: !!selection }
+  return { ...(view ?? idle), enabled: !!target }
 }
 
 /** Label for HEAD: the branch, or the short commit when detached. Unknown stays empty. */

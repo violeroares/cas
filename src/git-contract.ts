@@ -45,10 +45,11 @@ export interface GitDiffFile { path: string; added: number | null; removed: numb
 
 export type GitSelection =
   | { workspaceId: string; folderId?: never; folderIds?: never } | { folderId: string; workspaceId?: never; folderIds?: never } | { folderIds: string[]; workspaceId?: never; folderId?: never }
+/** Every request names the conversation it is for: its worktree (if any) decides the effective directory, and a request without it is refused, never answered as Local. */
 export type GitRequest =
-  | { action: 'status' | 'branches' | 'watch'; selection: GitSelection; folderId?: string }
-  | { action: 'log'; selection: GitSelection; folderId?: string; limit?: number }
-  | { action: 'diff'; selection: GitSelection; folderId?: string; path?: string; mode?: 'unstaged' | 'staged' | 'head' }
+  | { action: 'status' | 'branches' | 'watch'; conversationId: string; selection: GitSelection; folderId?: string }
+  | { action: 'log'; conversationId: string; selection: GitSelection; folderId?: string; limit?: number }
+  | { action: 'diff'; conversationId: string; selection: GitSelection; folderId?: string; path?: string; mode?: 'unstaged' | 'staged' | 'head' }
   | { action: 'unwatch' }
 export type GitReply =
   | { error: string }

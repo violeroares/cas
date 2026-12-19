@@ -1,7 +1,7 @@
 import { watch, type FSWatcher } from 'node:fs'
 
 const GIT_STATE = /^(HEAD|index|packed-refs|refs|MERGE_HEAD|REBASE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|rebase-merge|rebase-apply)(?:[\\/]|$)/
-const IGNORED_DIRECTORY = /(?:^|[\\/])(?:node_modules|\.next|\.cache)(?:[\\/]|$)/
+const IGNORED_DIRECTORY = /(?:^|[\\/])(?:node_modules|\.next|\.cache)(?:[\\/]|$)|(?:^|[\\/])\.cas[\\/]worktrees(?:[\\/]|$)/i
 
 /** True when a path reported by the file watcher can change what Git reports. `relative` is relative to the watched directory. */
 export function relevantChange(relative: string, inGitDir: boolean): boolean {
@@ -26,10 +26,10 @@ export function gitWatcher(onChange: () => void, delay = 350) {
   }
   return {
     /** Replaces the current watch set. `gitDir` is only needed when the metadata lives outside the folder. */
-    set(targets: { root: string; gitDir?: string }[]) {
+    set(targets: { root: string; gitDir?: string; commonDir?: string }[]) {
       stop()
       for (const target of targets) {
-        for (const [directory, inGitDir] of [[target.root, false], ...(target.gitDir ? [[target.gitDir, true] as const] : [])] as const) {
+        for (const [directory, inGitDir] of [[target.root, false], ...(target.gitDir ? [[target.gitDir, true] as const] : []), ...(target.commonDir && target.commonDir !== target.gitDir && !target.commonDir.toLowerCase().startsWith(target.root.toLowerCase()) ? [[target.commonDir, true] as const] : [])] as const) {
           try {
             const watcher = watch(directory, { recursive: true, persistent: false }, (_event, name) => { if (relevantChange(name?.toString() ?? '', inGitDir)) fire() })
             watcher.on('error', () => { /* The folder disappeared; the next query reports it. */ })

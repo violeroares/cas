@@ -192,7 +192,7 @@ ipcMain.handle('profile:avatar', async (event, input: unknown) => {
 })
 ipcMain.handle('git:request', (event, value: unknown) => {
   if (closing || !trusted(event) || !spaces) return { error: 'Solicitud de Git inválida.' }
-  gitIpc ??= gitController(spaces, git, gitChanges)
+  gitIpc ??= gitController(spaces, git, gitChanges, () => worktreeStore)
   return gitIpc.request(value)
 })
 ipcMain.handle('environment:request', (event, value: unknown) => {

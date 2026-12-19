@@ -6,6 +6,7 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { openDatabase } from '../electron/database'
 import { executionProtection } from '../electron/execution-protection'
+import { worktreeLinks } from '../electron/worktree-links'
 import { gitController, validGitRequest } from '../electron/git-ipc'
 import { gitService } from '../electron/git-service'
 import { gitWatcher, relevantChange } from '../electron/git-watch'
@@ -21,14 +22,16 @@ const selection = { folderId: id(1) }
 for (const request of [
   { action: 'status', selection }, { action: 'branches', selection: { workspaceId: id(2) } }, { action: 'watch', selection: { folderIds: [id(1), id(2)] }, folderId: id(2) },
   { action: 'log', selection, limit: 10 }, { action: 'diff', selection, mode: 'head' }, { action: 'diff', selection, path: 'src/a.ts', mode: 'staged' }, { action: 'unwatch' },
-]) assert(validGitRequest(request), JSON.stringify(request))
+].map(request => request.action === 'unwatch' ? request : { conversationId: id(9), ...request })) assert(validGitRequest(request), JSON.stringify(request))
 for (const request of [
   null, [], 'status', {}, { action: 'commit', selection }, { action: 'status' }, { action: 'status', selection: {} }, { action: 'status', selection: { folderId: 'no-uuid' } },
   { action: 'status', selection: { folderId: id(1), workspaceId: id(2) } }, { action: 'status', selection: { folderIds: [] } }, { action: 'status', selection: { folderIds: [id(1), id(1)] } },
   { action: 'status', selection: { path: 'C:\\' } }, { action: 'status', selection, extra: true }, { action: 'status', selection, folderId: 'x' }, { action: 'unwatch', selection },
   { action: 'log', selection, limit: 0 }, { action: 'log', selection, limit: 1.5 }, { action: 'log', selection, limit: 100000 }, { action: 'diff', selection, mode: 'all' },
   { action: 'diff', selection, path: '' }, { action: 'diff', selection, path: 'x'.repeat(1025) }, { action: 'diff', selection, path: 5 }, { action: 'branches', selection, limit: 3 },
-]) assert(!validGitRequest(request), 'Debe rechazarse: ' + JSON.stringify(request))
+].map(request => request && typeof request === 'object' && !Array.isArray(request) && (request as { action?: unknown }).action !== 'unwatch' ? { conversationId: id(9), ...request } : request)) assert(!validGitRequest(request), 'Debe rechazarse: ' + JSON.stringify(request))
+// A request must name its conversation: a missing or malformed id is refused, never answered as Local.
+for (const request of [{ action: 'status', selection }, { action: 'status', selection, conversationId: 'no-uuid' }, { action: 'status', selection, conversationId: 5 }, { action: 'diff', selection, mode: 'head', conversationId: '' }, { action: 'watch', selection, conversationId: null }]) assert(!validGitRequest(request), JSON.stringify(request))
 
 // Watch relevance: working tree edits and repository state count; Git internals and dependency folders do not.
 assert(relevantChange('src/app.ts', false) && relevantChange('', false) && relevantChange('.git', false) && relevantChange('.git/HEAD', false) && relevantChange('.git\\refs\\heads\\main', false))
@@ -47,7 +50,8 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'comm
 let changes = 0
 const watcher = gitWatcher(() => { changes++ }, 100)
 const service = gitService(protection)
-const controller = gitController(spaces, service, watcher)
+const links = worktreeLinks(db)
+const controller = gitController(spaces, service, watcher, () => links)
 try {
   const repo = path.join(base, 'repo'), plain = path.join(base, 'plain'), sub = path.join(repo, 'sub')
   await mkdir(repo); await mkdir(plain)
@@ -57,27 +61,27 @@ try {
   const workspaceId = await spaces.save({ name: 'Entorno', folders: [{ folderId: subId }, { folderId: repoId }] })
 
   // Typed replies for a trusted repository, a plain folder, a subfolder and a workspace.
-  const status = await controller.request({ action: 'status', selection: { folderId: repoId } })
+  const status = await controller.request({ conversationId: id(9), action: 'status', selection: { folderId: repoId } })
   assert('status' in status && status.status.ok && status.status.status.head.branch === 'main' && status.status.status.clean)
-  const none = await controller.request({ action: 'status', selection: { folderId: plainId } })
+  const none = await controller.request({ conversationId: id(9), action: 'status', selection: { folderId: plainId } })
   assert('status' in none && !none.status.ok && none.status.reason === 'not-repository')
-  const inSub = await controller.request({ action: 'status', selection: { workspaceId } })
+  const inSub = await controller.request({ conversationId: id(9), action: 'status', selection: { workspaceId } })
   assert('status' in inSub && inSub.status.ok && !inSub.status.status.repository.atRoot && inSub.status.status.repository.prefix === 'sub')
-  const second = await controller.request({ action: 'status', selection: { workspaceId }, folderId: repoId })
+  const second = await controller.request({ conversationId: id(9), action: 'status', selection: { workspaceId }, folderId: repoId })
   assert('status' in second && second.status.ok && second.status.status.repository.atRoot)
-  assert.deepEqual(await controller.request({ action: 'status', selection: { folderId: repoId }, folderId: plainId }), { error: 'La carpeta no está disponible o no tiene confianza.' })
-  assert.deepEqual(await controller.request({ action: 'status', selection: { folderId: id(9) } }), { error: 'La carpeta no está disponible o no tiene confianza.' })
-  assert.deepEqual(await controller.request({ action: 'push' }), { error: 'Solicitud de Git inválida.' })
-  const branches = await controller.request({ action: 'branches', selection: { folderId: repoId } })
+  assert.deepEqual(await controller.request({ conversationId: id(9), action: 'status', selection: { folderId: repoId }, folderId: plainId }), { error: 'La carpeta no está disponible o no tiene confianza.' })
+  assert.deepEqual(await controller.request({ conversationId: id(9), action: 'status', selection: { folderId: id(9) } }), { error: 'La carpeta no está disponible o no tiene confianza.' })
+  assert.deepEqual(await controller.request({ conversationId: id(9), action: 'push' }), { error: 'Solicitud de Git inválida.' })
+  const branches = await controller.request({ conversationId: id(9), action: 'branches', selection: { folderId: repoId } })
   assert('branches' in branches && branches.branches.ok && branches.branches.branches.some(item => item.name === 'main' && item.current))
-  const log = await controller.request({ action: 'log', selection: { folderId: repoId }, limit: 5 })
+  const log = await controller.request({ conversationId: id(9), action: 'log', selection: { folderId: repoId }, limit: 5 })
   assert('log' in log && log.log.ok && log.log.commits[0]?.subject === 'inicio')
   await writeFile(path.join(sub, 's.txt'), 'uno\ndos\n'); await writeFile(path.join(sub, 'nuevo.txt'), 'n\n')
-  const diff = await controller.request({ action: 'diff', selection: { workspaceId }, mode: 'head' })
+  const diff = await controller.request({ conversationId: id(9), action: 'diff', selection: { workspaceId }, mode: 'head' })
   assert('diff' in diff && diff.diff.ok && diff.diff.files[0]?.path === 's.txt' && diff.diff.untracked.includes('nuevo.txt') && diff.diff.patch.includes('+dos'))
 
   // Change notification: external edits and Git operations (as a PowerShell command would perform) wake the renderer.
-  assert.deepEqual(await controller.request({ action: 'watch', selection: { folderId: repoId } }), { watching: true })
+  assert.deepEqual(await controller.request({ conversationId: id(9), action: 'watch', selection: { folderId: repoId } }), { watching: true })
   const wait = async (target: number) => { for (let i = 0; i < 60 && changes < target; i++) await delay(100); return changes }
   await delay(300)
   const before = changes
@@ -87,10 +91,10 @@ try {
   await delay(300)
   git(repo, 'checkout', '-q', '-b', 'otra-rama')
   assert(await wait(afterEdit + 1) > afterEdit, 'Un cambio de rama debe avisar')
-  const renamed = await controller.request({ action: 'status', selection: { folderId: repoId } })
+  const renamed = await controller.request({ conversationId: id(9), action: 'status', selection: { folderId: repoId } })
   assert('status' in renamed && renamed.status.ok && renamed.status.status.head.branch === 'otra-rama')
   // A subfolder session still hears about repository metadata kept above it.
-  assert.deepEqual(await controller.request({ action: 'watch', selection: { folderId: subId } }), { watching: true })
+  assert.deepEqual(await controller.request({ conversationId: id(9), action: 'watch', selection: { folderId: subId } }), { watching: true })
   await delay(300)
   const beforeSub = changes
   git(repo, 'checkout', '-q', 'main')
@@ -103,7 +107,7 @@ try {
 
   // Revoked folders stop answering.
   assert(folders.revoke(repoId))
-  assert.deepEqual(await controller.request({ action: 'status', selection: { folderId: repoId } }), { error: 'La carpeta no está disponible o no tiene confianza.' })
+  assert.deepEqual(await controller.request({ conversationId: id(9), action: 'status', selection: { folderId: repoId } }), { error: 'La carpeta no está disponible o no tiene confianza.' })
   console.log('E4.3.2: IPC de Git (validación, respuestas tipadas, subcarpetas, entornos, avisos de cambios y revocación) OK.')
 } finally {
   watcher.stop(); service.close()

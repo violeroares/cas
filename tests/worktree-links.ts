@@ -111,7 +111,7 @@ try {
   assert.equal(branchCoherence(links.observeBranch(wtA.id, null)), 'detached')
   assert.equal(links.get(wtA.id)!.branch, 'cas/tarea-1'); assert.throws(() => links.observeBranch('inexistente', 'x'))
 
-  // The execution service: Local sessions are unchanged; a linked session never runs in the original folder.
+  // The execution service: Local sessions are unchanged; a linked session never runs in the original folder (here the registered directory is not a real worktree, so it stops; real ones are covered by effective-scopes).
   if (process.platform === 'win32') {
     const protection = executionProtection(profile)
     const execution = localExecutionService(protection, { worktrees: () => links })
@@ -121,8 +121,8 @@ try {
     const plain = await execution.prepare(spaces, 'local-1', { ...select, folderIds: [repoB.id] }); const same = await baseline.prepare(spaces, 'local-2', { ...select, folderIds: [repoB.id] })
     assert.deepEqual(plain.roots.map(root => root.path), same.roots.map(root => root.path)); assert.equal(plain.cwd, same.cwd)
     await execution.closeSession('local-1'); await baseline.closeSession('local-2')
-    await assert.rejects(execution.prepare(spaces, conversation, { ...select, folderIds: [repoA.id] }), /todavía no están disponibles/)
-    links.setState(wtA.id, 'missing', 'prueba'); await assert.rejects(execution.prepare(spaces, conversation, { ...select, folderIds: [repoA.id] }), /ya no existe en el disco/)
+    await assert.rejects(execution.prepare(spaces, conversation, { ...select, folderIds: [repoA.id, sub.id] }), /No se usará la carpeta original/)
+    links.setState(wtA.id, 'missing', 'prueba'); await assert.rejects(execution.prepare(spaces, conversation, { ...select, folderIds: [repoA.id, sub.id] }), /ya no existe en el disco/)
     await execution.closeSession(conversation)
     await execution.shutdown?.()
     await baseline.shutdown?.()

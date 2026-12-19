@@ -135,7 +135,7 @@ export function gitService(protection: ExecutionProtection, options: { executabl
     },
 
     /** Where the repository metadata lives, for change notification. Nothing is read from it. */
-    async locate(scope: WorkspaceFolderScope, signal?: AbortSignal): Promise<GitResult<{ repository: GitRepository; gitDir: string }>> {
+    async locate(scope: WorkspaceFolderScope, signal?: AbortSignal): Promise<GitResult<{ repository: GitRepository; gitDir: string; commonDir?: string }>> {
       try {
         const cwd = await authorized(scope)
         const detected = await detect(cwd, signal)
@@ -143,7 +143,10 @@ export function gitService(protection: ExecutionProtection, options: { executabl
         const result = await run(cwd, ['rev-parse', '--absolute-git-dir'], signal)
         const reason = failure(result)
         if (reason) return { ok: false, reason }
-        return { ok: true, repository: detected.repository, gitDir: path.normalize(result.stdout.toString('utf8').trim()) }
+        // The shared Git directory (branches and commits made from any worktree live there). Optional: only a hint to refresh state.
+        const common = await run(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'], signal)
+        const commonDir = failure(common) ? undefined : path.normalize(common.stdout.toString('utf8').trim())
+        return { ok: true, repository: detected.repository, gitDir: path.normalize(result.stdout.toString('utf8').trim()), ...(commonDir ? { commonDir } : {}) }
       } catch { return { ok: false, reason: 'failed' } }
     },
 

@@ -2,6 +2,7 @@ import { contextDestination } from './context-destination'
 import { defineTool } from '@earendil-works/pi-coding-agent'
 import { LOCAL_ENVIRONMENT_ID, type ExecutionSelection, type WorkspaceSelection } from '../src/environment-contract'
 import type { ExecutionProtection } from './execution-protection'
+import { effectiveScopes } from './effective-scopes'
 import { createLocalFileTools } from './local-file-tools'
 import { localProcessSupervisor } from './local-process-tools'
 import { powerShellClassifier } from './powershell-policy'
@@ -29,12 +30,11 @@ export function localExecutionService(protection: ExecutionProtection, options: 
       try {
         const bound = await spaces.bindLocalFileScopes(selection, chat ? sessionId : undefined)
         stillActive()
-        // E4.4.1: a session linked to worktrees resolves its effective directories first. An unusable worktree stops the run with an explicit
-        // error, never falling back to the original repository. Using a worktree as the working directory arrives with E4.4.3, so until then
-        // a usable link is refused too instead of silently running in the original folder.
-        const effective = await options.worktrees?.()?.resolve(sessionId, bound.map(scope => ({ folderId: scope.root.folderId, path: scope.root.path })))
-        if (effective?.some(entry => entry.worktreeId)) throw new Error('Los worktrees todavía no están disponibles como directorio de trabajo.')
-        const scopes = bound.map(scope => Object.freeze({ ...scope, async verify() {
+        // E4.4.3: the effective directory of every selected folder. Local sessions keep their scopes; a session linked to a CAS worktree gets the
+        // equivalent directories inside it, and an unusable worktree stops the run instead of falling back to the original repository.
+        const { scopes: effective, shield } = await effectiveScopes(sessionId, bound, options.worktrees?.())
+        stillActive()
+        const scopes = effective.map(scope => Object.freeze({ ...scope, async verify() {
           stillActive()
           await scope.verify()
           protection.assertPath(scope.root.path)
@@ -42,7 +42,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         } }))
         await Promise.all(scopes.map(scope => scope.verify()))
         stillActive()
-        const files = createLocalFileTools(scopes, protection)
+        const files = createLocalFileTools(scopes, protection, shield)
         const shell = processes.createTool(sessionId, scopes)
         const [read, write, edit, ls, find] = files.tools
         // Explicitly inactive definitions. Each mode chooses its available tools through Pi's public customTools API.
