@@ -1,0 +1,30 @@
+import type { OperationClass } from './operation-classifier'
+
+/**
+ * Permisos 2.2: the policy that turns what a PowerShell command was proven to do (its operation class) and the session's mode into a decision.
+ * It is a pure function: no state, no grants. Pressing "Permitir" authorizes that one call and nothing else; nothing here remembers it.
+ *
+ *            R      E      B      G1     T      I      G2     X      O      U      P
+ * Manual     ask    ask    ask    ask    ask    ask    ask    ask    ask    ask    block   (2.5 will let verified reads run)
+ * Aceptar    allow  allow  allow  ask    ask    ask    ask    ask    ask    ask    block
+ * Automático allow  allow  allow  ask    ask    ask    ask    ask    ask    ask    block   (G1 waits for 2.3, T for 2.4; no transitional exception)
+ * Plan       the tool is not offered: block
+ *
+ * `P` (Git metadata, worktrees of CAS, CAS data) is a hard block in every mode: no authorization turns it into permission.
+ * The class says what was proven, not what the system would allow: this is not a sandbox, and a command that runs project code (T) stays `ask`.
+ */
+export type PermissionMode = 'Manual' | 'Aceptar ediciones' | 'Automático' | 'Plan'
+export type Decision = 'allow' | 'ask' | 'block'
+
+export const RESERVED_BLOCK_REASON = 'Esa operación modifica datos reservados (metadatos de Git, worktrees de CAS o datos internos) y no se puede autorizar desde aquí. No lo intentes por otra vía: pedile al usuario que lo haga él mismo si realmente hace falta.'
+export const PLAN_BLOCK_REASON = 'En Planificación solo se pueden hacer consultas de lectura.'
+
+const FREE: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B'])
+
+/** What to do with a PowerShell command of class `operation` in `mode`. */
+export function decidePowerShell(mode: PermissionMode, operation: OperationClass): { decision: Decision; reason?: string } {
+  if (operation === 'P') return { decision: 'block', reason: RESERVED_BLOCK_REASON }
+  if (mode === 'Plan') return operation === 'R' ? { decision: 'allow' } : { decision: 'block', reason: PLAN_BLOCK_REASON }
+  if (mode === 'Manual') return { decision: 'ask' }
+  return { decision: FREE.has(operation) ? 'allow' : 'ask' }
+}

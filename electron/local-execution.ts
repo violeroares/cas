@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { classifyOperation, type OperationScope } from './operation-classifier'
+import { classifyOperation, type Classification, type OperationScope } from './operation-classifier'
 import { gitMetadataGuard } from './git-metadata'
 import { contextDestination } from './context-destination'
 import { defineTool } from '@earendil-works/pi-coding-agent'
@@ -60,7 +60,16 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         classifier.warm()
         return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
           /** Permisos 2.1: what the command would do (class and file effects), from the real parser and the effective environment. Computed; no decision uses it yet. */
-          classify: async (command: string, signal?: AbortSignal) => classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope) }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
+          classify: async (command: string, signal?: AbortSignal) => classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope),
+          /**
+           * Permisos 2.2: the class the permission policy decides on. Read-only (`R`) is only what the established read-only check also verifies in this repository
+           * (trusted Git executable, no configuration that makes Git run programs); a command the tree calls read-only but that check does not is `U`.
+           */
+          operation: async (command: string, signal?: AbortSignal): Promise<Classification> => {
+            const result = classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope)
+            if (result.class !== 'R' || await classifier.readOnly(command, files.cwd, sessionId, signal)) return result
+            return { class: 'U', effects: [], reason: 'Lectura que no se pudo verificar en este repositorio.' }
+          } }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)
         throw error
