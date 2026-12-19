@@ -318,6 +318,33 @@ try {
     assert.equal(await operationOf(session, `Set-Content "${path.join(own, '..', 'fuera-de-entorno.txt')}" x`), 'O', label)
     if (foreign) assert.equal(await operationOf(session, `Set-Content "${path.join(foreign, 'README.md')}" x`), 'O', label + ': el repositorio original está fuera del entorno del worktree')
   }
+  // Permisos 2.3: local Git that records work, from the real sessions. The final class is G1 only when the repository, the paths and the staged index pass their checks.
+  const gl = await repo('repo-git-local', { 'README.md': 'x\n', 'src/a.txt': 'a\n' })
+  const glWt = await linked(gl)
+  const glLocal = await prepare(conversation(), [gl.id]), glWtSession = await prepare(glWt.id, [gl.id])
+  const globalHooks = path.join(gl.dir, '.git', 'hooks')
+  for (const [label, session, dir] of [['Local', glLocal, gl.dir], ['Worktree', glWtSession, glWt.record.path]] as const) {
+    writeFileSync(path.join(dir, 'src', 'nuevo-git.txt'), 'n\n')
+    for (const [command, expected] of [['git add src/nuevo-git.txt', 'G1'], ['git add src/a.txt', 'G1'], ['git add .', 'U'], ['git add -A', 'U'], ['git add src', 'U'], ['git add src/no-existe.txt', 'U'], ['git switch -c rama-nueva', 'G1'], ['git checkout -b otra-nueva', 'G1'],
+      ['git branch una-mas', 'G1'], ['git switch inexistente', 'U'], ['git switch -c cas/wt-ajena', 'U'], ['git switch -f main', 'U'], ['git push', 'G2'], ['git reset --hard', 'X'], ['git add src/a.txt; git status', 'U']] as const) {
+      assert.equal(await operationOf(session, command), expected, `${label}: ${command}`)
+    }
+    // A staged commit is accepted only with a clean index: no symlink, submodule or Git metadata, and no hooks.
+    git(dir, 'add', 'src/nuevo-git.txt')
+    assert.equal(await operationOf(session, 'git commit -m "feat: x"'), 'G1', label + ': commit con índice limpio')
+    assert.equal(await operationOf(session, 'git commit -am x'), 'U', label + ': forma no aceptada')
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: dir, input: 'x', encoding: 'utf8' }).trim()
+    for (const entry of [`120000,${blob},enlace`, `100644,${blob},.gitmodules`, `100644,${blob},sub/.git-extra/.git`]) {
+      try { git(dir, 'update-index', '--add', '--cacheinfo', entry) } catch { continue }
+      assert.equal(await operationOf(session, 'git commit -m "feat: x"'), 'U', `${label}: índice con ${entry.split(',')[2]}`)
+      git(dir, 'rm', '--cached', '-q', '-f', entry.split(',')[2]!)
+    }
+    assert.equal(await operationOf(session, 'git commit -m "feat: x"'), 'G1', label + ': vuelve a ser aceptable')
+    mkdirSync(globalHooks, { recursive: true }); writeFileSync(path.join(globalHooks, 'pre-commit'), '#!/bin/sh\nexit 0\n')
+    assert.equal(await operationOf(session, 'git commit -m "feat: x"'), 'U', label + ': con hook activo pide autorización'); assert.equal(await operationOf(session, 'git switch -c con-hook'), 'U', label)
+    assert.equal(await operationOf(session, 'git add src/nuevo-git.txt'), 'G1', label + ': git add no depende de los hooks')
+    rmSync(path.join(globalHooks, 'pre-commit')); git(dir, 'reset', '-q')
+  }
   // Failing closed: a repository was identified (there is a .git) but Git cannot confirm its metadata. Nothing is writable then, in the guard and in the shield.
   const normalFile = path.join(meta.dir, 'src', 'a.txt')
   const healthy = await gitMetadataGuard([meta.dir], protection)
