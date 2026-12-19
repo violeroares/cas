@@ -8,7 +8,7 @@ const matrix: Record<PermissionMode, Decision[]> = {
   //                  R        E        B        G1       T        I        G2       X        O        U        P
   'Manual':           ['ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
   'Aceptar ediciones': ['allow', 'allow', 'allow', 'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
-  'Automático':       ['allow', 'allow', 'allow', 'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
+  'Automático':       ['allow', 'allow', 'allow', 'allow', 'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
   'Plan':             ['allow', 'block', 'block', 'block', 'block', 'block', 'block', 'block', 'block', 'block', 'block'],
 }
 for (const [mode, row] of Object.entries(matrix) as Array<[PermissionMode, Decision[]]>) {
@@ -22,5 +22,7 @@ for (const [mode, row] of Object.entries(matrix) as Array<[PermissionMode, Decis
 for (const mode of Object.keys(matrix) as PermissionMode[]) assert.equal(decidePowerShell(mode, 'P').reason, RESERVED_BLOCK_REASON)
 assert.equal(decidePowerShell('Plan', 'E').reason, PLAN_BLOCK_REASON)
 // Test and build runners (T) and unknown commands (U) never run unattended in any mode: no transitional exception.
-for (const mode of ['Aceptar ediciones', 'Automático'] as const) for (const operation of ['T', 'U', 'I', 'X', 'O', 'G2', 'G1'] as const) assert.equal(decidePowerShell(mode, operation).decision, 'ask')
+for (const mode of ['Aceptar ediciones', 'Automático'] as const) for (const operation of ['T', 'U', 'I', 'X', 'O', 'G2'] as const) assert.equal(decidePowerShell(mode, operation).decision, 'ask')
+// Local Git is unattended in Automático only; the other modes keep asking.
+assert.equal(decidePowerShell('Automático', 'G1').decision, 'allow'); for (const mode of ['Manual', 'Aceptar ediciones'] as const) assert.equal(decidePowerShell(mode, 'G1').decision, 'ask')
 console.log('Permisos 2.2: matriz de decisiones (4 modos × 11 clases), P no autorizable, sin excepciones para pruebas y compilaciones OK.')

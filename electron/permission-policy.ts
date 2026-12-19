@@ -7,7 +7,7 @@ import type { OperationClass } from './operation-classifier'
  *            R      E      B      G1     T      I      G2     X      O      U      P
  * Manual     ask    ask    ask    ask    ask    ask    ask    ask    ask    ask    block   (2.5 will let verified reads run)
  * Aceptar    allow  allow  allow  ask    ask    ask    ask    ask    ask    ask    block
- * Automático allow  allow  allow  ask    ask    ask    ask    ask    ask    ask    block   (G1 waits for 2.3, T for 2.4; no transitional exception)
+ * Automático allow  allow  allow  allow  ask    ask    ask    ask    ask    ask    block   (G1 only once the repository checks pass; T waits for 2.4)
  * Plan       the tool is not offered: block
  *
  * `P` (Git metadata, worktrees of CAS, CAS data) is a hard block in every mode: no authorization turns it into permission.
@@ -20,11 +20,13 @@ export const RESERVED_BLOCK_REASON = 'Esa operación modifica datos reservados (
 export const PLAN_BLOCK_REASON = 'En Planificación solo se pueden hacer consultas de lectura.'
 
 const FREE: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B'])
+/** Local Git that records work (add, commit, branch creation and change) is unattended in Automático only. Whether a given command qualifies is decided before, by the repository checks. */
+const FREE_AUTOMATIC: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B', 'G1'])
 
 /** What to do with a PowerShell command of class `operation` in `mode`. */
 export function decidePowerShell(mode: PermissionMode, operation: OperationClass): { decision: Decision; reason?: string } {
   if (operation === 'P') return { decision: 'block', reason: RESERVED_BLOCK_REASON }
   if (mode === 'Plan') return operation === 'R' ? { decision: 'allow' } : { decision: 'block', reason: PLAN_BLOCK_REASON }
   if (mode === 'Manual') return { decision: 'ask' }
-  return { decision: FREE.has(operation) ? 'allow' : 'ask' }
+  return { decision: (mode === 'Automático' ? FREE_AUTOMATIC : FREE).has(operation) ? 'allow' : 'ask' }
 }

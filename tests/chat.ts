@@ -462,6 +462,9 @@ async function main() {
           assert.equal(commits(), 1)
           assert(JSON.stringify(requests.slice(mark).map(item => item.body)).includes('git commit -m'))
         }
+        // Permisos 2.3: with an active hook commits and branch changes ask in Automático (without one they run unattended, tested further below), so the flow with the card is exercised here.
+        const hook = path.join(secondRoot, '.git', 'hooks', 'pre-commit')
+        await writeFile(hook, '#!/bin/sh\nexit 0\n')
         // Denied: no commit, and the rest of the run cannot edit, change configuration or disable hooks.
         const commitAttempts = [attempts[0]!, attempts[2]!, { name: 'powershell', args: { command: 'git config user.name otro' } }, { name: 'powershell', args: { command: 'git commit --no-verify -m x' } }, { name: 'powershell', args: { command: 'git config core.hooksPath nada' } }]
         const mark = requests.length
@@ -471,11 +474,10 @@ async function main() {
         assert.equal(gitIn('config', '--get', 'user.name').trim(), 'Persona de Prueba')
         assert(JSON.stringify(requests.slice(mark).map(item => item.body)).includes('El commit no se completó'))
         // A failing pre-commit hook (the commit was allowed): the run is locked afterwards.
-        const hook = path.join(secondRoot, '.git', 'hooks', 'pre-commit')
         await writeFile(hook, '#!/bin/sh\nexit 1\n')
         assert(await autoApproval('git commit -m "feat: confirmado"', true, commitAttempts))
         assert.equal(commits(), 1); assert.equal(await readFile(guarded, 'utf8'), 'editado'); assert.equal(gitIn('config', '--get', 'user.name').trim(), 'Persona de Prueba')
-        await rm(hook)
+        await writeFile(hook, '#!/bin/sh\nexit 0\n')
         // Allowed: exactly one commit with the requested message; hooks (none here) run natively with no extra authorization.
         assert(await autoApproval('git commit -m "feat: confirmado"', true))
         assert.equal(commits(), 2); assert.equal(gitIn('log', '-1', '--format=%s').trim(), 'feat: confirmado'); assert.equal(staged(), '')
@@ -506,7 +508,7 @@ async function main() {
         gitIn('switch', '-q', '-c', 'desarrollo'); await writeFile(path.join(secondRoot, 'README.md'), 'desarrollo\n'); gitIn('commit', '-q', '-am', 'dev'); gitIn('switch', '-q', 'main')
         const before3 = commits()
         await writeFile(path.join(secondRoot, 'ciclo.txt'), 'ciclo\n')
-        assert(await autoApproval('git add ciclo.txt', true)); assert.equal(staged(), 'ciclo.txt'); assert.equal(commits(), before3)
+        assert.equal(await autoApproval('git add ciclo.txt', true), undefined, 'git add de una ruta explícita corre sin preguntar'); assert.equal(staged(), 'ciclo.txt'); assert.equal(commits(), before3)
         assert(await autoApproval('git commit -m "feat: ciclo"', true)); assert.equal(commits(), before3 + 1); assert.equal(staged(), '')
         await writeFile(path.join(secondRoot, 'ciclo.txt'), 'ciclo\ncambio local\n'); gitIn('add', 'ciclo.txt')
         await writeFile(path.join(secondRoot, 'README.md'), 'cambio local sin confirmar\n')
@@ -543,7 +545,7 @@ async function main() {
           return found
         }
         await writeFile(path.join(secondRoot, 'primero.txt'), 'p')
-        assert(await runIn('git add primero.txt', twoFolders)); assert(staged().includes('primero.txt'))
+        assert.equal(await runIn('git add primero.txt', twoFolders), undefined); assert(staged().includes('primero.txt'))
         assert(await runIn('git commit -m "feat: solo la primera"', twoFolders)); assert.equal(gitIn('log', '-1', '--format=%s').trim(), 'feat: solo la primera')
         assert.equal(thirdState(), thirdBefore, 'El segundo repositorio no debe cambiar')
         // Reading uses the first folder too, whichever order the folders are authorized in.
@@ -554,6 +556,53 @@ async function main() {
         assert.equal(await runIn('git branch --show-current', { ...twoFolders, folderIds: [thirdId, secondId], mode: 'Aceptar ediciones' as never }), undefined)
         assert(JSON.stringify(requests.slice(mark4).map(item => item.body)).includes('rama-tercera'))
         assert.equal(thirdState(), thirdBefore)
+        // Permisos 2.3: local Git that records work runs unattended in Automático when the repository, the real paths and the staged index pass their checks (no active hooks
+        // here); everything forced, broad, remote or destructive still asks, and nothing needs a clean working tree.
+        await rm(hook); gitIn('reset', '-q', '--hard')
+        const solo = { ...twoFolders, folderIds: [secondId] }
+        const sameState = () => JSON.stringify({ head: gitIn('rev-parse', 'HEAD'), branch: gitIn('branch', '--show-current'), staged: staged(), refs: gitIn('for-each-ref') })
+        await writeFile(path.join(secondRoot, 'auto-a.txt'), 'a')
+        assert.equal(await runIn('git add auto-a.txt', solo), undefined); assert.equal(staged(), 'auto-a.txt')
+        const autoCommits = commits()
+        assert.equal(await runIn('git commit -m "feat: sin preguntar"', solo), undefined); assert.equal(commits(), autoCommits + 1); assert.equal(gitIn('log', '-1', '--format=%s').trim(), 'feat: sin preguntar'); assert.equal(staged(), '')
+        await writeFile(guarded, 'cambio local sin confirmar')
+        for (const [command, branch] of [['git switch -c rama-auto', 'rama-auto'], ['git switch main', 'main'], ['git checkout -b rama-co', 'rama-co'], ['git switch main', 'main']] as const) {
+          assert.equal(await runIn(command, solo), undefined, 'No debe pedir autorización: ' + command); assert.equal(gitIn('branch', '--show-current').trim(), branch, command)
+        }
+        assert.equal(await runIn('git branch rama-extra', solo), undefined); assert(gitIn('branch', '--list', 'rama-extra').includes('rama-extra'))
+        assert.equal(await readFile(guarded, 'utf8'), 'cambio local sin confirmar', 'Cambiar de rama no exige árbol limpio ni toca los cambios locales')
+        gitIn('checkout', '-q', '--', 'guardado.txt')
+        // Still asking: broad adds, forced or unknown branches, protected names, remote and destructive operations, and anything whose staged index is not clean.
+        const stillAsk = ['git add .', 'git add -A', 'git add -u', 'git switch -f rama-auto', 'git switch inexistente', 'git switch -c cas/wt-propia', 'git checkout rama-auto', 'git branch -D rama-extra', 'git push', 'git reset --hard', 'git restore guardado.txt', 'git stash']
+        for (const command of stillAsk) {
+          const before = sameState()
+          const found = await runIn(command, solo, false)
+          assert(found && found.requestedCommand === command, 'Debe pedir autorización: ' + command)
+          assert.equal(sameState(), before, 'Denegado: nada cambia: ' + command)
+        }
+        // A staged symlink, submodule or Git metadata name makes the commit ask even though its own form is accepted.
+        const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: secondRoot, input: 'x', encoding: 'utf8' }).trim()
+        for (const entry of [`120000,${blob},enlace-staged`, `100644,${blob},.gitmodules`, `160000,${gitIn('rev-parse', 'HEAD').trim()},sub-staged`]) {
+          gitIn('update-index', '--add', '--cacheinfo', entry)
+          const before = commits()
+          const found = await runIn('git commit -m "feat: indice no limpio"', solo, false)
+          assert(found && found.requestedCommand === 'git commit -m "feat: indice no limpio"', 'El índice no limpio debe pedir autorización: ' + entry)
+          assert.equal(commits(), before); gitIn('reset', '-q', '--hard')
+        }
+        // Forms that are not accepted never reach the user nor Git, and a detached HEAD does not commit unattended.
+        await writeFile(path.join(secondRoot, 'auto-b.txt'), 'b'); gitIn('add', 'auto-b.txt')
+        const rejected = commits()
+        for (const command of ['git commit -am x', 'git commit --amend -m x', 'git commit --no-verify -m x', 'git add auto-b.txt; git commit -m x']) assert.equal(await runIn(command, solo), undefined)
+        assert.equal(commits(), rejected)
+        gitIn('switch', '-q', '--detach')
+        assert((await runIn('git commit -m "feat: desacoplado auto"', solo, false))?.requestedCommand, 'Con HEAD desacoplado pide autorización'); assert.equal(commits(), rejected)
+        gitIn('switch', '-q', 'main'); gitIn('reset', '-q', '--hard')
+        // An active hook sends add-free operations back to the authorization card, and git add alone does not care.
+        await writeFile(hook, '#!/bin/sh\nexit 0\n'); await writeFile(path.join(secondRoot, 'auto-b.txt'), 'b'); gitIn('add', 'auto-b.txt')
+        assert((await runIn('git commit -m "feat: con hook"', solo, false))?.requestedCommand, 'Con hooks activos pide autorización')
+        assert((await runIn('git switch -c rama-con-hook', solo, false))?.requestedCommand, 'Con hooks activos cambiar de rama pide autorización')
+        await writeFile(path.join(secondRoot, 'auto-c.txt'), 'c'); assert.equal(await runIn('git add auto-c.txt', solo), undefined)
+        await rm(hook); gitIn('reset', '-q', '--hard'); await writeFile(path.join(secondRoot, 'README.md'), 'cambio local sin confirmar\n')
         // A git.exe planted in the repository never runs. This executes in the real Electron runtime, with the environment filtered like the production one
         // (no NoDefaultCurrentDirectoryInExePath), through the same Git service the app uses, and through the agent's PowerShell.
         await writeFile(path.join(secondRoot, 'git.exe'), await readFile(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe')))

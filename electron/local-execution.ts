@@ -1,4 +1,6 @@
 import path from 'node:path'
+import { gitLocalProblem } from './git-local-policy'
+import { resolveGitExecutable } from './git-executable'
 import { classifyOperation, type Classification, type OperationScope } from './operation-classifier'
 import { gitMetadataGuard } from './git-metadata'
 import { contextDestination } from './context-destination'
@@ -67,8 +69,13 @@ export function localExecutionService(protection: ExecutionProtection, options: 
            */
           operation: async (command: string, signal?: AbortSignal): Promise<Classification> => {
             const result = classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope)
-            if (result.class !== 'R' || await classifier.readOnly(command, files.cwd, sessionId, signal)) return result
-            return { class: 'U', effects: [], reason: 'Lectura que no se pudo verificar en este repositorio.' }
+            if (result.class === 'R' && !await classifier.readOnly(command, files.cwd, sessionId, signal)) return { class: 'U', effects: [], reason: 'Lectura que no se pudo verificar en este repositorio.' }
+            if (result.class !== 'G1') return result
+            // Permisos 2.3: local Git that records work runs unattended only when the repository, the real paths and the staged index pass their own checks.
+            const executable = resolveGitExecutable()
+            const problem = !result.git || !executable ? 'Git local combinado con otros comandos o sin Git verificable.'
+              : await gitLocalProblem(result.git, result.effects.map(effect => effect.path), { protection, cwd: files.cwd, executable, ...(signal ? { signal } : {}), roots: operationScope.roots, reserved: operationScope.reserved })
+            return problem ? { class: 'U', effects: [], reason: problem } : result
           } }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)

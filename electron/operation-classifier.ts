@@ -23,7 +23,9 @@ export type OperationClass = 'R' | 'E' | 'B' | 'G1' | 'T' | 'I' | 'G2' | 'X' | '
 const RANK: readonly OperationClass[] = ['R', 'E', 'B', 'G1', 'T', 'I', 'G2', 'X', 'O', 'U', 'P']
 
 export interface OperationEffect { kind: 'write' | 'create' | 'delete' | 'move'; path: string }
-export interface Classification { class: OperationClass; effects: OperationEffect[]; reason: string }
+/** For a single local Git command that records work (class G1): what it is, so the repository-side checks can look at the real state. */
+export interface GitForm { sub: string; args: string[] }
+export interface Classification { class: OperationClass; effects: OperationEffect[]; reason: string; git?: GitForm }
 export interface OperationScope {
   /** Effective working directory (the worktree directory in a linked session). */
   cwd: string
@@ -39,6 +41,7 @@ const key = (value: string) => { const resolved = path.resolve(value); return pr
 const inside = (target: string, root: string) => { const relative = path.relative(key(root), key(target)); return relative === '' || (!!relative && !relative.startsWith('..') && !path.isAbsolute(relative)) }
 const DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i
 const verdict = (cls: OperationClass, reason: string, effects: OperationEffect[] = []): Classification => ({ class: cls, effects, reason })
+const local = (sub: string, args: string[], reason: string, effects: OperationEffect[] = []): Classification => ({ class: 'G1', effects, reason, git: { sub, args } })
 
 type PathCheck = { ok: true; abs: string; root: string; stats?: Stats } | { ok: false; verdict: Classification }
 const bad = (cls: OperationClass, reason: string): PathCheck => ({ ok: false, verdict: verdict(cls, reason) })
@@ -236,21 +239,21 @@ function gitCommand(rawArgs: string[], scope: OperationScope): Classification {
         if (key(checked.abs) === key(checked.root)) return verdict('U', 'git add de la raíz completa.')
         effects.push({ kind: 'write', path: checked.abs })
       }
-      return verdict('G1', 'Preparación de rutas explícitas.', effects)
+      return local('add', rest.filter(item => item !== '--'), 'Preparación de rutas explícitas.', effects)
     }
-    case 'commit': return commitArgumentsProblem(args) ? verdict('U', 'Commit fuera de la forma aceptada.') : verdict('G1', 'Commit con la forma aceptada.')
+    case 'commit': return commitArgumentsProblem(args) ? verdict('U', 'Commit fuera de la forma aceptada.') : local('commit', rest, 'Commit con la forma aceptada.')
     case 'switch': {
       const create = rest[0] === '-c'
       const names = create ? rest.slice(1) : rest
       const valid = create ? names.length >= 1 && names.length <= 2 && names.every(item => SAFE_REVISION.test(item) && !item.startsWith('-')) : names.length === 1 && BRANCH_NAME.test(names[0]!) && !names[0]!.startsWith('-')
-      return valid ? verdict('G1', create ? 'Creación de una rama.' : 'Cambio a una rama.') : verdict('U', 'git switch con opciones o argumentos no verificables.')
+      return valid ? local('switch', rest, create ? 'Creación de una rama.' : 'Cambio a una rama.') : verdict('U', 'git switch con opciones o argumentos no verificables.')
     }
     case 'checkout': {
-      if (rest[0] === '-b' && (rest.length === 2 || rest.length === 3) && rest.slice(1).every(item => SAFE_REVISION.test(item) && !item.startsWith('-'))) return verdict('G1', 'Creación de una rama.')
+      if (rest[0] === '-b' && (rest.length === 2 || rest.length === 3) && rest.slice(1).every(item => SAFE_REVISION.test(item) && !item.startsWith('-'))) return local('checkout', rest, 'Creación de una rama.')
       return verdict('X', 'git checkout puede descartar cambios de archivos.')
     }
     case 'branch': {
-      if (rest.length >= 1 && rest.length <= 2 && rest.every(item => BRANCH_NAME.test(item) && !item.startsWith('-'))) return verdict('G1', 'Creación de una rama.')
+      if (rest.length >= 1 && rest.length <= 2 && rest.every(item => BRANCH_NAME.test(item) && !item.startsWith('-'))) return local('branch', rest, 'Creación de una rama.')
       return verdict('X', 'git branch con opciones que borran, mueven o reescriben ramas.')
     }
     default:
@@ -345,5 +348,8 @@ export function classifyOperation(parsed: ParsedPowerShell | undefined, scope: O
   const worst = merge(parts)
   // Property reads are only proven inside the read-only checks; combined with anything else they are not provable.
   const result = parsed.types.includes('MemberExpressionAst') && worst.class !== 'R' ? verdict('U', 'Lectura de propiedades combinada con operaciones que no son de lectura.') : worst
-  return { ...result, effects: parts.flatMap(part => part.effects) }
+  // The repository-side checks need to know exactly which Git command it is: only when it is the one and only command of the line.
+  const only = parts.length === 1 && !fileRedirects.length ? parts[0]!.git : undefined
+  const { git: _single, ...plain } = result
+  return { ...plain, effects: parts.flatMap(part => part.effects), ...(only ? { git: only } : {}) }
 }
