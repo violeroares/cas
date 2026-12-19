@@ -1,4 +1,5 @@
 import type { InferenceSelection } from './environment-contract'
+import type { RunRecord, ToolRecord } from './execution-model'
 
 export type AssistantBlock =
   | { index: number; kind: 'text'; text: string }
@@ -67,10 +68,16 @@ export interface ChatReply {
   title?: ChatTitle
   error?: string
   cancelled?: boolean
+  /** E5.1.1: the runs of the answers on screen, with their turns and tool calls. */
+  runs?: RunRecord[]
 }
 export type ActiveExecutionPhase = 'preparing' | 'initializing' | 'connecting' | 'waiting' | 'authorization' | 'reasoning' | 'responding' | 'tools'
 export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'
-export type ChatDelta = { id: string } & (
+/** `id` is the session. `run` identifies the execution an event belongs to; only titles, which are not part of one, lack it. */
+export type ChatDelta = { id: string; run?: string } & (
+  | { kind: 'run'; session: string; startedAt: number }
+  | { kind: 'turn'; turn: number }
+  | { kind: 'tool'; turn: number; tool: ToolRecord }
   | { kind: 'phase'; phase: ActiveExecutionPhase }
   | ({ kind: 'title' } & ChatTitle)
   | { kind: 'assistant' }

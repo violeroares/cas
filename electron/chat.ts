@@ -13,6 +13,8 @@ import { decidePowerShell, PLAN_BLOCK_REASON } from './permission-policy'
 import { branchGuard } from './branch-guard'
 import { validChatRequest } from './chat-ipc'
 import { setTimeout as delay } from 'node:timers/promises'
+import { toolTarget, type ToolStatus } from '../src/execution-model'
+import { beginRun, endRun, runRecords, saveTurn, thinkingDurations as savedThinking } from './execution-record'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
 import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, worktreeNoticeEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
@@ -69,8 +71,6 @@ export function chatService(
 ) {
   const root = path.join(profile, 'pi-cas-v1', kind)
   const directory = path.join(root, 'sessions')
-  // Display-only measurements. Pi remains the source of message content and branch order.
-  const timings = new Map<string, Map<string, ReadonlyMap<number, number>>>()
   const mutationSince = (manager: SessionManager, user: string) => {
     const open = new Set(unresolved(manager).map(operation => operation.entryId))
     const descendants = new Set([user])
@@ -83,11 +83,15 @@ export function chatService(
     return false
   }
   const messagesFor = (manager: SessionManager) => {
-    const branches = chatBranches(manager, timings.get(manager.getSessionId()))
+    const branches = chatBranches(manager, savedThinking(manager))
     return kind === 'chat' ? branches.messages : branches.messages.map(message => {
       const user = message.id && branches.userFor(message.id)
       return user && mutationSince(manager, user) ? { ...message, retryable: false } : message
     })
+  }
+  const historyFor = (manager: SessionManager) => {
+    const runs = runRecords(manager)
+    return { messages: messagesFor(manager), ...(runs.length ? { runs } : {}) }
   }
   let active: Run | undefined
   const held = new Set<string>()
@@ -142,6 +146,24 @@ export function chatService(
     let receivedText = false
     let previousLeaf: string | undefined
     let retryEntry: string | undefined
+    // E5.1.1: every event of this execution carries its identity, and nothing is sent once it is over.
+    const runId = randomUUID(), startedAt = Date.now(), clock = performance.now()
+    let over = false, tracked = false, turn = 0
+    const emit = (delta: ChatDelta) => { if (!over) sendDelta({ ...delta, run: runId }) }
+    let thinkingDurations = new Map<number, number>()
+    const toolStarts = new Map<string, number>(), toolDurations = new Map<string, number>()
+    const saveTimings = () => {
+      if (!manager || !thinkingDurations.size && !toolDurations.size) return
+      const entry = [...manager.getBranch()].reverse().find(node => node.type === 'message' && node.message.role === 'assistant')
+      if (entry) saveTurn(manager, entry.id, thinkingDurations, toolDurations)
+      thinkingDurations = new Map(); toolDurations.clear()
+    }
+    const closeRun = (outcome: 'completed' | 'cancelled' | 'error') => {
+      if (!manager || !tracked) return
+      tracked = false
+      saveTimings()
+      endRun(manager, runId, outcome, Math.round(performance.now() - clock))
+    }
     const cancel = () => { void run.session?.abort().catch(() => {}) }
     run.controller.signal.addEventListener('abort', cancel, { once: true })
     // Only a real stall ends a run: 180 s of silence from the provider. Tools, authorizations and preparation hold the timer instead of counting against it.
@@ -150,6 +172,7 @@ export function chatService(
       ? { error: 'El proveedor tardó demasiado en responder.' }
       : { cancelled: true }
     try {
+      emit({ id: request.id, kind: 'run', session: request.id, startedAt })
       const resolution = await resolveModel(request.model, request.effort, run.controller.signal)
       run.controller.signal.throwIfAborted()
       if (!resolution.model || !resolution.runtime) return { error: resolution.error ?? 'El modelo no está disponible.' }
@@ -182,13 +205,14 @@ export function chatService(
         retryEntry = beginRetry(manager, user, previousLeaf)
       }
       const complete = (result: ChatReply, success = false): ChatReply => {
+        closeRun(result.cancelled ? 'cancelled' : result.error ? 'error' : 'completed')
         if (manager && retryEntry && previousLeaf) {
           const leaf = success ? manager.getLeafId() : previousLeaf
           if (!leaf) throw new Error('Missing Pi branch')
           finishRetry(manager, leaf, success ? retryEntry : undefined)
           retryEntry = undefined
         }
-        return { ...result, messages: manager ? messagesFor(manager) : [] }
+        return { ...result, ...(manager ? historyFor(manager) : { messages: [] }) }
       }
       const folderIds = request.scope?.folderIds ?? []
       const workspaceId = kind === 'code' ? (request.scope as CodeScope | undefined)?.workspaceId : undefined
@@ -209,13 +233,13 @@ export function chatService(
           if (worktree) {
             // E4.4.4: the worktree is created and linked before anything runs. A failure or a cancellation stops here; nothing falls back to the original folder.
             if (!execution.ensureWorktree) return complete({ error: 'Los worktrees no están disponibles.' })
-            sendDelta({ id: request.id, kind: 'phase', phase: 'preparing' })
+            emit({ id: request.id, kind: 'phase', phase: 'preparing' })
             const hasHistory = manager.getBranch().some(entry => entry.type === 'message' && entry.message.role === 'user')
             watchdog.hold('prepare')
             try { await execution.ensureWorktree({ conversationId: request.id, folderIds, ...(workspaceId ? { workspaceId } : {}), baseRef: worktree.baseRef, hasHistory, signal: run.controller.signal }) } finally { watchdog.release('prepare') }
             if (run.controller.signal.aborted) return complete({ error: 'Preparación cancelada. El worktree se conservó y se reutilizará al enviar de nuevo.' })
             // The link exists now: the renderer refreshes the footer and Activity panel before anything runs or asks for authorization.
-            sendDelta({ id: request.id, kind: 'phase', phase: 'initializing' })
+            emit({ id: request.id, kind: 'phase', phase: 'initializing' })
           }
           prepared = await execution.prepare(request.id, folderIds, workspaceId)
           run.roots = prepared.roots.map(root => root.folderId)
@@ -263,6 +287,7 @@ export function chatService(
       if (session.getActiveToolNames().length !== tools.length || session.getActiveToolNames().some(name => !tools.some(tool => tool.name === name))) throw new Error('Unexpected Chat tools')
       /** True from a denial with a note until Pi delivers it to the model. */
       let redirected = false
+      const targets = new Map<string, unknown>(), refusedCalls = new Set<string>()
       /** E4.4.6: what this run knows about each operation that can change something, by call id. */
       const inFlight = new Map<string, { targets: string[]; readonly: boolean; covers: string[] }>()
       const verifyFirst = new Set<string>()
@@ -394,7 +419,7 @@ export function chatService(
                 signal?.removeEventListener('abort', cancelApproval)
                 if (run.approval?.token === token) run.approval = undefined
                 watchdog.release('approval:' + token)
-                sendDelta({ id: request.id, kind: 'approval', approval: null })
+                emit({ id: request.id, kind: 'approval', approval: null })
                 if (!run.controller.signal.aborted && !signal?.aborted) setPhase('waiting')
                 resolve(answer)
               }
@@ -421,7 +446,7 @@ export function chatService(
               run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
               signal?.addEventListener('abort', cancelApproval, { once: true })
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
-              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(shown ? { description: shown } : {}), ...(always ? { always } : {}), automatic } })
+              else emit({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(shown ? { description: shown } : {}), ...(always ? { always } : {}), automatic } })
             })
             const blocked = (decision as { blocked?: string }).blocked
             if (blocked) return { block: true, reason: blocked }
@@ -432,8 +457,9 @@ export function chatService(
               if (!stopped && (name === 'write' || name === 'edit' || name === 'powershell') && target !== undefined) {
                 const refused = { tool: name, path: preview?.path ?? target, ...(described ? { description: described } : {}) } as const
                 manager!.appendCustomEntry(deniedOperationEntry, { toolCallId: context.toolCall.id, ...refused })
+                refusedCalls.add(context.toolCall.id)
                 const index = context.assistantMessage.content.findIndex(block => block.type === 'toolCall' && block.id === context.toolCall.id)
-                sendDelta({ id: request.id, kind: 'block-end', block: { kind: 'denied', index, ...refused } })
+                emit({ id: request.id, kind: 'block-end', block: { kind: 'denied', index, ...refused } })
               }
               if (!decision.note || stopped) return { block: true, reason: 'El usuario denegó la herramienta.' }
               // Pi's own steering: the note becomes a user message of this same run, saved in the session, delivered before the next request to the model.
@@ -471,6 +497,8 @@ export function chatService(
           if (result?.block) { inFlight.delete(context.toolCall.id); if (!stopped) blocked.add(context.toolCall.id) }
           else if (operation && !stopped) { startOperation(manager!, context.toolCall.id, operation.targets, operation.readonly); started.add(context.toolCall.id) }
           else inFlight.delete(context.toolCall.id)
+          // The duration counts the tool itself, not the wait for an authorization.
+          if (!result?.block) toolStarts.set(context.toolCall.id, performance.now())
           return result
         }
       }
@@ -484,19 +512,18 @@ export function chatService(
       const setPhase = (next: ActiveExecutionPhase) => {
         if (phase === next) return
         phase = next
-        sendDelta({ id: request.id, kind: 'phase', phase })
+        emit({ id: request.id, kind: 'phase', phase })
       }
       const runningTools = new Set<string>()
       const thinkingStarts = new Map<number, number>()
       const lastThinkingDelta = new Map<number, number>()
       const reasoningBeforeOutput = new Set<number>()
-      let thinkingDurations = new Map<number, number>()
       const pauseThinking = () => {
         for (const [index, start] of thinkingStarts) {
           const last = lastThinkingDelta.get(index)
           if (last === undefined || reasoningBeforeOutput.has(index)) continue
           reasoningBeforeOutput.add(index)
-          sendDelta({ id: request.id, kind: 'reasoning-paused', index, durationMs: Math.round(last - start) })
+          emit({ id: request.id, kind: 'reasoning-paused', index, durationMs: Math.round(last - start) })
         }
       }
       const endThinking = (index: number, now: number) => {
@@ -512,14 +539,22 @@ export function chatService(
         if (event.type === 'tool_execution_start') watchdog.hold('tool:' + event.toolCallId)
         else if (event.type === 'tool_execution_end') watchdog.release('tool:' + event.toolCallId)
         else watchdog.touch()
-        if (event.type === 'turn_end' && thinkingDurations.size) {
-          const entry = manager?.getBranch().reverse().find(node => node.type === 'message' && node.message.role === 'assistant')
-          if (entry) {
-            const entries = timings.get(request.id) ?? new Map()
-            entries.set(entry.id, thinkingDurations)
-            timings.set(request.id, entries)
-          }
+        if (event.type === 'message_start' && event.message.role === 'assistant') emit({ id: request.id, kind: 'turn', turn: ++turn })
+        if (event.type === 'tool_execution_start') {
+          toolStarts.set(event.toolCallId, performance.now())
+          targets.set(event.toolCallId, event.args)
+          const target = toolTarget(event.args)
+          emit({ id: request.id, kind: 'tool', turn, tool: { id: event.toolCallId, name: event.toolName, ...(target ? { target } : {}), status: 'running' } })
         }
+        if (event.type === 'tool_execution_end') {
+          const start = toolStarts.get(event.toolCallId)
+          const durationMs = start === undefined || blocked.has(event.toolCallId) ? undefined : Math.round(performance.now() - start)
+          if (durationMs !== undefined) toolDurations.set(event.toolCallId, durationMs)
+          const target = toolTarget(targets.get(event.toolCallId))
+          const status: ToolStatus = refusedCalls.has(event.toolCallId) ? 'denied' : event.isError ? 'error' : 'done'
+          emit({ id: request.id, kind: 'tool', turn, tool: { id: event.toolCallId, name: event.toolName, ...(target ? { target } : {}), status, ...(durationMs !== undefined ? { durationMs } : {}) } })
+        }
+        if (event.type === 'turn_end') saveTimings()
         if (event.type === 'message_end' && event.message.role === 'assistant') {
           const now = performance.now()
           for (const index of thinkingStarts.keys()) endThinking(index, now)
@@ -531,15 +566,14 @@ export function chatService(
         if (run.controller.signal.aborted) return
         if (event.type === 'message_start' && event.message.role === 'user' && redirected) {
           redirected = false
-          sendDelta({ id: request.id, kind: 'user', text: messageText(event.message.content) })
+          emit({ id: request.id, kind: 'user', text: messageText(event.message.content) })
         }
         if (event.type === 'turn_start') setPhase('connecting')
         if (event.type === 'message_start' && event.message.role === 'assistant') {
           thinkingStarts.clear()
           lastThinkingDelta.clear()
           reasoningBeforeOutput.clear()
-          thinkingDurations = new Map()
-          sendDelta({ id: request.id, kind: 'assistant' })
+          emit({ id: request.id, kind: 'assistant' })
           setPhase('waiting')
         }
         if (event.type === 'tool_execution_start' && session.getActiveToolNames().includes(event.toolName)) {
@@ -561,14 +595,14 @@ export function chatService(
               lastThinkingDelta.set(update.contentIndex, now)
               reasoningBeforeOutput.delete(update.contentIndex)
               setPhase('reasoning')
-              sendDelta({ id: request.id, kind: 'reasoning', index: update.contentIndex, text: update.delta })
+              emit({ id: request.id, kind: 'reasoning', index: update.contentIndex, text: update.delta })
               break
             }
             case 'thinking_end': {
               const durationMs = endThinking(update.contentIndex, performance.now())
               const block = update.partial.content[update.contentIndex]
               if (block?.type === 'thinking' && !block.redacted) {
-                sendDelta({ id: request.id, kind: 'block-end',
+                emit({ id: request.id, kind: 'block-end',
                   block: { kind: 'reasoning', index: update.contentIndex, text: update.content, durationMs } })
               }
               if (phase === 'reasoning') setPhase('waiting')
@@ -578,10 +612,10 @@ export function chatService(
             case 'text_delta':
               if (phase === 'reasoning') pauseThinking()
               setPhase('responding')
-              sendDelta({ id: request.id, kind: 'text', index: update.contentIndex, text: update.delta })
+              emit({ id: request.id, kind: 'text', index: update.contentIndex, text: update.delta })
               break
             case 'text_end':
-              sendDelta({ id: request.id, kind: 'block-end', block: { kind: 'text', index: update.contentIndex, text: update.content } })
+              emit({ id: request.id, kind: 'block-end', block: { kind: 'text', index: update.contentIndex, text: update.content } })
               break
             case 'toolcall_start':
               pauseThinking()
@@ -592,6 +626,8 @@ export function chatService(
         if (event.type === 'agent_settled' && phase === 'reasoning') setPhase('waiting')
       })
       run.controller.signal.throwIfAborted()
+      beginRun(manager, runId, startedAt)
+      tracked = true
       if (request.action === 'retry') await session.agent.continue()
       else {
         if (uploads) {
@@ -611,11 +647,13 @@ export function chatService(
       return reply
     } catch (error) {
       markSkipped()
+      closeRun(run.controller.signal.aborted && !timedOut ? 'cancelled' : 'error')
       if (manager && retryEntry && previousLeaf) finishRetry(manager, previousLeaf)
       return { ...(run.controller.signal.aborted ? stopped() : { error: error instanceof AttachmentError ? error.message : generationError(error) }),
-        ...(manager ? { messages: messagesFor(manager) } : {}) }
+        ...(manager ? historyFor(manager) : {}) }
     } finally {
       markSkipped()
+      over = true
       watchdog.stop()
       unsubscribe?.()
       run.controller.signal.removeEventListener('abort', cancel)
@@ -636,7 +674,7 @@ export function chatService(
         try {
           const manager = await managerFor(value.id, false)
           if (manager) recoverRetry(manager, false)
-          return { messages: manager ? messagesFor(manager) : [], ...(manager ? { title: titles.read(manager) } : {}) }
+          return { ...(manager ? { ...historyFor(manager), title: titles.read(manager) } : { messages: [] }) }
         } catch { return { error: 'No se pudo leer la sesión de Pi.' } }
       }
       if (value.action === 'rename') {
@@ -673,7 +711,7 @@ export function chatService(
           if (!manager || run.controller.signal.aborted || !chatBranches(manager).select(value.response, value.target)) {
             return { error: 'La respuesta alternativa ya no está disponible.' }
           }
-          return { messages: messagesFor(manager) }
+          return historyFor(manager)
         } catch { return { error: 'No se pudo cambiar la rama de Pi.' } }
         finally { if (active === run) active = undefined; void titles.flush(value.id) }
       })() : generate(value, run)

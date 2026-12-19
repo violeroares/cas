@@ -1,0 +1,60 @@
+// E5.1.1: the interface store only takes the events of the execution in progress. The real store runs with a fake bridge and
+// without a DOM: React is replaced by the two hooks it uses.
+import assert from 'node:assert/strict'
+import { build } from 'esbuild'
+import type { ChatDelta, ChatReply } from '../src/chat-contract'
+
+async function main() {
+  const bundle = await build({ entryPoints: ['src/chat-state.ts'], bundle: true, write: false, format: 'esm', plugins: [{ name: 'react', setup(builder) {
+    builder.onResolve({ filter: /^react$/ }, () => ({ path: 'react', namespace: 'stub' }))
+    builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const useEffect = () => {}; export const useSyncExternalStore = (_, snapshot) => snapshot()' }))
+  } }] })
+  let deliver: (delta: ChatDelta) => void = () => {}
+  let finish: (reply: ChatReply) => void = () => {}
+  const chat = () => new Promise<ChatReply>(resolve => { finish = resolve })
+  Object.assign(globalThis, { window: { desktop: { chat, code: chat, onChatDelta: (listener: typeof deliver) => { deliver = listener; return () => {} } } } })
+  const store = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64')) as typeof import('../src/chat-state')
+
+  const id = 'sesion'
+  const events = (run: string): ChatDelta[] => [
+    { id, run, kind: 'phase', phase: 'tools' },
+    { id, run, kind: 'approval', approval: { token: run, tool: 'write', scope: '' } },
+    { id, run, kind: 'turn', turn: 9 },
+    { id, run, kind: 'tool', turn: 9, tool: { id: 'c', name: 'write', status: 'error' } },
+    { id, run, kind: 'user', text: 'tardío' },
+    { id, run, kind: 'assistant' },
+    { id, run, kind: 'reasoning', index: 0, text: 'tardío' },
+    { id, run, kind: 'text', index: 1, text: 'tardío' },
+    { id, run, kind: 'block-end', block: { kind: 'text', index: 1, text: 'tardío' } },
+  ]
+  const send = () => assert(store.sendChat(id, 'modelo', 'high', 'hola'))
+  const unchanged = (deltas: ChatDelta[], label: string) => {
+    const before = store.useChat(id)
+    for (const delta of deltas) deliver(delta)
+    assert.equal(store.useChat(id), before, label)
+  }
+
+  send()
+  deliver({ id, run: 'a', kind: 'run', session: id, startedAt: 1 })
+  deliver({ id, run: 'a', kind: 'text', index: 0, text: 'respuesta' })
+  assert.equal(store.useChat(id).messages.at(-1)!.text, 'respuesta')
+  finish({ messages: [{ id: '1', role: 'assistant', text: 'respuesta' }] })
+  await new Promise(resolve => setImmediate(resolve))
+  unchanged(events('a'), 'Una ejecución terminada ya no modifica la conversación')
+
+  send()
+  unchanged([{ id, run: 'a', kind: 'run', session: id, startedAt: 1 }, ...events('a')], 'Antes de anunciarse la nueva ejecución')
+  deliver({ id, run: 'b', kind: 'run', session: id, startedAt: 2 })
+  assert.equal(store.useChat(id).execution!.run, 'b')
+  unchanged([{ id, run: 'a', kind: 'run', session: id, startedAt: 1 }, ...events('a')], 'Con la nueva ejecución en curso')
+  // The same events of the execution in progress do arrive.
+  for (const delta of events('b')) deliver(delta)
+  const now = store.useChat(id)
+  assert.equal(now.execution!.phase, 'tools')
+  assert.equal(now.approval!.token, 'b')
+  assert.equal(now.live!.turns[0]!.tools[0]!.status, 'error')
+  assert.equal(now.messages.at(-1)!.text, 'tardío')
+  console.log('E5.1.1: el almacén de la interfaz ignora los eventos de otra ejecución OK')
+}
+
+void main().catch(error => { console.error(error); process.exit(1) })
