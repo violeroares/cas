@@ -188,7 +188,9 @@ export function chatService(
       } else approved.delete(request.id)
       if (request.action === 'send') titles.initialize(manager, text)
       const permissionMode = request.scope?.mode ?? 'Automático'
-      const tools = prepared ? (kind === 'code' && permissionMode !== 'Plan' && request.action !== 'retry' ? prepared.tools.slice(0, 6) : [prepared.tools[0], prepared.tools[3], prepared.tools[4]]) : []
+      const readTools = prepared ? [prepared.tools[0], prepared.tools[3], prepared.tools[4]] : []
+      // Plan in Code: the read tools plus PowerShell, which the policy limits to verified reads (2.5).
+      const tools = prepared ? (kind === 'code' && request.action !== 'retry' ? (permissionMode === 'Plan' ? [...readTools, prepared.tools[5]] : prepared.tools.slice(0, 6)) : readTools) : []
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
       settingsManager.setCompactionEnabled(false)
@@ -242,7 +244,7 @@ export function chatService(
           const lockReason = await guard.check(name, lockedCommand, () => prepared!.commands.readOnly(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])])))
           if (lockReason) return { block: true, reason: lockReason }
           // E4.3.5: a commit must have the accepted form and a repository in a state where it makes sense, before the user is even asked.
-          if (name === 'powershell' && lockedCommand) {
+          if (name === 'powershell' && lockedCommand && permissionMode !== 'Plan') {
             const commitReason = await prepared!.commands.commit(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
             if (commitReason) return { block: true, reason: commitReason }
           }
@@ -259,7 +261,9 @@ export function chatService(
             // Permisos 2.4: a one-time authorization of a test or build is for the run as it was defined when the user was asked.
             if (operation.class === 'T') runBefore = operation.run?.fingerprint
           }
-          if (permissionMode === 'Manual' && (kind === 'code' || !allowed.has(name)) || askCommand) {
+          // Manual (Code): verified reads run without asking (the native read tools here, PowerShell by its class above); everything else asks. Chat is unchanged.
+          const manualAsk = permissionMode === 'Manual' && (kind === 'code' ? name !== 'powershell' && !['read', 'ls', 'find'].includes(name) : !allowed.has(name))
+          if (manualAsk || askCommand) {
             setPhase('authorization')
             const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
               ? context.args.path : undefined

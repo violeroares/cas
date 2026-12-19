@@ -320,7 +320,8 @@ async function main() {
       fixtureCalls = [{ name: 'read', args: { path: 'code.txt' } }]
       const planReply = await code.request({ ...value, id: planId, scope: planScope })
       assert.equal(planReply.error, undefined)
-      assert.deepEqual((requests[beforePlan].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort(), ['find', 'ls', 'read'])
+      // Permisos 2.5: Plan also offers PowerShell, which the policy limits to verified reads.
+      assert.deepEqual((requests[beforePlan].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort(), ['find', 'ls', 'powershell', 'read'])
       assert(planReply.messages?.at(-1)?.id)
       assert.equal((await code.request({ action: 'retry', id: planId, model: model.id, effort: 'high', response: planReply.messages!.at(-1)!.id, scope: planScope })).error, undefined)
       {
@@ -725,6 +726,42 @@ async function main() {
         await writeManifest({ test: testScript }); await unattended('npm test', automatic); assert.equal(await runs(), 4)
         execution.grants.revokeFolder(secondId); await askRunOf(automatic, false); assert.equal(await runs(), 4, 'Revocada: vuelve a preguntar')
         for (const file of ['package.json', 'package-lock.json', 'corridas.txt']) await rm(path.join(secondRoot, file), { force: true })
+        // Permisos 2.5. Manual: verified reads run without a card (native tools and PowerShell); everything else asks. Plan: PowerShell only for verified reads,
+        // anything else is blocked without a card and the model is told why.
+        await writeFile(path.join(secondRoot, 'lectura-25.txt'), 'contenido-lectura-25')
+        const manualScope = { ...codeScope, mode: 'Manual' as const }, planScope25 = { ...codeScope, mode: 'Plan' as const }
+        const cardsOf = (id: string) => chatDelta.filter(delta => delta.id === id && delta.kind === 'approval' && delta.approval).length
+        const quietRun = async (scope: typeof manualScope | typeof planScope25, calls: typeof fixtureCalls) => {
+          const id = randomUUID(); fixtureCalls = [...calls]
+          const mark = requests.length
+          assert.equal((await code.request({ ...value, id, scope })).error, undefined)
+          assert.equal(cardsOf(id), 0, scope.mode + ' no debe pedir autorización: ' + JSON.stringify(calls))
+          return JSON.stringify(requests.slice(mark).map(item => item.body))
+        }
+        const nativeReads = [{ name: 'read', args: { path: 'lectura-25.txt' } }, { name: 'ls', args: { path: '.' } }, { name: 'find', args: { pattern: 'lectura-25*' } }]
+        assert((await quietRun(manualScope, nativeReads)).includes('contenido-lectura-25'))
+        assert((await quietRun(manualScope, [{ name: 'powershell', args: { command: 'Get-Content lectura-25.txt; git status -sb' } }])).includes('contenido-lectura-25'))
+        const manualAsks = async (calls: typeof fixtureCalls, label: string) => {
+          const id = randomUUID(); fixtureCalls = calls
+          const pendingRun = code.request({ ...value, id, scope: manualScope })
+          const pending = await askFor(id)
+          await code.request({ action: 'approve', id, token: pending.token, accept: false }); await pendingRun
+          return pending.tool + ':' + label
+        }
+        await manualAsks([{ name: 'write', args: { path: 'manual-25.txt', content: 'x' } }], 'write')
+        await manualAsks([{ name: 'edit', args: { path: 'lectura-25.txt', edits: [{ oldText: 'contenido', newText: 'cambiado' }] } }], 'edit')
+        for (const command of ['Set-Content manual-25.txt x', 'Remove-Item lectura-25.txt', 'git add lectura-25.txt', 'node -e "1"']) await manualAsks([{ name: 'powershell', args: { command } }], command)
+        await assert.rejects(readFile(path.join(secondRoot, 'manual-25.txt'))); assert.equal(await readFile(path.join(secondRoot, 'lectura-25.txt'), 'utf8'), 'contenido-lectura-25')
+        const planned = await quietRun(planScope25, [...nativeReads, { name: 'powershell', args: { command: 'Get-ChildItem -Name; git status -sb' } }])
+        assert(planned.includes('contenido-lectura-25') && planned.includes('lectura-25.txt'))
+        const planBlocked = ['Set-Content plan-25.txt x', 'Remove-Item lectura-25.txt', 'git add lectura-25.txt', 'git commit -m "x"', 'git switch -c plan', 'node -e "require(\'fs\').writeFileSync(\'plan-25.txt\',\'x\')"', 'git push', 'git status > plan-25.txt', `Set-Content '${path.join(outsideDir, 'plan.txt')}' x`]
+        for (const command of planBlocked) assert((await quietRun(planScope25, [{ name: 'powershell', args: { command } }])).includes('En Planificación solo se ejecutan lecturas verificadas'), 'Planificación debe bloquear con motivo: ' + command)
+        assert((await quietRun(planScope25, [{ name: 'powershell', args: { command: 'Set-Content .git/hooks/pre-commit x' } }])).includes('datos reservados'))
+        await quietRun(planScope25, [{ name: 'write', args: { path: 'plan-25.txt', content: 'x' } }])
+        await assert.rejects(readFile(path.join(secondRoot, 'plan-25.txt'))); await assert.rejects(readFile(path.join(outsideDir, 'plan.txt'))); await assert.rejects(readFile(path.join(secondRoot, '.git', 'hooks', 'pre-commit')))
+        assert.equal(await readFile(path.join(secondRoot, 'lectura-25.txt'), 'utf8'), 'contenido-lectura-25')
+        assert.equal(execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: secondRoot, encoding: 'utf8' }).trim(), '')
+        await rm(path.join(secondRoot, 'lectura-25.txt'))
         // Native write and edit never ask in this mode, and a read-only command with an obfuscated name still runs unattended.
         const quietId = randomUUID()
         fixtureCalls = [{ name: 'write', args: { path: 'quiet.txt', content: 'q' } }, { name: 'edit', args: { path: 'quiet.txt', edits: [{ oldText: 'q', newText: 'quiet' }] } }, { name: 'powershell', args: { command: 'gci -Name | Measure-Object -Line' } }]
