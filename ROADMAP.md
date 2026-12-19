@@ -240,6 +240,42 @@ Sobre E4. Reutilizar eventos de Pi, `steer`, `followUp`, `abort` y compactación
   - **Mejora de interfaz pendiente surgida de E4.3 (propuesta visual y aprobación previa, UI LOCK):** las tarjetas de autorización deben distinguir claramente el directorio efectivo de ejecución de las carpetas autorizadas.
   - **Ampliación pendiente (propuesta visual y aprobación previa, UI LOCK) — Notificaciones e intervención:** notificaciones nativas de escritorio cuando una sesión en segundo plano finaliza, falla o requiere intervención; al pulsar una notificación, navegar directamente a la sesión correspondiente; preferencias de notificaciones en Configuración; evitar notificaciones redundantes cuando el usuario ya está viendo la sesión.
 
+#### Organización aprobada de E5
+
+Los requisitos de E5.1 y E5.2 anteriores se conservan; esta división los ordena. Orden de entrega:
+
+| # | Subetapa | Contenido | Depende de |
+|---|---|---|---|
+| 1 | **E5.1.1** | Eventos nativos de Pi y estados de ejecución | — |
+| 2 | **E5.1.8A** | Panel de Contexto existente con datos reales | E5.1.1 |
+| 3 | **E5.1.3** | Actividad y herramientas agrupadas y desplegables | E5.1.1 |
+| 4 | **E5.1.4** | Razonamiento, mensajes de progreso y cronómetro | E5.1.1, E5.1.3 |
+| 5 | **E5.1.2** | Lista dinámica de tareas | E5.1.1 |
+| 6 | **E5.2.3** | Autorizaciones y directorio efectivo | — |
+| 7 | **E5.1.6** | Panel de cambios, visor de diferencias y resumen de archivos | E5.1.1 |
+| 8 | **E5.1.5** | Mejoras del renderizador Markdown | — |
+| 9 | **E5.2.1 + E5.2.2** | Intervención del usuario y cola de mensajes (juntas) | E5.1.1 |
+| 10 | **E5.1.7** | Actividad, ejecución y conversaciones no leídas | E5.1.1 |
+| 11 | **E5.2.4** | Completar notificaciones de escritorio | E5.1.7 |
+| 12 | **E5.1.8B** | Compactación manual y automática | E5.1.1, E5.1.8A |
+
+**Reglas comunes:** reutilizar CAS y Pi; solo eventos y datos reales, sin indicadores simulados ni estados inventados; modelos locales y cloud; sin regresiones en Chat y Code; componentes reutilizables en Duet, Proyectos y subagentes; sin adelantar etapas posteriores. Todo cambio visual requiere propuesta y aprobación; el usuario aporta las capturas de Claude Desktop al comenzar cada subetapa visual. Se verifica solo lo modificado y las regresiones directamente afectadas. El prototipo ya tiene bloques de herramienta, tareas, diferencias y razonamiento (hoy simulados) que se reutilizan.
+
+- **E5.1.1 — Eventos y estados.** Identidades independientes de **sesión, ejecución, turno y llamada de herramienta**; sin ejecuciones simultáneas, pero sin asumir que existe una sola. Reutiliza las fases y deltas actuales y el registro de interrupciones de E4.4.6; en Pi, `tool_execution_*`, `turn_*`, `agent_settled` y entradas propias de sesión. Falta el historial de herramientas con resultado y duración y conservar las duraciones de razonamiento. **Aceptación:** orden correcto, los eventos tardíos no alteran otra ejecución y todo se reconstruye tras reiniciar.
+- **E5.1.8A — Panel de Contexto.** UI LOCK estricto: sin cambios de diseño, estilos ni distribución. Capacidad del modelo, tokens utilizados y porcentaje, barra segmentada, desglose por categorías, búfer de compactación, espacio libre, recursos utilizados y diferidos cuando estén disponibles, actualización por sesión y recuperación al reabrir, distinguiendo datos reales, estimados y desconocidos. Pi aporta `getContextUsage` (total estimado, sin categorías). No asumir 16.384 tokens cuando la capacidad es desconocida. **Aceptación:** el desglose estimado es coherente con el total mostrado, sin doble contabilización ni porcentajes inconsistentes; la ocupación actual del contexto se diferencia del consumo acumulado de tokens; las estimaciones no se presentan como mediciones exactas; nunca se muestra un valor inventado. MCP, Skills y memoria se conectan en sus etapas. **Decisión visual al comenzar:** cómo marcar un valor estimado.
+- **E5.1.3 — Actividad y herramientas.** Grupos desplegables con descripciones comprensibles, historial de herramientas, resultados parciales y finales, operaciones denegadas o interrumpidas. **Aceptación:** cada llamada aparece una vez, con su estado real, y los errores se distinguen con mensajes claros.
+- **E5.1.4 — Razonamiento, progreso y cronómetro.** Reutiliza `ReasoningBlock` y `ExecutionStatus`; mensajes de progreso y tiempos persistidos. **Aceptación:** sin razonamiento del modelo no aparece el bloque y el cronómetro no cambia al reabrir.
+- **E5.1.2 — Lista de tareas.** Pi no trae una herramienta nativa; su ejemplo `todo.ts` guarda el estado en la sesión y respeta las alternativas. **Aceptación:** la lista refleja solo lo que informa el modelo; si no usa la herramienta, no aparece nada.
+- **E5.2.3 — Autorizaciones y directorio efectivo.** Separar en la tarjeta dónde se ejecuta de las carpetas autorizadas. **Aceptación:** muestra el worktree real sin cambiar la política de permisos.
+- **E5.1.6 — Cambios y diferencias.** Bloques por archivo, numeración, navegación, acceso desde los contadores de Actividad y tarjeta de resumen; reutiliza el panel Cambios, el servicio Git y el diff de `edit`/`write`. **Aceptación:** las operaciones Git no cuentan como ediciones del agente y los cambios de PowerShell no se atribuyen si no se pueden verificar.
+- **E5.1.5 — Markdown.** Perfeccionamiento visual y evaluación de instrucciones comunes de presentación, sin interferir con seguridad y herramientas. **Aceptación:** conserva sus protecciones y el streaming.
+- **E5.2.1 + E5.2.2 — Intervención y cola.** `steer`, `followUp`, `queue_update`, `clearQueue` y `abort`: enviar durante la ejecución, ver la cola y recuperarla al detener. **Aceptación:** cada mensaje llega a su turno, una sola vez, sin ampliar permisos.
+- **E5.1.7 — Actividad y no leídos.** Indicadores en sesiones y selectores de modo, «Marcar como no leído» y persistencia. **Aceptación:** se marca al terminar fuera de la vista y se limpia al abrir.
+- **E5.2.4 — Notificaciones.** Ya existen las de finalización, error, autorización, clic hacia la sesión y preferencias; falta avisar con CAS en foco y otra sesión a la vista. **Aceptación:** sin avisos duplicados ni de la sesión visible.
+- **E5.1.8B — Compactación.** Completa «Compactar sesión» y «Compactar automáticamente» con `compact`, `compaction_start/end`, `abortCompaction` y el margen de reserva. Los umbrales se adaptan a la capacidad efectiva del modelo. **Aceptación:** historial conservado, fallos y cancelación visibles y sin compactación automática si la capacidad es desconocida. **Decisiones visuales al comenzar:** el menú de umbrales fijos (200, 400 y 800 k) y el texto que menciona a «Claude».
+
+**Fuera de E5, registrado como pendiente:** ejecuciones simultáneas; panel «Usado en esta sesión» (cuando haya recursos reales, E6 y E9); paletas, design tokens e identidad visual propia; panel de tareas en segundo plano y terminal integrada.
+
 ### E6 — MCP, skills y extensiones
 
 Sobre E3–E5 y **antes de E7**. Revisar los paquetes, cargadores y APIs de Pi. CAS autoriza recursos, herramientas, procesos y secretos por entorno.
