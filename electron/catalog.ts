@@ -6,6 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { registerChatEndpoint } from './chat-endpoint'
+import { forgetStreamUsage } from './endpoint-usage'
 import { modelIdentity } from '../src/persistence-contract'
 import { encryptedCredentials } from './credentials'
 import type { Repositories, Endpoint } from './repositories'
@@ -69,7 +70,21 @@ function endpointUrl(value: string) {
   return url.href.replace(/\/+$/, '')
 }
 
-async function discover(endpoint: Endpoint, credentials: CredentialStore): Promise<CatalogModel[]> {
+const positive = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+/** What an OpenAI-compatible server may say about the loaded capacity: vLLM and llama.cpp do, under these names. */
+const listedContext = (entry: any) => positive(entry?.max_model_len) ?? positive(entry?.meta?.n_ctx)
+const lmStudioEntry = (entries: unknown, modelId: string): Record<string, any> | undefined => (Array.isArray(entries) ? entries : [])
+  .find((m: any) => m && typeof m === 'object' && (m.key === modelId ||
+    (Array.isArray(m.loaded_instances) && m.loaded_instances.some((instance: any) => instance?.id === modelId))))
+function lmStudioContext(entry: Record<string, any>, modelId: string) {
+  const loaded = Array.isArray(entry.loaded_instances) ? entry.loaded_instances : []
+  const instance = loaded.find((i: any) => i?.id === modelId) ?? (loaded.length === 1 ? loaded[0] : undefined)
+  return positive(instance?.config?.context_length)
+}
+const ollamaContext = (active: any, modelId: string) =>
+  positive(Array.isArray(active?.models) ? active.models.find((m: any) => m?.name === modelId)?.context_length : undefined)
+
+async function endpointClient(endpoint: Endpoint, credentials: CredentialStore) {
   const stored = await credentials.read(endpoint.id)
   const headers = stored?.type === 'api_key' && stored.key ? { Authorization: 'Bearer ' + stored.key } : undefined
   const signal = AbortSignal.timeout(9000)
@@ -81,6 +96,23 @@ async function discover(endpoint: Endpoint, credentials: CredentialStore): Promi
     if (!response.ok) throw new Error('Catalog request failed')
     return response.json()
   }
+  return { get, signal, root: endpoint.url.replace(/\/v1$/i, '') }
+}
+
+/** E5.1.8A: one question about one model, asked when a run shows that it is loaded. */
+async function loadedContext(endpoint: Endpoint, credentials: CredentialStore, modelId: string) {
+  const { get, root } = await endpointClient(endpoint, credentials)
+  if (endpoint.kind === 'ollama') return ollamaContext(await get(root + '/api/ps'), modelId)
+  if (endpoint.kind === 'lm-studio') {
+    const entry = lmStudioEntry((await get(root + '/api/v1/models'))?.models, modelId)
+    return entry && lmStudioContext(entry, modelId)
+  }
+  const data = await get(endpoint.url + '/models')
+  return listedContext(Array.isArray(data?.data) ? data.data.find((m: any) => m?.id === modelId) : undefined)
+}
+
+async function discover(endpoint: Endpoint, credentials: CredentialStore): Promise<CatalogModel[]> {
+  const { get, signal, root } = await endpointClient(endpoint, credentials)
   const data = await get(endpoint.url + '/models')
   if (!Array.isArray(data?.data) || data.data.length > 20000) throw new Error('Invalid model list')
   const models: CatalogModel[] = data.data.flatMap((entry: { id?: unknown; name?: unknown } | null) => {
@@ -89,22 +121,17 @@ async function discover(endpoint: Endpoint, credentials: CredentialStore): Promi
       id: JSON.stringify([endpoint.id, entry.id]), modelId: entry.id, provider: endpoint.id,
       name: typeof entry.name === 'string' ? entry.name.slice(0, 512) : entry.id,
       api: 'openai-completions', source: 'Endpoint /models', available: true, retired: false, levels: [],
+      effectiveContext: listedContext(entry),
     }]
   })
-  const root = endpoint.url.replace(/\/v1$/i, '')
-  const positive = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
   if (endpoint.kind === 'lm-studio') {
     const native = await get(root + '/api/v1/models').catch(() => undefined)
-    const entries: Record<string, any>[] = Array.isArray(native?.models) ? native.models.filter((m: unknown) => m && typeof m === 'object') : []
     for (const model of models) {
-      const entry = entries.find(m => m.key === model.modelId ||
-        (Array.isArray(m.loaded_instances) && m.loaded_instances.some((instance: any) => instance?.id === model.modelId)))
+      const entry = lmStudioEntry(native?.models, model.modelId)
       if (!entry) continue
       if (entry.type === 'embedding') { model.available = false; continue }
-      const loaded = Array.isArray(entry.loaded_instances) ? entry.loaded_instances : []
-      const instance = loaded.find(i => i?.id === model.modelId) ?? (loaded.length === 1 ? loaded[0] : undefined)
       model.context = positive(entry.max_context_length)
-      model.effectiveContext = positive(instance?.config?.context_length)
+      model.effectiveContext = lmStudioContext(entry, model.modelId)
       if (typeof entry.display_name === 'string') model.name = entry.display_name.slice(0, 512)
       if (typeof entry.capabilities?.vision === 'boolean') model.input = entry.capabilities.vision ? ['text', 'image'] : ['text']
       if (typeof entry.capabilities?.trained_for_tool_use === 'boolean') model.modelTools = entry.capabilities.trained_for_tool_use
@@ -114,11 +141,10 @@ async function discover(endpoint: Endpoint, credentials: CredentialStore): Promi
   }
   if (endpoint.kind === 'ollama') {
     const active = await get(root + '/api/ps').catch(() => undefined)
-    const running: { name: string; context_length: unknown }[] = Array.isArray(active?.models) ? active.models : []
     for (let i = 0; i < models.length && !signal.aborted; i += 6) {
       await Promise.all(models.slice(i, i + 6).map(async model => {
         const details = await get(root + '/api/show', { model: model.modelId }).catch(() => undefined)
-        model.effectiveContext = positive(running.find(m => m?.name === model.modelId)?.context_length)
+        model.effectiveContext = ollamaContext(active, model.modelId)
         if (!details) return
         const architecture = details.model_info?.['general.architecture']
         if (typeof architecture === 'string') model.context = positive(details.model_info[architecture + '.context_length'])
@@ -187,7 +213,24 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
       rejected.add(id)
     }
   }
-  let cached = new Map(settings.models.map(model => [model.id, { ...model, available: false }]))
+  // E5.1.8A: the loaded capacity of an endpoint model is remembered only while CAS is open, never stored. Every query
+  // takes a number when it is asked: an answer older than the one already held, or than the configuration, is ignored.
+  let asked = 0
+  const observed = new Map<string, { value: number; at: number }>()
+  const reset = new Map<string, number>()
+  const observe = (model: string, provider: string, value: number | undefined, at: number) => {
+    const known = observed.get(model)
+    if (!value || at < (reset.get(provider) ?? 0) || (known && at < known.at)) return false
+    observed.set(model, { value, at })
+    return known?.value !== value
+  }
+  const forget = (provider: string) => {
+    reset.set(provider, ++asked)
+    for (const id of observed.keys()) if (modelIdentity(id)?.[0] === provider) observed.delete(id)
+  }
+  const withObserved = (model: CatalogModel): CatalogModel =>
+    model.provider.startsWith('cas-') ? { ...model, effectiveContext: observed.get(model.id)?.value } : model
+  let cached = new Map(settings.models.map(({ effectiveContext: _, ...model }) => [model.id, { ...model, available: false } as CatalogModel]))
   let chain = Promise.resolve()
   const enqueue = <T>(fn: () => Promise<T>) => {
     const work = chain.then(fn)
@@ -209,7 +252,12 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
     }
     await Promise.all(settings.endpoints.filter(p => enabled(p.id) && (!id || id === p.id)).map(async p => {
       try {
+        const at = ++asked
         const models = await discover(p, credentials)
+        for (const model of models) {
+          observe(model.id, model.provider, model.effectiveContext, at)
+          delete model.effectiveContext
+        }
         for (const model of cached.values()) if (model.provider === p.id) cached.set(model.id, { ...model, retired: true, available: false })
         for (const model of models) cached.set(model.id, model)
         checked.set(p.id, true)
@@ -266,7 +314,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
       repo.cache(persisted)
       settings.models = persisted
     }
-    return { providers, models: [...models.values()] }
+    return { providers, models: [...models.values()].map(withObserved) }
   }
 
   let closing = false
@@ -305,6 +353,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
             if (endpoint) {
               const key = await interaction.prompt({ type: 'secret', message: 'Clave de API' })
               await credentials.modify(req.id, async () => ({ type: 'api_key', key }), { signal: interaction.signal })
+              forget(req.id)
             } else {
               await runtime.login(req.id, req.method, interaction)
             }
@@ -314,7 +363,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
           break
         case 'logout':
           if (login) throw new Error('Login in progress')
-          if (endpoint) await credentials.delete(req.id)
+          if (endpoint) { await credentials.delete(req.id); forget(req.id) }
           else await runtime.logout(req.id)
           checked.delete(req.id)
           rejected.delete(req.id)
@@ -333,6 +382,8 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
           if (!endpoint || login) throw new Error('Cannot remove provider')
           await credentials.delete(req.id)
           repo.dropEndpoint(req.id)
+          forgetStreamUsage(req.id)
+          forget(req.id)
           settings = repo.catalog()
           break
         case 'endpoint': {
@@ -341,6 +392,8 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
           if (endpoint && endpoint.url !== url) await credentials.delete(endpoint.id)
           const next = { id: endpoint?.id ?? 'cas-' + randomUUID(), name: req.name.trim(), url, kind: req.kind }
           repo.putEndpoint(next)
+          forgetStreamUsage(next.id)
+          if (endpoint && (endpoint.url !== url || endpoint.kind !== next.kind)) forget(next.id)
           settings = repo.catalog()
           await refresh(next.id, true)
           break
@@ -362,8 +415,15 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
       const entry = cached.get(id)
       if (!entry || entry.retired) return { error: 'El modelo local no está disponible. Actualizá el catálogo del proveedor.' }
       if (effort && !entry.levels.includes(effort)) return { error: 'El nivel de esfuerzo ya no está disponible para este modelo.' }
-      const { model, level } = registerChatEndpoint(runtime, endpoint, entry, effort || entry.defaultEffort || '')
-      if (model) return { model, level, runtime, modelTools: entry.modelTools }
+      const { model, level } = registerChatEndpoint(runtime, endpoint, withObserved(entry), effort || entry.defaultEffort || '')
+      // Pi has no public way to change the capacity of a running session: a new value applies from the next run.
+      const observeCapacity = () => {
+        const at = ++asked
+        void loadedContext(endpoint, credentials, modelId).then(value => {
+          if (!closing && observe(id, endpoint.id, value, at)) return enqueue(async () => { if (!closing) await report() })
+        }).catch(() => {})
+      }
+      if (model) return { model, level, runtime, modelTools: entry.modelTools, observeCapacity }
       return { error: 'No se pudo registrar el modelo local en Pi.' }
     }
     if (provider.startsWith('cas-')) return { error: 'El endpoint del modelo ya no está configurado.' }

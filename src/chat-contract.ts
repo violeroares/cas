@@ -1,5 +1,6 @@
 import type { InferenceSelection } from './environment-contract'
 import type { RunRecord, ToolRecord } from './execution-model'
+import type { ContextSnapshot } from './context-usage'
 
 export type AssistantBlock =
   | { index: number; kind: 'text'; text: string }
@@ -70,6 +71,8 @@ export interface ChatReply {
   cancelled?: boolean
   /** E5.1.1: the runs of the answers on screen, with their turns and tool calls. */
   runs?: RunRecord[]
+  /** E5.1.8A: Code only. The occupancy of the context of the branch on screen. */
+  context?: ContextSnapshot
 }
 export type ActiveExecutionPhase = 'preparing' | 'initializing' | 'connecting' | 'waiting' | 'authorization' | 'reasoning' | 'responding' | 'tools'
 export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'
@@ -77,6 +80,7 @@ export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'
 export type ChatDelta = { id: string; run?: string } & (
   | { kind: 'run'; session: string; startedAt: number }
   | { kind: 'turn'; turn: number }
+  | { kind: 'context'; context: ContextSnapshot }
   | { kind: 'tool'; turn: number; tool: ToolRecord }
   | { kind: 'phase'; phase: ActiveExecutionPhase }
   | ({ kind: 'title' } & ChatTitle)

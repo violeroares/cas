@@ -13,6 +13,8 @@ import { decidePowerShell, PLAN_BLOCK_REASON } from './permission-policy'
 import { branchGuard } from './branch-guard'
 import { validChatRequest } from './chat-ipc'
 import { setTimeout as delay } from 'node:timers/promises'
+import { contextProgress } from './context-progress'
+import { contextSnapshot, readContext, saveContext } from './context-record'
 import { toolTarget, type ToolStatus } from '../src/execution-model'
 import { beginRun, endRun, runRecords, saveTurn, thinkingDurations as savedThinking } from './execution-record'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
@@ -91,7 +93,8 @@ export function chatService(
   }
   const historyFor = (manager: SessionManager) => {
     const runs = runRecords(manager)
-    return { messages: messagesFor(manager), ...(runs.length ? { runs } : {}) }
+    const context = kind === 'code' ? readContext(manager) : undefined
+    return { messages: messagesFor(manager), ...(runs.length ? { runs } : {}), ...(context ? { context } : {}) }
   }
   let active: Run | undefined
   const held = new Set<string>()
@@ -150,6 +153,8 @@ export function chatService(
     const runId = randomUUID(), startedAt = Date.now(), clock = performance.now()
     let over = false, tracked = false, turn = 0
     const emit = (delta: ChatDelta) => { if (!over) sendDelta({ ...delta, run: runId }) }
+    let progress: ReturnType<typeof contextProgress> | undefined
+    let capacityAsked = false
     let thinkingDurations = new Map<number, number>()
     const toolStarts = new Map<string, number>(), toolDurations = new Map<string, number>()
     const saveTimings = () => {
@@ -159,10 +164,13 @@ export function chatService(
       thinkingDurations = new Map(); toolDurations.clear()
     }
     const closeRun = (outcome: 'completed' | 'cancelled' | 'error') => {
+      progress?.close()
       if (!manager || !tracked) return
       tracked = false
       saveTimings()
       endRun(manager, runId, outcome, Math.round(performance.now() - clock))
+      // E5.1.8A: what the next request of this branch will carry, as Pi measures it.
+      if (kind === 'code' && run.session) saveContext(manager, request.model, run.session.getContextUsage()?.tokens)
     }
     const cancel = () => { void run.session?.abort().catch(() => {}) }
     run.controller.signal.addEventListener('abort', cancel, { once: true })
@@ -534,6 +542,9 @@ export function chatService(
         thinkingDurations.set(index, duration)
         return duration
       }
+      // E5.1.8A: Code shows the occupancy while the run works.
+      if (kind === 'code') progress = contextProgress(() => contextSnapshot(manager!, request.model, session.getContextUsage()?.tokens),
+        context => emit({ id: request.id, kind: 'context', context }), () => !run.controller.signal.aborted)
       unsubscribe = session.subscribe(event => {
         // Any session event is activity; a running tool suspends the silence timer until it ends.
         if (event.type === 'tool_execution_start') watchdog.hold('tool:' + event.toolCallId)
@@ -554,7 +565,15 @@ export function chatService(
           const status: ToolStatus = refusedCalls.has(event.toolCallId) ? 'denied' : event.isError ? 'error' : 'done'
           emit({ id: request.id, kind: 'tool', turn, tool: { id: event.toolCallId, name: event.toolName, ...(target ? { target } : {}), status, ...(durationMs !== undefined ? { durationMs } : {}) } })
         }
-        if (event.type === 'turn_end') saveTimings()
+        if (event.type === 'turn_end') { saveTimings(); progress?.settle() }
+        // Nothing of the answer is saved when it starts, so this reading does not include it.
+        if (event.type === 'message_start' && event.message.role === 'assistant') {
+          progress?.settle()
+          // The server is answering, so the model is loaded: ask once what capacity it loaded with.
+          if (!capacityAsked) { capacityAsked = true; resolution.observeCapacity?.() }
+        }
+        if (event.type === 'message_update') progress?.partial(event.message)
+        if (event.type === 'message_end' && event.message.role !== 'system') progress?.appended()
         if (event.type === 'message_end' && event.message.role === 'assistant') {
           const now = performance.now()
           for (const index of thinkingStarts.keys()) endThinking(index, now)
@@ -653,6 +672,7 @@ export function chatService(
         ...(manager ? historyFor(manager) : {}) }
     } finally {
       markSkipped()
+      progress?.close()
       over = true
       watchdog.stop()
       unsubscribe?.()

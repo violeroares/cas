@@ -18,6 +18,7 @@ async function main() {
   const id = 'sesion'
   const events = (run: string): ChatDelta[] => [
     { id, run, kind: 'phase', phase: 'tools' },
+    { id, run, kind: 'context', context: { model: run, tokens: 1, estimated: false } },
     { id, run, kind: 'approval', approval: { token: run, tool: 'write', scope: '' } },
     { id, run, kind: 'turn', turn: 9 },
     { id, run, kind: 'tool', turn: 9, tool: { id: 'c', name: 'write', status: 'error' } },
@@ -52,6 +53,7 @@ async function main() {
   const now = store.useChat(id)
   assert.equal(now.execution!.phase, 'tools')
   assert.equal(now.approval!.token, 'b')
+  assert.equal(now.context!.model, 'b')
   assert.equal(now.live!.turns[0]!.tools[0]!.status, 'error')
   assert.equal(now.messages.at(-1)!.text, 'tardío')
   console.log('E5.1.1: el almacén de la interfaz ignora los eventos de otra ejecución OK')
