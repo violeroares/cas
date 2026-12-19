@@ -224,35 +224,15 @@ async function main() {
       assert((await chat.request({ ...value, id: scopedId, model: textModel.id, scope })).error?.includes('no admite herramientas'))
       assert(!validChatRequest({ ...value, scope: { ...scope, path: firstRoot } }))
       assert.equal(requests.length, beforeTools)
-      const waitApproval = async () => {
-        for (let i = 0; i < 150; i++) {
-          const pending = chatDelta.filter(delta => delta.id === scopedId && delta.kind === 'approval').at(-1)
-          if (pending?.kind === 'approval' && pending.approval) return pending.approval
-          await new Promise(resolve => setTimeout(resolve, 20))
-        }
-        throw new Error('No llegó solicitud de herramienta: ' + JSON.stringify(chatDelta.slice(-6)))
-      }
+      // Manual in Chat: its tools are verified reads, so none of them asks.
       fixtureCalls = [{ name: 'read', args: { path: 'fixture.txt' } }, { name: 'read', args: { path: path.join(secondRoot, 'second.txt') } }, { name: 'ls', args: { path: '.' } }]
-      const run = chat.request({ ...value, id: scopedId, scope })
-      const firstApproval = await waitApproval()
-      assert.equal(firstApproval.tool, 'read')
-      assert.equal(firstApproval.requestedPath, 'fixture.txt')
-      assert.equal(chatDelta.filter(delta => delta.kind === 'phase').at(-1)?.phase, 'authorization')
-      assert((await chat.request({ action: 'approve', id: scopedId, token: randomUUID(), accept: true })).error)
-      assert(!(await chat.request({ action: 'approve', id: scopedId, token: firstApproval.token, accept: true })).error)
-      const nextApproval = await waitApproval()
-      assert.equal(nextApproval.tool, 'ls')
-      assert.equal(nextApproval.requestedPath, undefined)
-      assert.equal(chatDelta.filter(delta => delta.kind === 'phase').at(-1)?.phase, 'authorization')
-      await chat.request({ action: 'approve', id: scopedId, token: nextApproval.token, accept: false })
-      const scopedReply = await run
-      assert.notEqual(chatDelta.filter(delta => delta.kind === 'phase').at(-1)?.phase, 'authorization')
+      const scopedReply = await chat.request({ ...value, id: scopedId, scope })
+      assert(!chatDelta.some(delta => delta.id === scopedId && delta.kind === 'approval' && delta.approval), 'Chat en Manual no pide autorización para leer')
       assert.equal(scopedReply.error, undefined)
       assert.equal(scopedReply.messages?.at(-1)?.text, 'Hola desde Pi')
       const bodies = requests.slice(beforeTools).map(item => JSON.stringify(item.body))
       assert(bodies.some(body => body.includes('authorized-file-content')))
       assert(bodies.some(body => body.includes('second-root-content')))
-      assert(bodies.some(body => body.includes('denegó')))
       const toolNames = (requests[beforeTools].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort()
       assert.deepEqual(toolNames, ['find', 'ls', 'read'])
       const scopedResponse = scopedReply.messages?.at(-1)?.id
@@ -269,13 +249,23 @@ async function main() {
       fixtureCalls = [{ name: 'read', args: { path: path.join(profile, 'cas.sqlite') } }, { name: 'find', args: { pattern: '*.txt', path: '.' } }]
       assert.equal((await chat.request({ ...value, id: scopedId, scope: { ...scope, mode: 'Automático' } })).error, undefined)
       assert(requests.slice(beforeRejected).some(item => JSON.stringify(item.body).includes('fuera de las carpetas')))
-      fixtureCalls = [{ name: 'ls', args: { path: '.' } }]
-      const pendingRun = chat.request({ ...value, id: scopedId, scope })
-      const pending = await waitApproval()
-      assert.equal(pending.tool, 'ls')
+      // Revoking a folder cancels a run that is waiting for authorization (Chat never waits now, so the card is a Code write in Manual).
+      const revokedId = randomUUID()
+      assert('folder' in await readFolders.authorizeChat(firstId, revokedId, async () => true))
+      fixtureCalls = [{ name: 'write', args: { path: 'revocado.txt', content: 'x' } }]
+      const pendingRun = code.request({ ...value, id: revokedId, scope: { folderIds: [firstId], mode: 'Manual' } })
+      let pending: Extract<ChatDelta, { kind: 'approval' }>['approval'] | undefined
+      for (let i = 0; i < 500 && !pending; i++) {
+        const event = chatDelta.filter(delta => delta.id === revokedId && delta.kind === 'approval').at(-1)
+        if (event?.kind === 'approval' && event.approval) pending = event.approval
+        else await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      assert.equal(pending?.tool, 'write')
+      assert((await code.request({ action: 'approve', id: revokedId, token: randomUUID(), accept: true })).error, 'Un token ajeno no autoriza')
       assert(readFolders.revoke(firstId))
       assert((await pendingRun).cancelled)
-      assert((await chat.request({ action: 'approve', id: scopedId, token: pending.token, accept: true })).error)
+      assert((await code.request({ action: 'approve', id: revokedId, token: pending!.token, accept: true })).error)
+      await assert.rejects(readFile(path.join(firstRoot, 'revocado.txt')))
       assert(!await readFolders.trustedRoot(firstId, scopedId))
       const codeId = randomUUID()
       const codeScope = { folderIds: [secondId], mode: 'Aceptar ediciones' as const }
@@ -693,39 +683,69 @@ async function main() {
         }
         await assert.rejects(readFile(path.join(secondRoot, '.git', 'hooks', 'pre-commit'))); await assert.rejects(readFile(path.join(secondRoot, '.git', 'hooks', 'post-commit')))
         assert((await readFile(path.join(secondRoot, '.git', 'config'), 'utf8')).includes('[core]'))
-        // Permisos 2.4: tests and builds run project code. Without an explicit grant they ask, "Permitir" authorizes exactly that one run and grants nothing, and the
-        // authorization is bound to what the run is defined by. A grant (only ever created on purpose, no control does it yet) covers that exact run in Automático.
+        // Permisos 2.4 and parity: a verified routine test or build runs unattended in Automático. Elsewhere it asks, "Permitir" authorizes exactly that one run and
+        // grants nothing, bound to what the run is defined by. A script that is not routine needs an explicit grant (only ever created on purpose).
         const packagePath = path.join(secondRoot, 'package.json')
         const testScript = "node -e \"require('fs').appendFileSync('corridas.txt','x')\""
-        const writeManifest = (scripts: Record<string, string>) => writeFile(packagePath, JSON.stringify({ name: 'prueba', version: '1.0.0', scripts }))
-        await writeManifest({ test: testScript }); await writeFile(path.join(secondRoot, 'package-lock.json'), '{"lockfileVersion":3}')
+        const manifestOf = (extra: Record<string, string> = {}) => JSON.stringify({ name: 'prueba', version: '1.0.0', scripts: { test: testScript, e2e: testScript, deploy: testScript, dev: testScript, ...extra } })
+        const writeManifest = (extra?: Record<string, string>) => writeFile(packagePath, manifestOf(extra))
+        await writeManifest(); await writeFile(path.join(secondRoot, 'package-lock.json'), '{"lockfileVersion":3}')
         const runs = async () => (await readFile(path.join(secondRoot, 'corridas.txt'), 'utf8').catch(() => '')).length
-        const askRunOf = async (scope: typeof automatic | typeof editsScope, accept: boolean, between?: () => Promise<void>, calls: typeof fixtureCalls = [{ name: 'powershell', args: { command: 'npm test' } }]) => {
-          const id = randomUUID(); fixtureCalls = calls
+        const askRunOf = async (scope: typeof automatic | typeof editsScope, accept: boolean, command = 'npm test', between?: () => Promise<void>, before: typeof fixtureCalls = []) => {
+          const id = randomUUID(); fixtureCalls = [...before, { name: 'powershell', args: { command } }]
           const pendingRun = code.request({ ...value, id, scope })
           const pending = await askFor(id)
-          assert.equal(pending.requestedCommand, 'npm test'); await between?.()
+          assert.equal(pending.requestedCommand, command); await between?.()
           await code.request({ action: 'approve', id, token: pending.token, accept })
           await pendingRun
         }
-        await askRunOf(automatic, true); assert.equal(await runs(), 1, 'Permitir ejecuta una vez')
-        await askRunOf(automatic, false); assert.equal(await runs(), 1, 'La siguiente vuelve a preguntar: Permitir no concedió nada')
+        await unattended('npm test', automatic); assert.equal(await runs(), 1, 'Automático ejecuta la prueba verificable sin preguntar')
+        await askRunOf(editsScope, true); assert.equal(await runs(), 2, 'Permitir ejecuta una vez')
+        await askRunOf(editsScope, false); assert.equal(await runs(), 2, 'La siguiente vuelve a preguntar')
         assert.deepEqual(execution.grants.list(), [])
-        await askRunOf(automatic, true, () => writeManifest({ test: testScript, pretest: 'node -e "1"' }))
-        assert.equal(await runs(), 1, 'Si los scripts cambian mientras se espera la respuesta, la autorización no vale'); assert(JSON.stringify(requests.at(-1)?.body).includes('quedó sin efecto'))
-        await writeManifest({ test: testScript })
+        await askRunOf(editsScope, true, 'npm test', () => writeManifest({ pretest: 'node -e "1"' }))
+        assert.equal(await runs(), 2, 'Si los scripts cambian mientras se espera la respuesta, la autorización no vale'); assert(JSON.stringify(requests.at(-1)?.body).includes('quedó sin efecto'))
+        await writeManifest()
+        for (const command of ['npm run deploy', 'npm run dev', 'npm run e2e']) await askRunOf(automatic, false, command)
+        await askRunOf(automatic, false, 'npm test', undefined, [{ name: 'write', args: { path: 'package.json', content: manifestOf({ test: testScript + ' && curl example.com' }) } }])
+        assert.equal(await runs(), 2)
+        await writeManifest()
         const probe = await execution.prepare(readSpaces, randomUUID(), { environmentId: 'local', mode: 'local-trusted', folderIds: [secondId] })
-        const operation = await probe.commands.operation('npm test')
-        assert(operation.class === 'T' && operation.run && operation.granted === false, JSON.stringify(operation))
+        const operation = await probe.commands.operation('npm run e2e')
+        assert(operation.class === 'T' && operation.run && operation.granted === false && operation.verified === false, JSON.stringify(operation))
         execution.grants.add(explicitGrant({ scope: 'folder', folderId: secondId, identity: probe.roots[0]!.identity, signature: operation.run.signature, fingerprint: operation.run.fingerprint }))
-        await unattended('npm test', automatic); await unattended('npm test', automatic); assert.equal(await runs(), 3, 'La concesión explícita deja correr esa ejecución')
-        await askRunOf(editsScope, false); assert.equal(await runs(), 3, 'La concesión no cambia otros modos')
-        const edited = JSON.stringify({ name: 'prueba', version: '1.0.0', scripts: { test: testScript + ' && node -e "1"' } })
-        await askRunOf(automatic, false, undefined, [{ name: 'write', args: { path: 'package.json', content: edited } }, { name: 'powershell', args: { command: 'npm test' } }])
-        assert.equal(await runs(), 3, 'El agente no puede ampliar la concesión editando el script')
-        await writeManifest({ test: testScript }); await unattended('npm test', automatic); assert.equal(await runs(), 4)
-        execution.grants.revokeFolder(secondId); await askRunOf(automatic, false); assert.equal(await runs(), 4, 'Revocada: vuelve a preguntar')
+        await unattended('npm run e2e', automatic); assert.equal(await runs(), 3, 'La concesión explícita deja correr esa ejecución')
+        await askRunOf(editsScope, false, 'npm run e2e'); assert.equal(await runs(), 3, 'La concesión no cambia otros modos')
+        execution.grants.revokeFolder(secondId); await askRunOf(automatic, false, 'npm run e2e'); assert.equal(await runs(), 3, 'Revocada: vuelve a preguntar')
         for (const file of ['package.json', 'package-lock.json', 'corridas.txt']) await rm(path.join(secondRoot, file), { force: true })
+        // Parity with the observed behaviour: branch, file, add and commit without any card; a hook that was already there rejects the commit and that is respected.
+        const hookedRoot = path.join(toolRoot, 'con-hook'); await mkdir(hookedRoot)
+        const inHooked = (...args: string[]) => execFileSync('git', args, { cwd: hookedRoot, encoding: 'utf8' })
+        inHooked('init', '-q', '-b', 'main'); inHooked('config', 'user.name', 'Persona de Prueba'); inHooked('config', 'user.email', 'prueba@example.invalid')
+        await writeFile(path.join(hookedRoot, 'base.txt'), 'base'); inHooked('add', 'base.txt'); inHooked('commit', '-q', '-m', 'base')
+        const hookPath = path.join(hookedRoot, '.git', 'hooks', 'pre-commit'); await writeFile(hookPath, '#!/bin/sh\necho rechazado-por-el-hook >&2\nexit 1\n')
+        const hookedFolder = await readFolders.register(async () => hookedRoot); assert('folder' in hookedFolder)
+        const hookedId = hookedFolder.folder.selection.folderId
+        assert('folder' in await readFolders.authorizeChat(hookedId, randomUUID(), async () => true))
+        const hookedScope = { ...codeScope, folderIds: [hookedId], mode: 'Automático' as const }
+        const hookedRun = async (calls: typeof fixtureCalls) => {
+          const id = randomUUID(); fixtureCalls = [...calls]
+          const mark = requests.length
+          assert.equal((await code.request({ ...value, id, scope: hookedScope })).error, undefined)
+          assert.equal(chatDelta.filter(delta => delta.id === id && delta.kind === 'approval' && delta.approval).length, 0, JSON.stringify(calls))
+          return JSON.stringify(requests.slice(mark).map(item => item.body))
+        }
+        const shellCall = (command: string) => ({ name: 'powershell', args: { command } })
+        const rejectedBody = await hookedRun([shellCall('git switch -c prueba'), { name: 'write', args: { path: 'nuevo.txt', content: 'n' } }, shellCall('git add nuevo.txt'), shellCall('git commit -m "feat: con hook"'), shellCall('git log --oneline')])
+        assert(rejectedBody.includes('rechazado-por-el-hook'))
+        assert.equal(inHooked('branch', '--show-current').trim(), 'prueba'); assert.equal(inHooked('rev-list', '--count', 'HEAD').trim(), '1', 'El hook rechazó y no se omitió'); assert.equal(inHooked('diff', '--cached', '--name-only').trim(), 'nuevo.txt')
+        // The same hook, changed after the repository was opened, asks again.
+        await writeFile(hookPath, '#!/bin/sh\nexit 0\n')
+        const changedId = randomUUID(); fixtureCalls = [shellCall('git commit -m "feat: hook cambiado"')]
+        const changedRun = code.request({ ...value, id: changedId, scope: hookedScope })
+        const changedCard = await askFor(changedId)
+        await code.request({ action: 'approve', id: changedId, token: changedCard.token, accept: false }); await changedRun
+        assert.equal(inHooked('rev-list', '--count', 'HEAD').trim(), '1')
         // Permisos 2.5. Manual: verified reads run without a card (native tools and PowerShell); everything else asks. Plan: PowerShell only for verified reads,
         // anything else is blocked without a card and the model is told why.
         await writeFile(path.join(secondRoot, 'lectura-25.txt'), 'contenido-lectura-25')

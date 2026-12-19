@@ -1,8 +1,9 @@
-import { lstat, readdir } from 'node:fs/promises'
+import { lstat } from 'node:fs/promises'
 import path from 'node:path'
 import type { ExecutionProtection } from './execution-protection'
 import { repositoryAllowsAgentRead, runGit } from './git-read-policy'
 import { namesGitMetadata } from './git-metadata'
+import { hookState, type HookBaselines } from './git-hooks'
 
 /**
  * Permisos 2.3: the repository-side checks a local Git command (`add`, `commit`, `switch`, `checkout -b`, `branch <name>`) must pass before "Automático"
@@ -20,6 +21,8 @@ export interface GitLocalContext {
   signal?: AbortSignal
   /** Effective roots of the session: staged paths must lie inside them. */
   roots: readonly string[]
+  /** What the repository's hooks looked like before the agent acted. */
+  hooks: HookBaselines
   /** Reserved paths (Git metadata, CAS worktrees, CAS data). */
   reserved(target: string): boolean
 }
@@ -29,16 +32,6 @@ const MAX_STAGED = 500
 const key = (value: string) => { const resolved = path.resolve(value); return process.platform === 'win32' ? resolved.toLowerCase() : resolved }
 const inside = (target: string, root: string) => { const relative = path.relative(key(root), key(target)); return relative === '' || (!!relative && !relative.startsWith('..') && !path.isAbsolute(relative)) }
 const SAFE_SEGMENT = (segment: string) => !!segment && segment !== '.' && segment !== '..' && !/[. ]$/.test(segment) && !/~\d/.test(segment) && !/[:*?"<>|\u0000-\u001f]/.test(segment)
-
-/** True when the effective hooks directory has anything but samples: hooks run Git-triggered programs and are the user's, not something to start unattended. */
-async function activeHooks(ctx: GitLocalContext): Promise<boolean | undefined> {
-  const dir = await runGit(ctx.executable, ctx.protection, ctx.cwd, ['rev-parse', '--git-path', 'hooks'], ctx.signal)
-  if (!dir || dir.code !== 0 || dir.truncated || !dir.stdout.trim()) return undefined
-  try {
-    const entries = await readdir(path.resolve(ctx.cwd, dir.stdout.trim()))
-    return entries.some(name => !/\.sample$/i.test(name))
-  } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? false : undefined }
-}
 
 async function topLevel(ctx: GitLocalContext): Promise<string | undefined> {
   const top = await runGit(ctx.executable, ctx.protection, ctx.cwd, ['rev-parse', '--show-toplevel'], ctx.signal)
@@ -128,10 +121,10 @@ async function branchProblem(command: GitLocalCommand, ctx: GitLocalContext): Pr
 export async function gitLocalProblem(command: GitLocalCommand, effects: readonly string[], ctx: GitLocalContext): Promise<string | undefined> {
   try {
     if (!await repositoryAllowsAgentRead(ctx.protection, ctx.cwd, ctx.signal, ctx.executable)) return 'El repositorio tiene configuración, submódulos o filtros que podrían ejecutar programas.'
-    // `git add` triggers no hook; every other form here can (pre-commit, commit-msg, post-commit, post-checkout, reference-transaction…).
+    // `git add` only reaches `post-index-change`, which the check above already refuses; every other form here runs hooks, which must be the trusted ones.
     if (command.sub !== 'add') {
-      const hooks = await activeHooks(ctx)
-      if (hooks !== false) return hooks ? 'El repositorio tiene hooks activos: se pide autorización.' : 'No se pudo verificar los hooks del repositorio.'
+      const hooks = ctx.hooks.problem(await hookState(ctx.executable, ctx.protection, ctx.cwd, ctx.signal))
+      if (hooks) return hooks
     }
     switch (command.sub) {
       case 'add': return await addProblem(effects, ctx)
