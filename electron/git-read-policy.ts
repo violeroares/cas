@@ -53,13 +53,67 @@ function diffOrLogOption(sub: 'diff' | 'log', option: string): boolean {
 
 const unsafePositional = (value: string) => /^[A-Za-z]:[\\/]/.test(value) || /^[\\/]/.test(value) || value.split(/[\\/]/).includes('..') || /^~/.test(value)
 
+interface QueryShape { flags?: readonly string[]; patterns?: readonly RegExp[]; maxPositionals: number; positional?: (value: string) => boolean }
+
+/** Arguments of a query subcommand made only of listed flags and a few safe positionals (revisions, patterns, pathspecs). No `--`, no value-taking options not listed. */
+function queryArguments(rest: readonly string[], shape: QueryShape, isProtected: (value: string) => boolean): boolean {
+  const flags = new Set(shape.flags ?? [])
+  let positionals = 0
+  for (const item of rest) {
+    if (!item || item.length > 200 || !TOKEN.test(item)) return false
+    if (item.startsWith('-')) {
+      if (flags.has(item) || (shape.patterns ?? []).some(re => re.test(item))) continue
+      return false
+    }
+    if (++positionals > shape.maxPositionals || unsafePositional(item) || isProtected(item) || (shape.positional && !shape.positional(item))) return false
+  }
+  return true
+}
+
+const CONFIG_READABLE = /^(?:user\.(?:name|email)|core\.(?:autocrlf|ignorecase|filemode)|init\.defaultbranch|branch\.[a-z0-9._/-]+\.(?:remote|merge))$/i
+const COUNT_OPTIONS = [/^--max-count=\d{1,6}$/, /^-\d{1,6}$/]
+
 /**
- * Pure decision over the argument list that follows `git`. Returns true only for `status`, `diff`, `log` and local branch queries
+ * Query subcommands beyond status/diff/log/branch (E: permisos, fase 1). Each accepts only flags and positionals that cannot write, contact a
+ * remote or print configuration values that may hold credentials. `git config` is limited to a few harmless keys.
+ */
+function classifyQuery(sub: string, rest: readonly string[], isProtected: (value: string) => boolean): boolean {
+  switch (sub) {
+    case 'rev-parse': return queryArguments(rest, { maxPositionals: 10, patterns: [/^--abbrev-ref(?:=(?:strict|loose))?$/, /^--short(?:=\d{1,2})?$/],
+      flags: ['--show-toplevel', '--git-dir', '--absolute-git-dir', '--git-common-dir', '--is-inside-work-tree', '--is-inside-git-dir', '--is-bare-repository', '--show-prefix',
+        '--show-cdup', '--verify', '-q', '--quiet', '--symbolic', '--symbolic-full-name', '--branches', '--tags', '--all'] }, isProtected)
+    // Exactly one reference to read: with two arguments `symbolic-ref` would write, and `-d` would delete.
+    case 'symbolic-ref': return rest.some(item => !item.startsWith('-')) && queryArguments(rest, { maxPositionals: 1, flags: ['-q', '--quiet', '--short', '--no-recurse'] }, isProtected)
+    case 'remote': return !rest.length || (rest.length === 1 && (rest[0] === '-v' || rest[0] === '--verbose')) || (rest.length === 2 && rest[0] === 'get-url' && queryArguments([rest[1]!], { maxPositionals: 1 }, isProtected))
+    case 'stash': return rest.length === 1 && rest[0] === 'list'
+    case 'worktree': return rest[0] === 'list' && queryArguments(rest.slice(1), { maxPositionals: 0, flags: ['--porcelain', '-v', '--verbose'] }, isProtected)
+    case 'ls-files': return queryArguments(rest, { maxPositionals: 20, flags: ['-c', '--cached', '-m', '--modified', '-o', '--others', '-d', '--deleted', '-s', '--stage', '-u', '--unmerged', '-i', '--ignored',
+      '--exclude-standard', '-z', '--full-name', '-t', '--directory', '--no-empty-directory'] }, isProtected)
+    case 'tag': {
+      const listing = rest.some(item => item === '-l' || item === '--list')
+      return queryArguments(rest, { maxPositionals: listing ? 3 : 0, flags: ['-l', '--list'], patterns: [/^-n\d{0,3}$/], positional: value => BRANCH_PATTERN.test(value) }, isProtected)
+    }
+    case 'config': {
+      const [mode, key, ...tail] = rest[0] === '--local' || rest[0] === '--global' ? rest.slice(1) : rest
+      return mode === '--get' && !!key && !tail.length && CONFIG_READABLE.test(key)
+    }
+    case 'describe': return queryArguments(rest, { maxPositionals: 1, flags: ['--tags', '--always', '--long', '--dirty', '--exact-match', '--first-parent', '--all'], patterns: [/^--abbrev=\d{1,2}$/] }, isProtected)
+    case 'rev-list': return queryArguments(rest, { maxPositionals: 10, flags: ['--count', '--all', '--branches', '--tags', '--first-parent', '--no-merges', '--merges', '--reverse', '--abbrev-commit', '--left-right'],
+      patterns: COUNT_OPTIONS }, isProtected)
+    default: return false
+  }
+}
+
+/**
+ * Pure decision over the argument list that follows `git`. Returns true only for `status`, `diff`, `log`, `show` and local branch queries
  * made of verified arguments. `isProtected` reports paths that must never be read automatically.
  */
 export function classifyGitArguments(args: readonly string[], isProtected: (value: string) => boolean = () => false): boolean {
   if (!args.length || args.length > 40) return false
   const [sub, ...rest] = args
+  // `git show <rev>` reads like `git log`: same options, same positionals.
+  if (sub === 'show') return classifyGitArguments(['log', ...rest.map(item => item === '-s' ? '--no-patch' : item)], isProtected)
+  if (sub !== 'status' && sub !== 'diff' && sub !== 'log' && sub !== 'branch') return classifyQuery(sub!, rest, isProtected)
   if (sub !== 'status' && sub !== 'diff' && sub !== 'log' && sub !== 'branch') return false
   let separated = false
   let listing = false

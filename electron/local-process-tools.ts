@@ -6,6 +6,9 @@ import type { WorkspaceFolderScope } from './workspaces'
 import { jobPowerShellOperations } from './windows-job-execution'
 import { outputRedactor, redactText, toolEnvironment, type ExecutionProtection } from './execution-protection'
 
+/** Seconds a command may run when the model does not ask for another limit. Long builds and test suites are legitimate; a command that never ends is still cut. */
+const DEFAULT_COMMAND_TIMEOUT = 900
+
 type PowerShellTool = ReturnType<typeof createPowerShellTool>
 type Command = Parameters<PowerShellTool['execute']>[1]
 type Update = NonNullable<Parameters<PowerShellTool['execute']>[3]>
@@ -93,7 +96,7 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
         try {
           secrets = await protection.secrets().catch(() => { throw new Error('No se pudo preparar la protección de credenciales.') })
           controller.signal.throwIfAborted()
-          const result = await execution.execute(id, { ...args, timeout: args.timeout ?? 120 }, controller.signal, update => {
+          const result = await execution.execute(id, { ...args, timeout: args.timeout ?? DEFAULT_COMMAND_TIMEOUT }, controller.signal, update => {
             rememberOutput(sessionId, update.details)
             if (!controller.signal.aborted) onUpdate?.(update)
           })

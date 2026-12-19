@@ -1,3 +1,4 @@
+import { idleWatchdog } from './idle-watchdog'
 import { createAgentSession, createExtensionRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { mkdir, realpath, stat } from 'node:fs/promises'
@@ -110,7 +111,8 @@ export function chatService(
     let retryEntry: string | undefined
     const cancel = () => { void run.session?.abort().catch(() => {}) }
     run.controller.signal.addEventListener('abort', cancel, { once: true })
-    const timeout = setTimeout(() => { timedOut = true; run.controller.abort() }, 180_000)
+    // Only a real stall ends a run: 180 s of silence from the provider. Tools, authorizations and preparation hold the timer instead of counting against it.
+    const watchdog = idleWatchdog(180_000, () => { timedOut = true; run.controller.abort() })
     const stopped = () => timedOut
       ? { error: 'El proveedor tardó demasiado en responder.' }
       : { cancelled: true }
@@ -171,7 +173,8 @@ export function chatService(
             if (!execution.ensureWorktree) return complete({ error: 'Los worktrees no están disponibles.' })
             sendDelta({ id: request.id, kind: 'phase', phase: 'preparing' })
             const hasHistory = manager.getBranch().some(entry => entry.type === 'message' && entry.message.role === 'user')
-            await execution.ensureWorktree({ conversationId: request.id, folderIds, ...(workspaceId ? { workspaceId } : {}), baseRef: worktree.baseRef, hasHistory, signal: run.controller.signal })
+            watchdog.hold('prepare')
+            try { await execution.ensureWorktree({ conversationId: request.id, folderIds, ...(workspaceId ? { workspaceId } : {}), baseRef: worktree.baseRef, hasHistory, signal: run.controller.signal }) } finally { watchdog.release('prepare') }
             if (run.controller.signal.aborted) return complete({ error: 'Preparación cancelada. El worktree se conservó y se reutilizará al enviar de nuevo.' })
             // The link exists now: the renderer refreshes the footer and Activity panel before anything runs or asks for authorization.
             sendDelta({ id: request.id, kind: 'phase', phase: 'initializing' })
@@ -265,12 +268,14 @@ export function chatService(
                 run.controller.signal.removeEventListener('abort', cancelApproval)
                 signal?.removeEventListener('abort', cancelApproval)
                 if (run.approval?.token === token) run.approval = undefined
+                watchdog.release('approval:' + token)
                 sendDelta({ id: request.id, kind: 'approval', approval: null })
                 if (!run.controller.signal.aborted && !signal?.aborted) setPhase('waiting')
                 resolve(accept)
               }
               const cancelApproval = () => finish(false)
               run.approval = { token, finish }
+              watchdog.hold('approval:' + token)
               run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
               signal?.addEventListener('abort', cancelApproval, { once: true })
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
@@ -325,6 +330,10 @@ export function chatService(
         return duration
       }
       unsubscribe = session.subscribe(event => {
+        // Any session event is activity; a running tool suspends the silence timer until it ends.
+        if (event.type === 'tool_execution_start') watchdog.hold('tool:' + event.toolCallId)
+        else if (event.type === 'tool_execution_end') watchdog.release('tool:' + event.toolCallId)
+        else watchdog.touch()
         if (event.type === 'turn_end' && thinkingDurations.size) {
           const entry = manager?.getBranch().reverse().find(node => node.type === 'message' && node.message.role === 'assistant')
           if (entry) {
@@ -422,7 +431,7 @@ export function chatService(
       return { ...(run.controller.signal.aborted ? stopped() : { error: error instanceof AttachmentError ? error.message : generationError(error) }),
         ...(manager ? { messages: messagesFor(manager) } : {}) }
     } finally {
-      clearTimeout(timeout)
+      watchdog.stop()
       unsubscribe?.()
       run.controller.signal.removeEventListener('abort', cancel)
       try { run.session?.dispose() } finally {
