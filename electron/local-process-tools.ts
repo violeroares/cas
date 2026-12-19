@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createPowerShellTool } from '@earendil-works/pi-coding-agent'
 import type { WorkspaceFolderScope } from './workspaces'
-import { jobPowerShellOperations } from './windows-job-execution'
+import { jobPowerShellOperations, UnconfirmedExecution } from './windows-job-execution'
 import { outputRedactor, redactText, toolEnvironment, type ExecutionProtection } from './execution-protection'
 
 /** Seconds a command may run when the model does not ask for another limit. Long builds and test suites are legitimate; a command that never ends is still cut. */
@@ -50,6 +50,8 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
     outputFiles.delete(sessionId)
   }
 
+  /** Calls CAS cut short (stop, revoked trust, closing) or whose processes ended without reporting: their result is not confirmed. */
+  const interrupted = new Set<string>()
   function createTool(sessionId: string, scopes: readonly WorkspaceFolderScope[]): PowerShellTool {
     if (process.platform !== 'win32' || !scopes.length) throw new Error('PowerShell local no disponible sin carpetas autorizadas.')
     if (shuttingDown || running.has(sessionId)) throw new Error('Ya hay una ejecución activa o el supervisor está cerrando.')
@@ -91,7 +93,10 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
           }, 500)
           const output = outputRedactor(secrets, options.onData)
           try { return await jobPowerShellOperations.exec(command, directory, { ...options, onData: output.append }) }
-          catch (error) { throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets)) }
+          catch (error) {
+            if (error instanceof UnconfirmedExecution) interrupted.add(id)
+            throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets))
+          }
           finally { if (!controller.signal.aborted) output.finish() }
         } },
       })
@@ -107,7 +112,7 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
           controller.signal.throwIfAborted()
           return result
         } catch (error) {
-          if (controller.signal.aborted) throw controller.signal.reason
+          if (controller.signal.aborted) { interrupted.add(id); throw controller.signal.reason }
           throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets))
         } finally {
           clearInterval(timer)
@@ -133,6 +138,7 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
 
   return {
     createTool,
+    wasInterrupted: (id: string) => interrupted.delete(id),
     cancel,
     activeCount: () => running.size,
     revokeFolder(folderId: string) {

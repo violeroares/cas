@@ -3,6 +3,10 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { PowerShellOperations } from '@earendil-works/pi-coding-agent'
 
+/** The command was handed to the supervisor and CAS never learned how it ended. */
+export class UnconfirmedExecution extends Error {}
+export const UNCONFIRMED_MESSAGE = 'El supervisor de procesos no confirmó una ejecución completa.'
+
 /** The helper owns the Job Object; the worker owns only Pi's native process operation. */
 export const jobPowerShellOperations: PowerShellOperations = {
   async exec(command, cwd, { onData, signal, timeout = 120, env }) {
@@ -48,8 +52,8 @@ export const jobPowerShellOperations: PowerShellOperations = {
       const code = await closed
       if (signal?.aborted) throw new Error('aborted')
       if (timedOut) throw new Error(`timeout:${timeout}`)
-      if (workerError) throw new Error(workerError)
-      if (code !== 0 || exitCode === undefined) throw new Error('El supervisor de procesos no confirmó una ejecución completa.')
+      if (workerError) throw new UnconfirmedExecution(workerError)
+      if (code !== 0 || exitCode === undefined) throw new UnconfirmedExecution(UNCONFIRMED_MESSAGE)
       return { exitCode }
     } finally {
       clearTimeout(timer); clearTimeout(force)

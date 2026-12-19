@@ -1,5 +1,6 @@
 import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-agent'
 import type { AssistantBlock, ChatAttachment, ChatMessage } from '../src/chat-contract'
+import { operations } from './effect-journal'
 import { attachmentInput, chatAttachmentsEntry, documentContents, isChatImage, type AttachmentManifest } from './chat-attachments'
 
 const attempt = 'cas.chat.retry'
@@ -92,6 +93,7 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
     const data = entry.data as DeniedOperation | undefined
     return data && typeof data.toolCallId === 'string' && (data.tool === 'write' || data.tool === 'edit' || data.tool === 'powershell') && typeof data.path === 'string' ? [[data.toolCallId, data]] : []
   }))
+  const interrupted = new Map(operations(manager).flatMap(operation => operation.state ? [[operation.key, operation] as const] : []))
   const userFor = (response: string) => active.some(entry => entry.id === response) ? answers.get(response) : undefined
   return {
     messages: active.flatMap((entry): ChatMessage[] => {
@@ -120,6 +122,8 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
           if (block.type === 'thinking' && !block.redacted && block.thinking) {
             return [{ kind: 'reasoning', index, text: block.thinking, durationMs: durations?.get(entry.id)?.get(index) }]
           }
+          const cut = block.type === 'toolCall' ? interrupted.get(entry.id + ':' + block.id) : undefined
+          if (cut) return [{ kind: 'denied', index, tool: cut.tool, path: cut.path, interrupted: cut.state!, ...(cut.description ? { description: cut.description } : {}) }]
           const refused = block.type === 'toolCall' ? denied.get(block.id) : undefined
           if (refused) return [{ kind: 'denied', index, tool: refused.tool, path: refused.path, ...(refused.description ? { description: refused.description } : {}) }]
           return []

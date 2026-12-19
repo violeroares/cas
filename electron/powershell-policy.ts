@@ -49,6 +49,8 @@ const ALIASES: Readonly<Record<string, string>> = {
   gci: 'Get-ChildItem', ls: 'Get-ChildItem', dir: 'Get-ChildItem', gc: 'Get-Content', cat: 'Get-Content', type: 'Get-Content',
   gi: 'Get-Item', gl: 'Get-Location', pwd: 'Get-Location', cd: 'Set-Location', sl: 'Set-Location', chdir: 'Set-Location', sls: 'Select-String', measure: 'Measure-Object', select: 'Select-Object', sort: 'Sort-Object',
 }
+/** The command an alias stands for, in lower case. */
+export const commandName = (name: string) => (ALIASES[name.toLowerCase()] ?? name).toLowerCase()
 const byName = new Map<string, CommandPolicy>()
 for (const policy of POLICIES) byName.set(policy.canonical.toLowerCase(), policy)
 const policyFor = (name: string) => byName.get((ALIASES[name.toLowerCase()] ?? name).toLowerCase())

@@ -107,10 +107,12 @@ export function PendingActivity({ approval }: { approval: ChatApproval }) {
     {open && <div className="lineb">{target}</div>}</div>
 }
 
-/** The record of a denied file operation in the transcript. */
-export function DeniedOperation({ tool, path, description }: { tool: 'write' | 'edit' | 'powershell'; path: string; description?: string }) {
+const INTERRUPTED = { 'not-run': 'Interrumpido · sin ejecutar', unconfirmed: 'Interrumpido · ejecución no confirmada', unknown: 'Interrumpido · resultado desconocido' }
+
+/** The record of a denied or interrupted operation in the transcript. */
+export function DeniedOperation({ tool, path, description, interrupted }: { tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; interrupted?: keyof typeof INTERRUPTED }) {
   const [open, setOpen] = useState(false)
   return <div><button className="line apc-denied" aria-expanded={open} onClick={() => setOpen(!open)}>
-    {tool === 'powershell' ? <span className="apc-f">{description || 'Comando'}</span> : <>{tool === 'edit' ? 'Editando' : 'Escribiendo'}<span className="apc-f">{split(path).name}</span></>}Denegado<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>
+    {tool === 'powershell' ? <span className="apc-f">{description || 'Comando'}</span> : <>{tool === 'edit' ? 'Editando' : 'Escribiendo'}<span className="apc-f">{split(path).name}</span></>}{interrupted ? INTERRUPTED[interrupted] : 'Denegado'}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>
     {open && <div className="lineb">{path}</div>}</div>
 }

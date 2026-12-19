@@ -16,7 +16,7 @@ import type { ExecutionProtection } from './execution-protection'
 import { effectiveScopes } from './effective-scopes'
 import { createLocalFileTools } from './local-file-tools'
 import { localProcessSupervisor } from './local-process-tools'
-import { powerShellClassifier } from './powershell-policy'
+import { commandName, powerShellClassifier } from './powershell-policy'
 import type { workspaces } from './workspaces'
 import type { WorktreeLinks } from './worktree-links'
 
@@ -82,7 +82,27 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         if (!chat && git) await Promise.all(scopes.map(async scope => hooks.observe(await hookState(git, protection, scope.root.path))))
         stillActive()
         classifier.warm()
-        return { cwd: files.cwd, preview: files.preview, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
+        return { cwd: files.cwd, preview: files.preview, roots: scopes.map(scope => scope.root), tools, commands: {
+          /**
+           * E4.4.6: what a command or a file operation touches, to recognize it if it is proposed again after an interruption: the files the classifier
+           * proves, the Git operation, and the command as PowerShell parses it (spacing, quoting, comments and known aliases do not matter).
+           */
+          targets: async (tool: string, value: string, signal?: AbortSignal): Promise<string[]> => {
+            const file = (target: string) => { const resolved = path.resolve(files.cwd, target); return 'file:' + (process.platform === 'win32' ? resolved.toLowerCase() : resolved) }
+            if (tool !== 'powershell') return [file(value)]
+            const text = ['text:' + files.cwd + ':' + value.trim().replace(/\s+/g, ' ')]
+            try {
+              const parsed = await classifier.parseCommand(value, sessionId, signal)
+              if (!parsed || parsed.errors) return text
+              const result = classifyOperation(parsed, operationScope)
+              const plain = parsed.commands.every(command => command.name && command.elements.every(element => element.k === 'p' || element.k === 's' || element.k === 'c'))
+              return [...(plain && !parsed.redirects?.length && !parsed.members?.length
+                ? ['cmd:' + files.cwd + ':' + JSON.stringify(parsed.commands.map(command => [commandName(command.name!), command.elements.map(element => element.k === 'p' ? ['-', element.n?.toLowerCase(), element.av ?? null] : element.v ?? element.x)]))] : text),
+                ...result.effects.map(effect => file(effect.path)), ...(result.git ? ['git:' + files.cwd + ':' + JSON.stringify([result.git.sub, result.git.args])] : [])]
+            } catch { return text }
+          },
+          wasInterrupted: (id: string) => processes.wasInterrupted(id),
+          readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
           /** Permisos 2.1: what the command would do (class and file effects), from the real parser and the effective environment. Computed; no decision uses it yet. */
           classify: async (command: string, signal?: AbortSignal) => classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope),
           /**
