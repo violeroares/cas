@@ -196,6 +196,29 @@ export function ProvidersSettings() {
   </div>
 }
 
+function DetailGroup({ title, note, rows, single }: { title: string; note?: string; rows: [string, string | number][]; single?: boolean }) {
+  return <section>
+    <h5>{title}{note && <span> · {note}</span>}</h5>
+    <dl data-single={single}>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  </section>
+}
+
+function ModelDetails({ model: m }: { model: CatalogModel }) {
+  return <div className="pc-model-data">
+    <DetailGroup title="Información del modelo" single rows={[['Identificador', m.modelId], ['Protocolo', m.api], ['Origen de los datos', m.source]]} />
+    <DetailGroup title="Contexto y límites" rows={[['Contexto máximo', fmt(m.context)], ['Contexto efectivo', fmt(m.effectiveContext)], ['Límite de salida', fmt(m.output)]]} />
+    <DetailGroup title="Capacidades" rows={[
+      ['Entrada', m.input?.join(', ') ?? unknown], ['Salida', m.outputModes?.join(', ') ?? unknown],
+      ['Visión', yesNo(m.input?.includes('image'))], ['Herramientas del modelo', yesNo(m.modelTools)],
+      ['Herramientas por protocolo', yesNo(m.tools)], ['Razonamiento', yesNo(m.reasoning)],
+      ['Esfuerzo', effortCapability(m)], ['Streaming', yesNo(m.streaming)], ['Caché', yesNo(m.cache)],
+    ]} />
+    <DetailGroup title="Costos" note="USD por millón de tokens" rows={m.cost
+      ? [['Entrada', m.cost.input], ['Salida', m.cost.output], ['Lectura de caché', m.cost.cacheRead], ['Escritura de caché', m.cost.cacheWrite]]
+      : [['Precios', unknown]]} />
+  </div>
+}
+
 function ProviderModels({ models, busy, refresh, canRefresh }: { models: CatalogModel[]; busy: boolean; refresh: () => void; canRefresh: boolean }) {
   const { enabled } = useCatalog()
   const [query, setQuery] = useState('')
@@ -226,14 +249,7 @@ function ProviderModels({ models, busy, refresh, canRefresh }: { models: Catalog
         </button>
         <Toggle label={'Habilitar ' + m.name} on={enabled.has(m.id)} onChange={() => enableModel(m.id, !enabled.has(m.id))} />
       </div>
-      {expanded === m.id && <div className="pc-model-data">
-        <div>{m.modelId} · {m.api} · {m.source}</div>
-        <div>Contexto {fmt(m.context)} · Contexto efectivo {fmt(m.effectiveContext)} · Límite de salida {fmt(m.output)}</div>
-        <div>Entrada {m.input?.join(', ') ?? unknown} · Salida {m.outputModes?.join(', ') ?? unknown} · Visión {yesNo(m.input?.includes('image'))}</div>
-        <div>Herramientas del modelo {yesNo(m.modelTools)} · Herramientas por protocolo {yesNo(m.tools)} · Razonamiento {yesNo(m.reasoning)} · Esfuerzo {effortCapability(m)}</div>
-        <div>Streaming {yesNo(m.streaming)} · Caché {yesNo(m.cache)}</div>
-        <div>USD por millón de tokens {m.cost ? [m.cost.input + ' entrada', m.cost.output + ' salida', m.cost.cacheRead + ' lectura de caché', m.cost.cacheWrite + ' escritura de caché'].join(' · ') : unknown}</div>
-      </div>}
+      {expanded === m.id && <ModelDetails model={m} />}
     </div>)}</div>
   </>
 }

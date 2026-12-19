@@ -300,6 +300,14 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .pc-tags { margin-top: 4px; flex-wrap: wrap; gap: 3px 12px; }
 .pc-tags span { display: inline-flex; align-items: center; gap: 4px; }
 .pc-model-data { padding: 0 5px 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.pc-model-data section { padding: 8px 0; border-top: 1px solid var(--bd2); }
+.pc-model-data section:last-child { padding-bottom: 0; }
+.pc-model-data h5 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--fg); }
+.pc-model-data h5 span { font-weight: 400; color: var(--muted); }
+.pc-model-data dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 2px 24px; margin: 0; }
+.pc-model-data dl[data-single] { grid-template-columns: minmax(0, 1fr); }
+.pc-model-data dl div { display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 1fr); align-content: start; align-items: baseline; gap: 10px; }
+.pc-model-data dd { margin: 0; color: var(--fg); }
 .pc .tg { flex: none; }
 .pc-filters select.input { width: auto; flex: 0 1 auto; }
 .model-select { display: inline-flex; align-items: center; gap: 6px; } .model-select .m { color: var(--muted); }
