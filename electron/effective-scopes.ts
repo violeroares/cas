@@ -4,6 +4,7 @@ import { identifyFolderForMigration } from './folder-identity'
 import { normal, same } from './worktree-service'
 import { WorktreeUnavailableError, type WorktreeLinks, type WorktreeRecord } from './worktree-links'
 import type { WorkspaceFolderScope } from './workspaces'
+import { namesGitMetadata, type GitMetadataGuard } from './git-metadata'
 
 /**
  * E4.4.3: the single place where the effective working directory of a session is decided.
@@ -55,7 +56,7 @@ const components = (value: string) => normal(path.resolve(value)).split(/[\\/]+/
  * Canonical, case-insensitive on Windows and separator-agnostic. Works on the absolute path, so it does not depend on which folder the session selected:
  * a session rooted at the repository, at `.cas`, or (through a junction) inside `.cas/worktrees` is blocked everywhere except in its own worktrees.
  */
-export function fileShield(worktreeRoots: readonly string[] = []): FileShield {
+export function fileShield(worktreeRoots: readonly string[] = [], metadata?: GitMetadataGuard): FileShield {
   const own = worktreeRoots.map(components)
   const pointers = worktreeRoots.map(root => normal(path.join(root, '.git')))
   return {
@@ -68,14 +69,16 @@ export function fileShield(worktreeRoots: readonly string[] = []): FileShield {
       }
       return false
     },
-    protectedForWrite: target => pointers.includes(normal(path.resolve(target))),
+    // Git metadata (E: permisos 2.1) is reserved for the file tools in every session, Local or Worktree: the `.git` name rule always, the registered paths when known.
+    protectedForWrite: target => pointers.includes(normal(path.resolve(target))) || (metadata ? metadata.covers(target) : namesGitMetadata(target)),
   }
 }
 
-export async function effectiveScopes(conversationId: string, bound: readonly WorkspaceFolderScope[], links: WorktreeLinks | undefined): Promise<{ scopes: readonly WorkspaceFolderScope[]; shield: FileShield }> {
-  if (!links) return { scopes: bound, shield: fileShield() }
+export async function effectiveScopes(conversationId: string, bound: readonly WorkspaceFolderScope[], links: WorktreeLinks | undefined, metadata?: (roots: readonly string[]) => Promise<GitMetadataGuard>): Promise<{ scopes: readonly WorkspaceFolderScope[]; shield: FileShield }> {
+  const shieldFor = async (scopes: readonly WorkspaceFolderScope[], worktreeRoots: readonly string[]) => fileShield(worktreeRoots, metadata ? await metadata(scopes.map(scope => scope.root.path)) : undefined)
+  if (!links) return { scopes: bound, shield: await shieldFor(bound, []) }
   const bindings = links.bindings(conversationId)
-  if (!bindings.length) return { scopes: bound, shield: fileShield() }
+  if (!bindings.length) return { scopes: bound, shield: await shieldFor(bound, []) }
   const selected = new Set(bound.map(scope => scope.root.folderId))
   if (bindings.some(binding => !selected.has(binding.folderId))) throw fail('Las carpetas de esta sesión ya no coinciden con las de su worktree.')
   const resolved = await links.resolve(conversationId, bound.map(scope => ({ folderId: scope.root.folderId, path: scope.root.path })))
@@ -108,5 +111,5 @@ export async function effectiveScopes(conversationId: string, bound: readonly Wo
       },
     }) satisfies WorkspaceFolderScope
   }))
-  return { scopes: Object.freeze(scopes), shield: fileShield(roots) }
+  return { scopes: Object.freeze(scopes), shield: await shieldFor(scopes, roots) }
 }
