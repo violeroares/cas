@@ -15,9 +15,11 @@ interface Saved { model: string; tokens?: number; estimated: boolean }
 function estimatedFigure(manager: SessionManager) {
   const last = [...manager.getBranch()].reverse().find(changesContext)
   if (last?.type !== 'message' || last.message.role !== 'assistant') return true
-  const { usage, stopReason } = last.message
-  // Reasoning is counted by the provider but is not necessarily sent again.
-  return stopReason === 'aborted' || stopReason === 'error' || !usage || !(calculateContextTokens(usage) > 0) || !!usage.reasoning
+  const { content, usage, stopReason } = last.message
+  // Reasoning is counted by the provider but is not necessarily sent again. Some servers return it without saying how
+  // many tokens it took, so the block itself counts too.
+  return stopReason === 'aborted' || stopReason === 'error' || !usage || !(calculateContextTokens(usage) > 0) || !!usage.reasoning ||
+    content.some(block => block.type === 'thinking')
 }
 
 function parts(manager: SessionManager) {
@@ -46,7 +48,10 @@ export function readContext(manager: SessionManager): ContextSnapshot | undefine
     if (changesContext(entry)) return undefined
     if (entry.type !== 'custom' || entry.customType !== contextEntry) continue
     const data = entry.data as Saved | undefined
-    return data && typeof data.model === 'string' ? contextSnapshot(manager, data.model, data.tokens, !!data.estimated) : undefined
+    // A figure saved as reported is checked again with today's rule; the session is not rewritten.
+    return data && typeof data.model === 'string' ?
+      contextSnapshot(manager, data.model, data.tokens, !!data.estimated || estimatedFigure(manager))
+      : undefined
   }
   return undefined
 }

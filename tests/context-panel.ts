@@ -533,6 +533,19 @@ async function main() {
     saveContext(manager, 'm', 200)
     manager.appendCompaction('resumen', manager.getBranch()[0]!.id, 200)
     assert.equal(readContext(manager), undefined)
+    // Reasoning in the answer makes the occupancy an estimate even when the provider does not count it apart, and a
+    // measurement saved as reported before this rule reads as estimated, without rewriting it.
+    const thought = SessionManager.inMemory()
+    const reply = (content: any[]) => thought.appendMessage({ role: 'assistant', content, api: 'openai-completions', provider: 'x', model: 'x', stopReason: 'stop', timestamp: 3,
+      usage: { input: 90, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 100, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } })
+    reply([{ type: 'text', text: 'listo' }])
+    assert.equal(contextSnapshot(thought, 'm', 100).estimated, false)
+    reply([{ type: 'thinking', thinking: 'pienso' }, { type: 'text', text: 'listo' }])
+    assert.equal(contextSnapshot(thought, 'm', 100).estimated, true)
+    thought.appendCustomEntry('cas.context', { model: 'm', tokens: 100, estimated: false })
+    const stored = JSON.stringify(thought.getEntries())
+    assert.equal(readContext(thought)!.estimated, true)
+    assert.equal(JSON.stringify(thought.getEntries()), stored)
     // Right after a compaction Pi does not know the occupancy.
     assert.equal(contextSnapshot(manager, 'm', null).tokens, undefined)
     console.log('E5.1.8A: cifras, consumo informado y estimado, reintento sin stream_options, ramas y vigencia OK')
