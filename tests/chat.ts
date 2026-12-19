@@ -855,6 +855,18 @@ async function main() {
       if (!box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: text, bubbles: true, cancelable: true }))) return 'normal text paste was blocked'
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text.getData('text/plain'))
       box.dispatchEvent(new Event('input', { bubbles: true }))
+      // The home composer grows with long text (up to its maximum) and keeps its controls in the bottom row.
+      {
+        const set = value => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, value); box.dispatchEvent(new Event('input', { bubbles: true })) }
+        const shortHeight = box.getBoundingClientRect().height
+        set(Array.from({ length: 30 }, (_, i) => 'línea ' + i).join('\\n'))
+        await new Promise(resolve => setTimeout(resolve, 150))
+        const grown = box.getBoundingClientRect().height, row = box.closest('.composer').querySelector('.comp-act').getBoundingClientRect()
+        if (grown < shortHeight + 100 || grown > 245) return 'home writing area must grow up to its maximum: ' + shortHeight + ' -> ' + grown
+        if (row.top < box.getBoundingClientRect().bottom - 1 || box.scrollHeight <= box.clientHeight) return 'home controls must stay below a scrolling writing area'
+        set(text.getData('text/plain'))
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
 
       const transfer = new DataTransfer()
       const pixels = Uint8Array.from(atob(${JSON.stringify(png)}), char => char.charCodeAt(0))
@@ -893,6 +905,51 @@ async function main() {
       return true
     })()`)
     assert.equal(rendered, true)
+    // Composer layout: compact for short text; long text moves the controls to an independent bottom row and only the writing area scrolls.
+    const composerLayout = await window.webContents.executeJavaScript(`(async () => {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+      const until = async test => { for (let i = 0; i < 80; i++) { if (test()) return true; await wait(25) } return false }
+      const box = document.querySelector('.reply textarea[aria-label=Mensaje]')
+      if (!box) return 'missing conversation composer'
+      const setText = value => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, value); box.dispatchEvent(new Event('input', { bubbles: true })) }
+      const original = box.value
+      const composer = () => document.querySelector('.reply .composer')
+      const row = () => composer().querySelector('.comp-act')
+      setText('corto')
+      if (!await until(() => !composer().classList.contains('col'))) return 'short text must stay compact'
+      const compactAttach = composer().querySelector('.lplus [data-tip=Adjuntar]')
+      if (!compactAttach) return 'compact attach button missing'
+      setText(Array.from({ length: 4 }, (_, i) => 'línea ' + i).join('\\n'))
+      if (!await until(() => composer().classList.contains('col'))) return 'multi-line text must expand the composer'
+      const inside = () => {
+        const c = composer().getBoundingClientRect(), t = box.getBoundingClientRect(), r = row().getBoundingClientRect()
+        const attach = row().querySelector('[data-tip=Adjuntar]')
+        if (!attach) return 'attach button must be in the bottom row'
+        if (r.top < t.bottom - 1) return 'controls must sit below the writing area'
+        if (r.bottom > c.bottom + 1 || r.top < c.top) return 'controls must stay inside the composer'
+        if (attach.getBoundingClientRect().left > r.left + 40) return 'attach must be bottom-left'
+        if (row().querySelector('.send, .stop, [aria-label=Enviar]') && row().querySelector('.send').getBoundingClientRect().right < r.right - 40) return 'send must be bottom-right'
+        if (t.width < c.width - 60) return 'writing area must use the full inner width'
+        return true
+      }
+      const first = inside()
+      if (first !== true) return first
+      const before = row().getBoundingClientRect().height
+      setText(Array.from({ length: 60 }, (_, i) => 'línea larga ' + i).join('\\n'))
+      await wait(150)
+      if (box.getBoundingClientRect().height > 245) return 'writing area exceeded its maximum height'
+      if (box.scrollHeight <= box.clientHeight) return 'long text must scroll inside the writing area'
+      if (inside() !== true || Math.abs(row().getBoundingClientRect().height - before) > 1) return 'controls moved with long text'
+      setText('x'.repeat(2))
+      await wait(100)
+      if (!composer().classList.contains('col')) return 'layout must not flip back while text remains'
+      setText('')
+      if (!await until(() => !composer().classList.contains('col'))) return 'empty draft must return to the compact layout'
+      setText(original)
+      await wait(50)
+      return true
+    })()`)
+    assert.equal(composerLayout, true)
     const motionStatus = window.webContents.debugger
     motionStatus.attach('1.3')
     await motionStatus.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
