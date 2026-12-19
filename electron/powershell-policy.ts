@@ -1,7 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
-import { getPowerShellConfig } from '@earendil-works/pi-coding-agent'
-import { toolEnvironment, type ExecutionProtection } from './execution-protection'
+import type { ExecutionProtection } from './execution-protection'
+import { createPowerShellAnalyzer, type AnalyzerOptions } from './powershell-analyzer'
 import { classifyGitArguments, mentionsGit, repositoryAllowsAgentRead } from './git-read-policy'
 import { OPERATION_KNOWN_NAMES } from './operation-commands'
 import { COMMIT_FORM, commitArgumentsProblem, commitHeadSnapshot, commitStateProblem } from './git-commit-policy'
@@ -152,97 +151,11 @@ export function commitProblem(parsed: ParsedPowerShell | undefined, text: string
   return commitArgumentsProblem(args)
 }
 
-const PARSER_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
-try {
-  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-  $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
-  $text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($request.command))
-  $known = @($request.known)
-  $tokens = $null; $errors = $null
-  $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
-  $nodes = @($ast.FindAll({ $true }, $true))
-  $types = @($nodes | ForEach-Object { $_.GetType().Name } | Sort-Object -Unique)
-  $commands = @($nodes | Where-Object { $_ -is [System.Management.Automation.Language.CommandAst] } | ForEach-Object {
-    $name = $_.GetCommandName()
-    $resolved = $null
-    if ($name -and ($known -contains $name.ToLowerInvariant())) {
-      $found = $ExecutionContext.InvokeCommand.GetCommand($name, 'Alias,Function,Cmdlet,Application')
-      if ($found -and $found.CommandType -eq 'Alias') {
-        $target = [string]$found.Definition
-        if ($target -and ($known -contains $target.ToLowerInvariant())) { $found = $ExecutionContext.InvokeCommand.GetCommand($target, 'Cmdlet') } else { $found = $null }
-      }
-      if ($found) { $resolved = @{ name = [string]$found.Name; module = [string]$found.ModuleName; type = [string]$found.CommandType; source = [string]$found.Source } }
-    }
-    $elements = @($_.CommandElements | Select-Object -Skip 1 | ForEach-Object {
-      $e = $_
-      if ($e -is [System.Management.Automation.Language.CommandParameterAst]) {
-        $arg = $e.Argument
-        $av = $null
-        if ($arg -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $av = $arg.Value }
-        @{ k = 'p'; n = $e.ParameterName; hasArg = ($null -ne $arg); av = $av; x = $e.Extent.Text }
-      } elseif ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { @{ k = 's'; v = $e.Value; x = $e.Extent.Text }
-      } elseif ($e -is [System.Management.Automation.Language.ConstantExpressionAst]) { @{ k = 'c'; x = $e.Extent.Text }
-      } elseif ($e -is [System.Management.Automation.Language.VariableExpressionAst]) { @{ k = 'v'; splat = [bool]$e.Splatted }
-      } else { @{ k = 'o'; t = $e.GetType().Name } }
-    })
-    @{ name = $name; op = [string]$_.InvocationOperator; resolved = $resolved; elements = $elements }
-  })
-  $members = @($nodes | Where-Object { $_ -is [System.Management.Automation.Language.MemberExpressionAst] } | ForEach-Object {
-    @{ invoke = ($_ -is [System.Management.Automation.Language.InvokeMemberExpressionAst]); static = [bool]$_.Static
-       name = $(if ($_.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$_.Member.Value } else { $null }); target = $_.Expression.GetType().Name }
-  })
-  $redirects = @($nodes | Where-Object { $_ -is [System.Management.Automation.Language.RedirectionAst] } | ForEach-Object {
-    if ($_ -is [System.Management.Automation.Language.FileRedirectionAst]) { @{ file = $true; target = $_.Location.Extent.Text; value = $(if ($_.Location -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$_.Location.Value } else { $null }); append = [bool]$_.Append; stream = [string]$_.FromStream } } else { @{ file = $false; target = $null } }
-  })
-  @{ errors = @($errors).Count; types = $types; commands = $commands; text = $text; members = $members; redirects = $redirects } | ConvertTo-Json -Compress -Depth 8
-} catch { @{ error = [string]$_ } | ConvertTo-Json -Compress }
-`
-
-/** Main-only classifier. Spawns the same PowerShell executable Pi uses, directly, only to parse. */
-export function powerShellClassifier(protection: ExecutionProtection, timeoutMs = 8000) {
-  const children = new Map<ChildProcess, string>()
-  let closed = false
-  const encoded = Buffer.from(PARSER_SCRIPT, 'utf16le').toString('base64')
-
-  function parse(command: string, sessionId: string, signal?: AbortSignal): Promise<ParsedPowerShell | undefined> {
-    if (process.platform !== 'win32' || closed || signal?.aborted) return Promise.resolve(undefined)
-    return new Promise(resolve => {
-      let child: ChildProcess
-      try {
-        const { shell } = getPowerShellConfig()
-        child = spawn(shell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
-          windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: toolEnvironment(process.env, protection),
-        })
-      } catch { resolve(undefined); return }
-      children.set(child, sessionId)
-      let output = ''
-      let settled = false
-      const finish = (value: ParsedPowerShell | undefined) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', abort)
-        children.delete(child)
-        if (child.exitCode === null) child.kill()
-        resolve(value)
-      }
-      const abort = () => finish(undefined)
-      const timer = setTimeout(abort, timeoutMs)
-      signal?.addEventListener('abort', abort, { once: true })
-      child.stdout!.setEncoding('utf8')
-      child.stdout!.on('data', chunk => { output += chunk; if (output.length > 4_000_000) abort() })
-      child.once('error', abort)
-      child.once('close', () => {
-        try {
-          const value = JSON.parse(output.trim().split(/\r?\n/).at(-1) ?? '')
-          finish(value && typeof value === 'object' && !('error' in value) ? value as ParsedPowerShell : undefined)
-        } catch { finish(undefined) }
-      })
-      child.stdin!.on('error', abort)
-      child.stdin!.end(JSON.stringify({ command: Buffer.from(command, 'utf8').toString('base64'), known: knownCommandNames }))
-    })
-  }
-
+/** Main-only classifier. Parses with PowerShell's own parser through a persistent analyzer process (`powershell-analyzer`); nothing is executed. */
+export function powerShellClassifier(protection: ExecutionProtection, timeoutMs = 8000, options: Omit<AnalyzerOptions, 'known' | 'timeoutMs'> = {}) {
+  const analyzer = createPowerShellAnalyzer(protection, { ...options, known: knownCommandNames, timeoutMs })
+  const parse = (command: string, sessionId: string, signal?: AbortSignal) => analyzer.parse(command, sessionId, signal) as Promise<ParsedPowerShell | undefined>
+
   return {
     /** True only when the command is verifiably read-only. Any failure, timeout or doubt returns false. */
     async readOnly(command: string, cwd: string, sessionId: string, signal?: AbortSignal): Promise<boolean> {
@@ -296,7 +209,11 @@ export function powerShellClassifier(protection: ExecutionProtection, timeoutMs 
     },
     /** The syntax tree of a command, from PowerShell's own parser (nothing is executed). Undefined when it cannot be verified. */
     parseCommand(command: string, sessionId: string, signal?: AbortSignal) { return parse(command, sessionId, signal) },
-    close(sessionId: string) { for (const [child, id] of children) if (id === sessionId) child.kill() },
-    shutdown() { closed = true; for (const child of children.keys()) child.kill() },
+    /** Starts the analyzer ahead of the first command. */
+    warm() { analyzer.warm() },
+    /** What the analyzer has done so far (processes started, requests served, fallbacks), for tests and diagnostics. */
+    stats() { return analyzer.stats() },
+    close(sessionId: string) { analyzer.close(sessionId) },
+    shutdown() { analyzer.shutdown() },
   }
 }
