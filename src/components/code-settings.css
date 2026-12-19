@@ -51,3 +51,8 @@
 /* Oscuro: los colores generales de Configuración están en settings-dark.css. */
 [data-theme=dark] .cs-max{color:#8b8b8b}
 [data-theme=dark] .ib.cs-pin.on,[data-theme=dark] .ib.cs-pin.on:disabled{background:#1f2a36}
+.cs-pproject{padding:10px 0;border-top:1px solid var(--bd)}
+.cs-pproject>.tx small,.cs-prow small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-prow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:6px 0 0}
+.cs-prow .tx{min-width:0}.cs-prow code{font-family:var(--mono);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cs-prow time{color:var(--muted);font-size:12px;white-space:nowrap}

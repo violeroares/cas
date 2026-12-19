@@ -104,7 +104,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
               const fingerprint = result.run?.fingerprint ?? signature
               const folder = { folderId: owner.root.folderId, identity: owner.root.identity }
               return { ...result, saved: grants.matches(signature, fingerprint, { sessionId, folder }),
-                remember: () => { grants.add(explicitGrant({ scope: 'project', folderId: folder.folderId, identity: folder.identity, signature, fingerprint, command })) } }
+                remember: () => { grants.add(explicitGrant({ scope: 'project', folderId: folder.folderId, identity: folder.identity, signature, fingerprint, command, cwd: files.cwd })) } }
             }
             const classified = async (): Promise<CommandOperation> => {
             const result = classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope)

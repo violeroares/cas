@@ -2,6 +2,7 @@ import { DefaultModelSetting, ProvidersSettings } from './CatalogSettings'
 import { EnvModal } from './EnvModal'
 import { EnvEditor } from './EnvEditor'
 import { FolderSettings } from './FolderSettings'
+import { SavedPermissions } from './SavedPermissions'
 import './settings-dark.css'
 import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
@@ -91,6 +92,7 @@ function CodeSettings() {
     <Row t="Usar Remote Control desde tu celular y otros dispositivos" d="Las sesiones nuevas pueden editar archivos y ejecutar comandos en estas carpetas. Los detalles de la computadora, las carpetas y los repositorios se envían a Anthropic. Cualquier dispositivo con sesión iniciada en tu cuenta también puede permitir que CAS vea, haga clic y escriba en aplicaciones y sitios web de esta computadora, incluso en Chrome, y que tome el control de esta pantalla, durante un máximo de 24 horas."><Sel value="Continuar e iniciar" label="Usar Remote Control desde tu celular y otros dispositivos" /></Row>
     <T k="remote" t="Control remoto por defecto" />
     <FolderSettings />
+    <SavedPermissions />
     <Row t="Permitir sesiones sin carpeta" d="Pueden ejecutar comandos y usar archivos en cualquier parte de esta computadora."><Off label="Permitir sesiones sin carpeta" /></Row>
   </div>
 }

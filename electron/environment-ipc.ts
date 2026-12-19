@@ -1,3 +1,5 @@
+import type { ExecutionGrants } from './execution-grants'
+import path from 'node:path'
 import {
   LOCAL_ENVIRONMENT_ID, type Availability, type EnvironmentDescription, type EnvironmentReply, type EnvironmentRequest,
 } from '../src/environment-contract'
@@ -33,7 +35,8 @@ function validDraft(value: unknown) {
 export function validEnvironmentRequest(value: unknown): value is EnvironmentRequest {
   const request = record(value)
   if (!Object.hasOwn(request, 'action')) return false
-  if (request.action === 'snapshot' || request.action === 'select-folder' || request.action === 'register-folder' || request.action === 'trusted-folders' || request.action === 'folder-registry' || request.action === 'workspaces') return only(request, ['action'])
+  if (request.action === 'snapshot' || request.action === 'select-folder' || request.action === 'register-folder' || request.action === 'trusted-folders' || request.action === 'folder-registry' || request.action === 'saved-permissions' || request.action === 'workspaces') return only(request, ['action'])
+  if (request.action === 'revoke-permission') return only(request, ['action', 'id']) && uuid(request.id)
   if (request.action === 'chat-folder-registry') return only(request, ['action', 'sessionId']) && uuid(request.sessionId)
   if (request.action === 'authorize-chat-folders') return only(request, ['action', 'sessionId', 'folderIds']) && uuid(request.sessionId) && folderIds(request.folderIds)
   if (request.action === 'authorize-folders') return only(request, ['action', 'folderIds']) && folderIds(request.folderIds)
@@ -100,7 +103,7 @@ async function authorizeFolders(ids: string[], folders: FolderService, dialogs?:
   return { folders: selected }
 }
 
-export async function environmentRequest(value: unknown, folders?: FolderService, dialogs?: FolderDialogs, spaces?: ReturnType<typeof workspaces>): Promise<EnvironmentReply> {
+export async function environmentRequest(value: unknown, folders?: FolderService, dialogs?: FolderDialogs, spaces?: ReturnType<typeof workspaces>, grants?: Pick<ExecutionGrants, 'list' | 'revoke'>): Promise<EnvironmentReply> {
   if (!validEnvironmentRequest(value)) return { error: 'Solicitud de entorno inválida.' }
   const environment = localEnvironment()
   if (value.action === 'snapshot') return { environments: [environment] }
@@ -118,6 +121,17 @@ export async function environmentRequest(value: unknown, folders?: FolderService
     return { folders: selected }
   }
   if (value.action === 'folder-registry') return folders ? { folderRegistry: await folders.registry() } : { error: 'Registro de carpetas no disponible.' }
+  // Only the interface reaches this channel; the agent has no tool that does. Revoking removes one command and leaves the folder's trust as it is.
+  if (value.action === 'saved-permissions' || value.action === 'revoke-permission') {
+    if (!folders || !grants) return { error: 'Permisos guardados no disponibles.' }
+    if (value.action === 'revoke-permission') grants.revoke(value.id)
+    const paths = new Map((await folders.registry()).map(item => [item.folderId, item.path]))
+    return { savedPermissions: grants.list().flatMap(grant => {
+      const folder = paths.get(grant.folderId)
+      if (grant.scope !== 'project' || !folder) return []
+      return [{ id: grant.id, folderId: grant.folderId, project: path.basename(folder) || folder, path: folder, directory: grant.cwd ?? folder, command: grant.command ?? '', createdAt: grant.createdAt }]
+    }) }
+  }
   if (value.action === 'select-folder') {
     return folders && dialogs ? folders.select(dialogs.pick, dialogs.confirm, dialogs.active) : { error: 'Selector de carpetas no disponible.' }
   }

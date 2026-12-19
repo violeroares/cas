@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 const P: Record<string, string> = {
+  upload: 'M8 10.5v-8M4.5 6L8 2.5 11.5 6M3 13.5h10', at: 'M8 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM10.5 5.5V9a2 2 0 0 0 4 0V8a6.5 6.5 0 1 0-3 5.5', video: 'M2 4.5h8.5v7H2zM10.5 7l3.5-2.5v7L10.5 9', research: 'M7.5 14H3V2h9v4.5M5.5 5h4M5.5 7.5h2M11 13a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM12.8 12.3L14.5 14', connectors: 'M2.5 2.5H7V7H2.5zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9zM11.25 1.5l3.2 3.2-3.2 3.2L8 4.7z',
   plus: 'M8 2.5v11M2.5 8h11', minus: 'M2.5 8h11', download: 'M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10', search: 'M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM14 14l-3.4-3.4', x: 'M3.5 3.5l9 9M12.5 3.5l-9 9', check: 'M3 8.5l3.5 3.5L13 4.5',
   chevD: 'M4 6l4 4 4-4', chevR: 'M6 3.5L10.5 8 6 12.5', chevL: 'M10 3L5 8l5 5', chevU: 'M4 10l4-4 4 4', back: 'M10 2.5L4.5 8 10 13.5', fwd: 'M6 2.5L11.5 8 6 13.5',
   menu: 'M2 4h12M2 8h12M2 12h7', panelL: 'M2.5 3h11v10h-11zM6 3v10', panelR: 'M2.5 3h11v10h-11zM10 3v10', chat: 'M2.5 8a5.5 5.5 0 1 1 2.6 4.7L2.5 13.5l.8-2.7A5.5 5.5 0 0 1 2.5 8z',
@@ -26,7 +27,9 @@ const P: Record<string, string> = {
   terminal: 'M3 4.500l4 3.500-4 3.500M8.500 12h4.500', warn: 'M8 6v3.500M8 12h.01M7 2.500L1.500 12.500a1 1 0 0 0 0.9 1.500h11.200a1 1 0 0 0 0.9-1.500L9 2.500a1 1 0 0 0-2 0z', info: 'M8 14.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM8 7.500v4M8 5h.01',
   pen: 'M2 14l1-3.500L11.500 2l2.500 2.500L5.500 13z', refresh: 'M13.500 8a5.500 5.500 0 1 1-1.700-4L13.500 5.500M13.500 2.500v3h-3', file: 'M3.500 1.500h6l3.500 3.500v9.500h-9.500zM9.500 1.500v3.500h3.500', play: 'M4 2.500l9 5.500-9 5.500z', desktop: 'M1.500 3h13v8.500h-13zM5.500 14h5M8 11.500V14', sun: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 0.5v2M8 13.500v2M2.500 2.500L4 4M12 12l1.500 1.500M.5 8h2M13.500 8h2M2.500 13.500L4 12M12 4l1.500-1.500', moon: 'M13.500 9.500A5.500 5.500 0 1 1 6.500 2.500a4.500 4.500 0 0 0 7 7z', deviceUp: 'M2.500 3.500h9v6h-9zM1.500 11.500h11M13 5.500v6h-2',
 }
-export const Icon = ({ n, s = 16, style, className }: { n: string; s?: number; style?: CSSProperties; className?: string }) => (
+export const Icon = ({ n, s = 16, style, className }: { n: string; s?: number; style?: CSSProperties; className?: string }) => n === 'drive' ? (
+  <svg width={s} height={s} viewBox="0 0 16 16" style={style} className={className} aria-hidden><path fill="#1ea362" d="M5.4 2L.8 10l2.3 4 4.6-8z" /><path fill="#ffba00" d="M5.4 2h5.2l4.6 8H10z" /><path fill="#4285f4" d="M5.4 10h9.8l-2.3 4H3.1z" /></svg>
+) : (
   <svg width={s} height={s} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" style={style} className={className} aria-hidden><path d={P[n] || P.dot || ''} /></svg>
 )
 export const Burst = ({ s = 32 }: { s?: number }) => (

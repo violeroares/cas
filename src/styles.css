@@ -319,3 +319,4 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 
 .menu-tip{background:var(--tipbg);color:var(--tipfg);font-size:13.5px;line-height:1.35;padding:7px 11px;border-radius:8px;max-width:240px;z-index:2000;pointer-events:none;box-shadow:var(--shadow)}
 .menu-tip .sub{color:var(--tipfg);opacity:.65;font-size:12.5px;white-space:pre-line;overflow-wrap:anywhere}
+.mbtn{padding:4px 10px;border-radius:8px;background:var(--card);flex:none}

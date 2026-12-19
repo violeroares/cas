@@ -1,6 +1,7 @@
 import { ModelSelector } from './ModelSelector'
 import { ContextMeter } from './Context'
 import { ModeChip } from './ModeChip'
+import { ChatModeSelector } from './ChatModeSelector'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { chooseWorktree, useEligibility, useFolderDefault, type WorktreeChoice } from '../worktree'
 import { Icon } from '../icons'
@@ -259,10 +260,23 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     if (!selected) return
     put({ workspaceId: undefined, folderId: selected[0]?.selection.folderId, folderIds: ids, folder: selected[0]?.path })
   }
-  const attach = async (e: React.MouseEvent<HTMLButtonElement>) => {
+  const addChatFolder = async () => { const selected = await pickLocalFolder(true); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) }
+  const attach = (e: React.MouseEvent<HTMLButtonElement>) => {
     const anchor = e.currentTarget
-    const chatFolders = piChat ? await chatFolderItems() : []
-    if (!anchor.isConnected) return
+    // Chat's menu follows its own reference. What CAS does not do yet is shown disabled, and nothing is listed that does not exist.
+    if (piChat) return openMenu(anchor, [
+      { icon: 'upload', label: 'Subir', kbd: 'Ctrl+U', onClick: pickFiles },
+      { icon: 'at', label: 'Tus artefactos', disabled: true },
+      { icon: 'drive', label: 'Agregar desde Google Drive', button: 'Conectar', disabled: true },
+      { icon: 'folderPlus', label: 'Agregar carpeta', disabled: !!busy, onClick: addChatFolder },
+      { icon: 'video', label: 'Grabar una Skill', disabled: true },
+      { sep: true },
+      { icon: 'palette', label: 'Sistema de diseño', submenuWidth: 280, items: [{ icon: 'extern', label: 'Administrar sistemas de diseño', disabled: true }, { icon: 'plus', label: 'Nuevo sistema de diseño', disabled: true, items: [] }] },
+      { icon: 'plugin', label: 'Plugins', submenuWidth: 280, items: [{ search: true, label: 'Buscar plugins' }, { icon: 'connectors', label: 'Conectores', disabled: true, items: [] }, { sep: true }, { icon: 'plugin', label: 'Agregar o administrar plugins', disabled: true, ext: true }] },
+      { sep: true },
+      { icon: 'research', label: 'Investigación', disabled: true },
+      ...(home ? [{ icon: 'brain', label: 'Memoria', disabled: true }] : []),
+    ], 320)
     openMenu(anchor, [{ icon: 'paperclip', label: 'Agregar archivos o fotos', kbd: 'Ctrl+U', onClick: pickFiles }, ...pending(kind === 'code' ? [
     { icon: 'folder', label: 'Agregar carpeta', onClick: async () => {
       const selected = await pickLocalFolder()
@@ -278,7 +292,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     { icon: 'folder', label: 'Agregar a un proyecto', onClick: () => toast('Elige un proyecto en el selector inferior') },
     { icon: 'globe', label: 'Búsqueda web', toggle: getState().prefs.webSearch, keep: true, onToggle: v => set(s => ({ prefs: { ...s.prefs, webSearch: v } })) },
     { icon: 'plugin', label: 'Plugins', items: plugins.map(p => ({ label: p.name, checked: p.on, onClick: () => set(s => ({ plugins: s.plugins.map(x => x.id === p.id ? { ...x, on: !x.on } : x) })) })) },
-  ])].map(item => piChat && item.label === 'Agregar a un proyecto' ? { ...item, disabled: !!busy, items: chatFolders, onClick: undefined } : item), kind === 'code' ? 340 : 280)
+  ])], kind === 'code' ? 340 : 280)
   }
   const micMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, (piCode ? (items: MenuItem[]) => items.map(item => item.sep || item.header ? item : { ...item, disabled: true }) : pending)([{ header: 'Micrófono' }, { label: 'Predeterminado del sistema', checked: true }, { label: 'Realtek Audio' }, { sep: true }, { label: 'Configuración de voz', onClick: () => openModal({ k: 'settings', s: 'desktop' }) }]), 240)
   const mic = <><button className="ib" data-tip="Dictar" aria-disabled={piRuntime || undefined} onClick={piRuntime ? undefined : () => toast('Dictado simulado')}><Icon n="mic" s={16} /></button></>
@@ -328,22 +342,25 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       { icon: 'worktree', label: 'Worktree', toggle: current.on, disabled: !ok, keep: true, tip: reason ?? 'Trabaja en una copia aislada del repositorio', onToggle: on => change({ on }) }], 300, true)
   }
   const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => openWhere(e.currentTarget, { on: src.worktreeChoice, base: src.worktreeBase })
+  // The home selector lists only projects and the folders already in this chat's context, never the whole registry.
   async function chatFolderItems(): Promise<MenuItem[]> {
     const folders = await folderRegistry(chatSessionId).catch(() => [])
-    const visible = folders.filter(item => !item.removed || selectedIds.includes(item.folderId))
-    const folderItem = (f: typeof folders[number]): MenuItem => ({ icon: 'folder', label: f.path.split(/[\\/]/).pop() || f.path, sub: f.path, title: f.path, find: true, checked: selectedIds.includes(f.folderId),
+    const visible = folders.filter(item => selectedIds.includes(item.folderId))
+    const folderItem = (f: typeof folders[number]): MenuItem => ({ icon: 'folder', label: f.path.split(/[\\/]/).pop() || f.path, title: f.path, checked: selectedIds.includes(f.folderId),
       onClick: () => void chooseFolders(selectedIds.includes(f.folderId) && folderIsTrusted(f.status) ? selectedIds.filter(id => id !== f.folderId) : [...new Set([...selectedIds, f.folderId])]),
       actions: [{ icon: 'star', label: 'Establecer como predeterminado', activeLabel: 'Quitar predeterminado', toggle: true, active: getState().prefs.chatDefaultFolderId === f.folderId,
         isActive: () => getState().prefs.chatDefaultFolderId === f.folderId, onClick: () => setPref('chatDefaultFolderId', getState().prefs.chatDefaultFolderId === f.folderId ? null : f.folderId) }] })
-    return [{ search: true, label: 'Buscar proyectos' }, ...visible.map(folderItem), ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, disabled: true })), { sep: true },
-      { icon: 'plus', label: 'Nuevo proyecto', disabled: true }, { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(true); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) } }]
+    const projects: MenuItem[] = getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, disabled: true }))
+    const listed = projects.length && visible.length ? [...projects, { sep: true }, ...visible.map(folderItem)] : [...visible.map(folderItem), ...projects]
+    return [{ search: true, label: 'Buscar proyectos' }, ...listed, ...(listed.length ? [{ sep: true }] : []),
+      { icon: 'plus', label: 'Nuevo proyecto', disabled: true }, { icon: 'folderPlus', label: 'Agregar carpeta', onClick: addChatFolder }]
   }
   const projMenu = async (e: React.MouseEvent<HTMLButtonElement>) => {
     const anchor = e.currentTarget
     if (piChat) {
       if (busy) return
       const items = await chatFolderItems()
-      if (anchor.isConnected) trig(anchor, items, 330)
+      if (anchor.isConnected) trig(anchor, items, 260)
       return
     }
     trig(anchor, [{ search: true, label: 'Buscar' }, ...getState().projects.map(p => ({ icon: 'projects', label: p.name, find: true, checked: src.projectId === p.id, onClick: () => put({ projectId: p.id }) })), { sep: true }, { icon: 'plus', label: 'Nuevo proyecto', onClick: () => openModal({ k: 'newProject' }) }, { icon: 'folderPlus', label: 'Agregar carpeta', onClick: async () => { const selected = await pickLocalFolder(); if (selected) await chooseFolders([...new Set([...selectedIds, selected.selection.folderId])]) } }], 254)
@@ -407,6 +424,6 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       : <div className="selrow">
         <button className="sel plain" onClick={projMenu} title={folderWarning ?? src.folder}>{proj ?? (piChat && selectedIds.length ? `${middleEllipsis(src.folder?.split(/[\\/]/).pop() ?? 'Carpeta')}${selectedIds.length > 1 ? ' +' + (selectedIds.length - 1) : ''}` : selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? middleEllipsis(src.folder.split('\\').pop() ?? '') : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />
         <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />
-        <button className="sel plain" onClick={e => openMenu(e.currentTarget, (piChat ? PERMS.filter(p => p.id === 'Manual' || p.id === 'Automático') : PERMS).map(p => ({ label: p.id, sub: piChat ? (p.id === 'Manual' ? 'Pregunta antes de utilizar una nueva herramienta' : 'Usa herramientas autorizadas automáticamente') : p.d, checked: p.id === perm, onClick: () => put({ perm: p.id }) })), 300)}>{perm}</button></div>)}
+        <ChatModeSelector mode={chatPermissionMode(perm)} onChange={next => put({ perm: next })} /></div>)}
   </>
 }

@@ -24,7 +24,7 @@ export type PanelTab = 'changes' | 'browser' | 'files' | 'terminal' | 'sidechat'
 export interface MenuItem {
   label?: string; icon?: string; onClick?: () => void; sep?: boolean; header?: string; hint?: string; sub?: string; trail?: string
   checked?: boolean; kbd?: string; disabled?: boolean; danger?: boolean; items?: MenuItem[]; chevron?: boolean; ext?: boolean
-  toggle?: boolean; onToggle?: (v: boolean) => void; search?: boolean; pill?: { text: string; link?: string }; note?: string; keep?: boolean; box?: boolean; tag?: string; info?: boolean; expand?: MenuItem[]; find?: boolean
+  toggle?: boolean; onToggle?: (v: boolean) => void; button?: string; search?: boolean; pill?: { text: string; link?: string }; note?: string; keep?: boolean; box?: boolean; tag?: string; info?: boolean; expand?: MenuItem[]; find?: boolean
   /** Botones secundarios que aparecen al pasar el puntero (por ejemplo, configurar y fijar un entorno). */
   actions?: MenuAction[]
   searchItems?: MenuItem[]

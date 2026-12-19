@@ -125,7 +125,7 @@ export function Sidebar() {
     return <button className={'row' + (on ? ' on' : '')} onClick={() => to.fn ? to.fn() : go(to)}>{node ?? <Icon n={icon!} s={16} />}<span className="lbl">{label}</span>{badge && <span className="badge">{badge}</span>}</button>
   }
   const pinned = s.convs.filter(c => c.kind === (code ? 'code' : 'chat') && c.pinned && !c.archived)
-  const pinnedProj = !code ? s.projects.filter(p => p.pinned) : []
+  const pinnedProj = s.projects.filter(p => p.pinned) // Projects belong to both modes; pinned sessions stay in their own.
   const list = s.convs.filter(c => c.kind === (code ? 'code' : 'chat') && !c.pinned && !c.archived).sort((a, b) => b.updated - a.updated)
   const groups = code ? ENV_GROUPS(list) : []
   const sec = (k: string, label: string, right?: React.ReactNode) => <button className="sec" onClick={() => set(x => ({ collapsed: { ...x.collapsed, [k]: !x.collapsed[k] } }))}>{label}<Icon n={s.collapsed[k] ? 'chevR' : 'chevD'} s={13} /><span className="sp" />{right}</button>

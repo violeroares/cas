@@ -97,6 +97,9 @@ export interface FolderRegistryItem {
   folderId: string; path: string; status: FolderStatus; canRevoke: boolean; pinned: boolean; worktreeDefault: boolean; removed: boolean; workspaces: { id: string; name: string }[]
 }
 
+/** A command the user chose to always allow in a project ("Permitir siempre"). */
+export interface SavedPermission { id: string; folderId: string; project: string; path: string; directory: string; command: string; createdAt: number }
+
 // Inspection is read-only. Main owns folder selection and issues one-use confirmation challenges.
 export interface FolderTrustChallenge { token: string; path: string; chat?: true }
 export interface FolderTrustDecision { token: string; accept: boolean; temporary?: true }
@@ -110,6 +113,8 @@ export type EnvironmentRequest =
   | { action: 'authorize-chat-folders'; sessionId: string; folderIds: string[] }
   | { action: 'chat-folder-registry'; sessionId: string }
   | { action: 'trusted-folders' }
+  | { action: 'saved-permissions' }
+  | { action: 'revoke-permission'; id: string }
   | { action: 'folder-registry' }
   | { action: 'revoke-folder'; folderId: string }
   | { action: 'pin-folder'; folderId: string; pinned: boolean }
@@ -130,6 +135,7 @@ export type EnvironmentReply =
   | { folder: SelectedFolder }
   | { folders: SelectedFolder[] }
   | { folderRegistry: FolderRegistryItem[] }
+  | { savedPermissions: SavedPermission[] }
   | { workspaceState: WorkspaceState; workspaceId?: string }
   | { resolvedSelection: WorkspaceState['selection'] }
   | { revoked: true }

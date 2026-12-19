@@ -5,8 +5,9 @@ import { modelEffort, selectableModels } from '../catalog'
 import { ModelSelector } from '../components/ModelSelector'
 import { ContextMeter } from '../components/Context'
 import { ModeChip } from '../components/ModeChip'
+import { ChatModeSelector } from '../components/ChatModeSelector'
 import { CodeFoot } from '../components/CodeFoot'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
 import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
@@ -14,7 +15,7 @@ import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
 import { MessageAttachments } from '../components/Attachments'
-import { ApprovalCard, DeniedOperation } from '../components/ApprovalCard'
+import { ApprovalCard, DeniedOperation, PendingActivity } from '../components/ApprovalCard'
 import { chatPermissionMode, codePermissionMode, looksLikeChatImage, type ApprovalDecision } from '../chat-contract'
 import { chatScope, createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, setPref, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
@@ -190,14 +191,14 @@ export function ConvView({ id }: { id: string }) {
             </>}
           </div>}
         </div>})}
-      {live && chat.approval && cardApproval && <ApprovalCard key={chat.approval.token} approval={chat.approval} decide={answerApproval} />}
+      {live && chat.approval && cardApproval && <Fragment key={chat.approval.token}><PendingActivity approval={chat.approval} /><ApprovalCard approval={chat.approval} decide={answerApproval} /></Fragment>}
       {live && chat.approval && !cardApproval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => answerApproval({ accept })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {live && chat.execution && <ExecutionStatus {...chat.execution} />}
     </div></div>
     <div className="reply"><Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
       onAttachmentSubmit={realCapable ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />
-      <div className="foot">{c.kind === 'code' ? <span className="fl">{!live && <span>Simulado</span>}<CodeFoot c={c} busy={busy} /></span> : <span>{live ? 'CAS es una IA y puede cometer errores' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <><ModeChip mode={codePermissionMode(c.perm)} onClear={() => { updateConv(id, { perm: 'Automático' }); setPref('codePermission', 'Automático') }} /><ContextMeter cid={id} pending={live} /></> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
+      <div className="foot">{c.kind === 'code' ? <span className="fl">{!live && <span>Simulado</span>}<CodeFoot c={c} busy={busy} /></span> : <span>{live ? 'CAS es una IA y puede cometer errores' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <><ModeChip mode={codePermissionMode(c.perm)} onClear={() => { updateConv(id, { perm: 'Automático' }); setPref('codePermission', 'Automático') }} /><ContextMeter cid={id} pending={live} /></> : piChat ? <ChatModeSelector mode={chatPermissionMode(c.perm)} onChange={perm => updateConv(id, { perm })} up /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
 
 export function Projects() {

@@ -38,6 +38,14 @@ export async function folderRegistry(chatSessionId?: string) {
   return result.folderRegistry
 }
 
+/** The saved command permissions; with an id, that one is revoked first. */
+export async function savedPermissions(revoke?: string) {
+  const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
+  const result = await desktop?.environment(revoke ? { action: 'revoke-permission', id: revoke } : { action: 'saved-permissions' })
+  if (!result || !('savedPermissions' in result)) throw new Error('Permisos guardados no disponibles.')
+  return result.savedPermissions
+}
+
 export async function revokeFolderTrust(folderId: string) {
   const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
   const result = await desktop?.environment({ action: 'revoke-folder', folderId })

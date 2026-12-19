@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { openDatabase } from '../electron/database'
 import { decidePowerShell } from '../electron/permission-policy'
-import { executionGrants, explicitGrant, type ExplicitGrant } from '../electron/execution-grants'
+import { executionGrants, explicitGrant, sqliteGrantStore, type ExplicitGrant } from '../electron/execution-grants'
 
 // Permisos 2.4: explicit grants. Only an explicit choice creates one; an exact match is the only thing that uses one; every invalidation ends it.
 const fingerprint = (character: string) => character.repeat(64)
@@ -55,3 +59,20 @@ store = fresh(); store.clear(); assert.deepEqual(store.list(), [])
 store = executionGrants(); store.add(explicitGrant(spec)); store.add(explicitGrant({ ...spec, fingerprint: fingerprint('d') })); assert.equal(store.list().length, 1)
 assert.equal(store.matches(spec.signature, spec.fingerprint, context()), false, 'La concesión nueva reemplaza a la anterior'); assert.equal(store.matches(spec.signature, fingerprint('d'), context()), true)
 console.log('Permisos 2.4: concesiones explícitas (solo por elección, coincidencia exacta, sesión y carpeta, invalidación y revocación) OK.')
+
+// 2.8: the migration that adds the directory keeps the permissions saved before it, with the directory unknown.
+{
+  const profile = mkdtempSync(path.join(tmpdir(), 'cas-grants-'))
+  let db = openDatabase(profile)
+  db.exec("INSERT INTO local_folders (id, path, file_identity) VALUES ('f', 'C:/p', 'i')")
+  db.exec('ALTER TABLE command_permissions DROP COLUMN cwd; PRAGMA user_version = 13')
+  db.prepare('INSERT INTO command_permissions (id, folder_id, identity, signature, fingerprint, command, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run('p', 'f', 'i', 's', fingerprint('a'), 'git branch x', 5)
+  db.close(); db = openDatabase(profile)
+  assert.deepEqual(sqliteGrantStore(db).all().map(({ id, command, cwd, scope }) => ({ id, command, cwd, scope })), [{ id: 'p', command: 'git branch x', cwd: undefined, scope: 'project' }])
+  const saved = executionGrants(Date.now, () => sqliteGrantStore(db))
+  assert.equal(saved.matches('s', fingerprint('a'), { sessionId: 'n', folder: { folderId: 'f', identity: 'i' } }), true)
+  assert.equal(saved.revoke('p'), true); assert.equal(saved.matches('s', fingerprint('a'), { sessionId: 'n', folder: { folderId: 'f', identity: 'i' } }), false)
+  assert.equal(sqliteGrantStore(db).all().length, 0)
+  db.close(); rmSync(profile, { recursive: true, force: true })
+}
+console.log('Permisos 2.8: la migración conserva los permisos guardados y la revocación es inmediata OK.')
