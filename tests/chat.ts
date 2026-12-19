@@ -15,6 +15,7 @@ import { documentContents } from '../electron/chat-attachments'
 import { saveAttachmentCopy, validAttachmentCopy } from '../electron/attachment-copy'
 import { validChatRequest } from '../electron/chat-ipc'
 import { openDatabase } from '../electron/database'
+import { worktreeLinks } from '../electron/worktree-links'
 import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
 import { environmentRequest } from '../electron/environment-ipc'
@@ -691,7 +692,7 @@ async function main() {
     ipcMain.handle('environment:trust-decision', (_event, decision) => folderConfirm.respond(decision))
     const gitReader = gitService(executionProtection(profile))
     const gitChanges = gitWatcher(() => window?.webContents.send('git:changed'), 100)
-    const gitIpc = gitController(workspaceRegistry, gitReader, gitChanges)
+    const gitIpc = gitController(workspaceRegistry, gitReader, gitChanges, () => worktreeLinks(db))
     ipcMain.handle('git:request', (_event, request) => gitIpc.request(request))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('code:request', (_event, request) => code!.request(request))

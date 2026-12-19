@@ -5,9 +5,12 @@ import { createEditTool, createFindTool, createLsTool, createReadTool, createWri
 import { folderIdentity } from './folder-identity'
 import { scopedPathComponents } from './restricted-file-tools'
 import type { WorkspaceFolderScope } from './workspaces'
+import { fileShield, type FileShield } from './effective-scopes'
 import { redactText, redactToolResult, type ExecutionProtection } from './execution-protection'
 
 const unsafe = () => new Error('Ruta no admitida: enlace, identidad modificada o tipo de archivo no permitido.')
+const reserved = () => new Error('Ruta reservada por CAS.')
+const readonlyEntry = () => new Error('Este archivo es de solo lectura para las herramientas de archivos.')
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
 const maxReadBytes = 64 * 1024 * 1024
 const rewrittenSpaces = /[\u00a0\u2000-\u200a\u202f\u205f\u3000]/
@@ -33,7 +36,7 @@ function inspectPath(scope: WorkspaceFolderScope, target: string, allowMissing =
 }
 
 /** Main-only factory. No IPC endpoint or agent registration is added at this stage. */
-export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], protection: ExecutionProtection) {
+export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], protection: ExecutionProtection, shield: FileShield = fileShield()) {
   if (!scopes.length) throw new Error('No hay carpetas autorizadas.')
   const cwd = scopes[0].root.path
   const roots = [...scopes].sort((a, b) => b.root.path.length - a.root.path.length)
@@ -48,6 +51,8 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     const target = path.join(scope.root.path, ...scopedPathComponents(scope.root.path, normalized))
     if (rewrittenSpaces.test(target)) throw unsafe()
     protection.assertPath(target)
+    // `.cas/worktrees` holds other sessions' worktrees; only a session's own worktree is reachable (E4.4.3).
+    if (shield.blocked(target)) throw reserved()
     return { scope, target }
   }
 
@@ -92,6 +97,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     }
     const writeFile = async (input: string, content: string) => {
       const { scope, target, stats } = await check(input, true)
+      if (shield.protectedForWrite(target)) throw readonlyEntry()
       if (stats && !stats.isFile()) throw unsafe()
       // Never truncate before verifying the opened object's identity and link count.
       const fd = openSync(target, stats ? 'r+' : 'wx')
@@ -107,6 +113,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     }
     const mkdir = async (input: string) => {
       const { scope, target } = resolve(input)
+      if (shield.protectedForWrite(target)) throw readonlyEntry()
       let current = scope.root.path
       for (const part of scopedPathComponents(scope.root.path, target)) {
         current = path.join(current, part)
@@ -120,7 +127,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     const readdir = async (input: string) => {
       const { target, stats } = await check(input)
       if (!stats?.isDirectory()) throw unsafe()
-      return readdirSync(target).filter(name => !protection.protectedPath(path.join(target, name)))
+      return readdirSync(target).filter(name => !protection.protectedPath(path.join(target, name)) && !shield.blocked(path.join(target, name)))
     }
     const detectImageMimeType = async (input: string) => {
       const { scope, target, stats } = await check(input)
@@ -172,7 +179,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
         for (const name of names) {
           const candidate = path.join(dir, name)
           const relative = path.relative(target, candidate).split(path.sep).join('/')
-          if (name === '.git' || name === 'node_modules' || ignore.some(rule => path.posix.matchesGlob(relative, rule))) continue
+          if (name === '.git' || name === 'node_modules' || shield.blocked(candidate) || ignore.some(rule => path.posix.matchesGlob(relative, rule))) continue
           // Skip links without following them; all other failures propagate.
           await check(dir)
           const metadata = lstatSync(candidate, { bigint: true })

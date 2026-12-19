@@ -49,9 +49,9 @@ export interface ReconcileResult { id: string; outcome: ReconcileOutcome; detail
 export interface RemoveResult { record: WorktreeRecord; branch: 'kept' | 'deleted' | 'kept-not-integrated' | 'kept-in-use' | 'absent'; unintegratedCommits: number }
 export type CreationStep = 'registered' | 'exclude' | 'before-add' | 'added' | 'verified'
 
-const normal = (value: string) => { const resolved = path.resolve(value); return process.platform === 'win32' ? resolved.toLowerCase() : resolved }
-const same = (a: string, b: string) => normal(a) === normal(b)
-const inside = (file: string, folder: string) => { const relative = path.relative(normal(folder), normal(file)); return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative) }
+export const normal = (value: string) => { const resolved = path.resolve(value); return process.platform === 'win32' ? resolved.toLowerCase() : resolved }
+export const same = (a: string, b: string) => normal(a) === normal(b)
+export const inside = (file: string, folder: string) => { const relative = path.relative(normal(folder), normal(file)); return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative) }
 const exists = (file: string) => stat(file).then(() => true, error => { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error })
 const oneLine = (value: string, max = 1500) => value.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max)
 const portable = (value: string) => value.split(path.sep).join('/')
