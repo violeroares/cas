@@ -1,5 +1,8 @@
 import path from 'node:path'
+import { executionGrants } from './execution-grants'
 import { gitLocalProblem } from './git-local-policy'
+import { planRun } from './runner-plan'
+import { toolEnvironment } from './execution-protection'
 import { resolveGitExecutable } from './git-executable'
 import { classifyOperation, type Classification, type OperationScope } from './operation-classifier'
 import { gitMetadataGuard } from './git-metadata'
@@ -18,6 +21,9 @@ import type { WorktreeLinks } from './worktree-links'
 export function localExecutionService(protection: ExecutionProtection, options: { worktrees?: () => WorktreeLinks | undefined } = {}) {
   const processes = localProcessSupervisor(protection)
   const classifier = powerShellClassifier(protection)
+  /** Explicit grants for test and build runs (2.4). Nothing in the authorization flow adds to it; the future interface for wider scopes (2.7) will. */
+  const grants = executionGrants()
+  const sessionWorkspace = new Map<string, string>()
   const sessions = new Map<string, symbol>()
   const closingSessions = new Set<string>()
   let closing = false
@@ -29,6 +35,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
       const { workspaceId, folderId, folderIds } = execution
       if (workspaceId && (folderId || folderIds) || folderIds && folderId && folderIds[0] !== folderId) throw new Error('Selección de ejecución ambigua.')
       const selection: WorkspaceSelection = workspaceId ? { workspaceId } : folderIds ? { folderIds } : folderId ? { folderId } : {}
+      if (workspaceId) sessionWorkspace.set(sessionId, workspaceId)
       const token = Symbol(sessionId)
       sessions.set(sessionId, token)
       const stillActive = () => { if (closing || sessions.get(sessionId) !== token) throw new Error('La sesión de ejecución dejó de estar vigente.') }
@@ -67,9 +74,19 @@ export function localExecutionService(protection: ExecutionProtection, options: 
            * Permisos 2.2: the class the permission policy decides on. Read-only (`R`) is only what the established read-only check also verifies in this repository
            * (trusted Git executable, no configuration that makes Git run programs); a command the tree calls read-only but that check does not is `U`.
            */
-          operation: async (command: string, signal?: AbortSignal): Promise<Classification> => {
+          operation: async (command: string, signal?: AbortSignal): Promise<Classification & { run?: { signature: string; fingerprint: string }; granted?: boolean }> => {
             const result = classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope)
             if (result.class === 'R' && !await classifier.readOnly(command, files.cwd, sessionId, signal)) return { class: 'U', effects: [], reason: 'Lectura que no se pudo verificar en este repositorio.' }
+            if (result.class === 'T') {
+              // Permisos 2.4: a test or build runs project code. It is only covered by an explicit grant for this exact run; otherwise it asks, and the one-time
+              // authorization is bound to `run.fingerprint` (what the run is defined by) so a change between the request and the answer voids it.
+              if (!result.runner) return result
+              const plan = await planRun(result.runner, { cwd: files.cwd, roots: operationScope.roots, reserved: operationScope.reserved, env: toolEnvironment(process.env, protection) })
+              if (!plan.ok) return { ...result, reason: plan.reason }
+              const owner = scopes.find(scope => { const relative = path.relative(scope.root.path, files.cwd); return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)) })
+              const granted = !!owner && grants.matches(plan.signature, plan.fingerprint, { sessionId, folder: { folderId: owner.root.folderId, identity: owner.root.identity } })
+              return { ...result, run: { signature: plan.signature, fingerprint: plan.fingerprint }, granted }
+            }
             if (result.class !== 'G1') return result
             // Permisos 2.3: local Git that records work runs unattended only when the repository, the real paths and the staged index pass their own checks.
             const executable = resolveGitExecutable()
@@ -82,12 +99,18 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         throw error
       }
     },
-    revokeFolder: processes.revokeFolder,
-    invalidateWorkspace: processes.invalidateWorkspace,
+    revokeFolder(folderId: string) { grants.revokeFolder(folderId); processes.revokeFolder(folderId) },
+    invalidateWorkspace(workspaceId: string) { grants.invalidateWorkspace(workspaceId); processes.invalidateWorkspace(workspaceId) },
+    /** Explicit grants (2.4). Exposed to Main only, for the future interface that lets the user choose a wider scope; it is not reachable from the renderer or the model. */
+    grants,
+    /** The workspace a session was prepared for, so an explicit grant can be tied to it (2.7). */
+    workspaceOf: (sessionId: string) => sessionWorkspace.get(sessionId),
     async closeSession(sessionId: string) {
       if (closingSessions.has(sessionId)) throw new Error('La sesión ya está cerrando.')
       closingSessions.add(sessionId)
       sessions.delete(sessionId)
+      sessionWorkspace.delete(sessionId)
+      grants.closeSession(sessionId)
       classifier.close(sessionId)
       try { await processes.closeSession(sessionId) }
       finally { closingSessions.delete(sessionId) }
@@ -96,6 +119,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
       closing = true
       sessions.clear()
       classifier.shutdown()
+      grants.clear()
       await processes.shutdown()
     },
   }

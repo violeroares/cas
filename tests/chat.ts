@@ -23,6 +23,7 @@ import { environmentRequest } from '../electron/environment-ipc'
 import { localFolders } from '../electron/local-folders'
 import { workspaces } from '../electron/workspaces'
 import { localExecutionService } from '../electron/local-execution'
+import { explicitGrant } from '../electron/execution-grants'
 import { executionProtection } from '../electron/execution-protection'
 import { folderConfirmation } from '../electron/folder-confirmation'
 import { gitController } from '../electron/git-ipc'
@@ -691,6 +692,39 @@ async function main() {
         }
         await assert.rejects(readFile(path.join(secondRoot, '.git', 'hooks', 'pre-commit'))); await assert.rejects(readFile(path.join(secondRoot, '.git', 'hooks', 'post-commit')))
         assert((await readFile(path.join(secondRoot, '.git', 'config'), 'utf8')).includes('[core]'))
+        // Permisos 2.4: tests and builds run project code. Without an explicit grant they ask, "Permitir" authorizes exactly that one run and grants nothing, and the
+        // authorization is bound to what the run is defined by. A grant (only ever created on purpose, no control does it yet) covers that exact run in Automático.
+        const packagePath = path.join(secondRoot, 'package.json')
+        const testScript = "node -e \"require('fs').appendFileSync('corridas.txt','x')\""
+        const writeManifest = (scripts: Record<string, string>) => writeFile(packagePath, JSON.stringify({ name: 'prueba', version: '1.0.0', scripts }))
+        await writeManifest({ test: testScript }); await writeFile(path.join(secondRoot, 'package-lock.json'), '{"lockfileVersion":3}')
+        const runs = async () => (await readFile(path.join(secondRoot, 'corridas.txt'), 'utf8').catch(() => '')).length
+        const askRunOf = async (scope: typeof automatic | typeof editsScope, accept: boolean, between?: () => Promise<void>, calls: typeof fixtureCalls = [{ name: 'powershell', args: { command: 'npm test' } }]) => {
+          const id = randomUUID(); fixtureCalls = calls
+          const pendingRun = code.request({ ...value, id, scope })
+          const pending = await askFor(id)
+          assert.equal(pending.requestedCommand, 'npm test'); await between?.()
+          await code.request({ action: 'approve', id, token: pending.token, accept })
+          await pendingRun
+        }
+        await askRunOf(automatic, true); assert.equal(await runs(), 1, 'Permitir ejecuta una vez')
+        await askRunOf(automatic, false); assert.equal(await runs(), 1, 'La siguiente vuelve a preguntar: Permitir no concedió nada')
+        assert.deepEqual(execution.grants.list(), [])
+        await askRunOf(automatic, true, () => writeManifest({ test: testScript, pretest: 'node -e "1"' }))
+        assert.equal(await runs(), 1, 'Si los scripts cambian mientras se espera la respuesta, la autorización no vale'); assert(JSON.stringify(requests.at(-1)?.body).includes('quedó sin efecto'))
+        await writeManifest({ test: testScript })
+        const probe = await execution.prepare(readSpaces, randomUUID(), { environmentId: 'local', mode: 'local-trusted', folderIds: [secondId] })
+        const operation = await probe.commands.operation('npm test')
+        assert(operation.class === 'T' && operation.run && operation.granted === false, JSON.stringify(operation))
+        execution.grants.add(explicitGrant({ scope: 'folder', folderId: secondId, identity: probe.roots[0]!.identity, signature: operation.run.signature, fingerprint: operation.run.fingerprint }))
+        await unattended('npm test', automatic); await unattended('npm test', automatic); assert.equal(await runs(), 3, 'La concesión explícita deja correr esa ejecución')
+        await askRunOf(editsScope, false); assert.equal(await runs(), 3, 'La concesión no cambia otros modos')
+        const edited = JSON.stringify({ name: 'prueba', version: '1.0.0', scripts: { test: testScript + ' && node -e "1"' } })
+        await askRunOf(automatic, false, undefined, [{ name: 'write', args: { path: 'package.json', content: edited } }, { name: 'powershell', args: { command: 'npm test' } }])
+        assert.equal(await runs(), 3, 'El agente no puede ampliar la concesión editando el script')
+        await writeManifest({ test: testScript }); await unattended('npm test', automatic); assert.equal(await runs(), 4)
+        execution.grants.revokeFolder(secondId); await askRunOf(automatic, false); assert.equal(await runs(), 4, 'Revocada: vuelve a preguntar')
+        for (const file of ['package.json', 'package-lock.json', 'corridas.txt']) await rm(path.join(secondRoot, file), { force: true })
         // Native write and edit never ask in this mode, and a read-only command with an obfuscated name still runs unattended.
         const quietId = randomUUID()
         fixtureCalls = [{ name: 'write', args: { path: 'quiet.txt', content: 'q' } }, { name: 'edit', args: { path: 'quiet.txt', edits: [{ oldText: 'q', newText: 'quiet' }] } }, { name: 'powershell', args: { command: 'gci -Name | Measure-Object -Line' } }]
