@@ -7,7 +7,8 @@ import type { OperationClass } from './operation-classifier'
  *            R      E      B      G1     T      I      G2     X      O      U      P
  * Manual     ask    ask    ask    ask    ask    ask    ask    ask    ask    ask    block   (2.5 will let verified reads run)
  * Aceptar    allow  allow  allow  ask    ask    ask    ask    ask    ask    ask    block
- * Automático allow  allow  allow  allow  ask    ask    ask    ask    ask    ask    block   (G1 only once the repository checks pass; T waits for 2.4)
+ * Automático allow  allow  allow  allow  ask*   ask    ask    ask    ask    ask    block   (G1 only once the repository checks pass)
+ * * T (tests and builds) runs unattended in Automático only when an explicit grant covers that exact run (runner, script, arguments, fingerprint of its definition).
  * Plan       the tool is not offered: block
  *
  * `P` (Git metadata, worktrees of CAS, CAS data) is a hard block in every mode: no authorization turns it into permission.
@@ -24,9 +25,14 @@ const FREE: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B'])
 const FREE_AUTOMATIC: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B', 'G1'])
 
 /** What to do with a PowerShell command of class `operation` in `mode`. */
-export function decidePowerShell(mode: PermissionMode, operation: OperationClass): { decision: Decision; reason?: string } {
+/**
+ * `granted`: an explicit grant (a wider scope the user chose on purpose, see `execution-grants`) covers this exact test or build run. It only matters for T in Automático;
+ * it never applies to anything else, and it is never set by pressing Permitir.
+ */
+export function decidePowerShell(mode: PermissionMode, operation: OperationClass, options: { granted?: boolean } = {}): { decision: Decision; reason?: string } {
   if (operation === 'P') return { decision: 'block', reason: RESERVED_BLOCK_REASON }
   if (mode === 'Plan') return operation === 'R' ? { decision: 'allow' } : { decision: 'block', reason: PLAN_BLOCK_REASON }
   if (mode === 'Manual') return { decision: 'ask' }
+  if (mode === 'Automático' && operation === 'T' && options.granted === true) return { decision: 'allow' }
   return { decision: (mode === 'Automático' ? FREE_AUTOMATIC : FREE).has(operation) ? 'allow' : 'ask' }
 }

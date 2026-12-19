@@ -3,6 +3,7 @@ import path from 'node:path'
 import { classifyGitArguments } from './git-read-policy'
 import { commitArgumentsProblem } from './git-commit-policy'
 import { EXTERNAL_PATTERN } from './operation-commands'
+import type { RunnerForm } from './runner-plan'
 import { gitArguments, isReadOnlyCommand, type ParsedCommand, type ParsedPowerShell, type ReadOnlyContext } from './powershell-policy'
 
 /**
@@ -25,7 +26,7 @@ const RANK: readonly OperationClass[] = ['R', 'E', 'B', 'G1', 'T', 'I', 'G2', 'X
 export interface OperationEffect { kind: 'write' | 'create' | 'delete' | 'move'; path: string }
 /** For a single local Git command that records work (class G1): what it is, so the repository-side checks can look at the real state. */
 export interface GitForm { sub: string; args: string[] }
-export interface Classification { class: OperationClass; effects: OperationEffect[]; reason: string; git?: GitForm }
+export interface Classification { class: OperationClass; effects: OperationEffect[]; reason: string; git?: GitForm; /** For a single test or build command (class T): the runner, so its plan can be verified. */ runner?: RunnerForm }
 export interface OperationScope {
   /** Effective working directory (the worktree directory in a linked session). */
   cwd: string
@@ -314,7 +315,9 @@ function classifyOne(command: ParsedCommand, parsed: ParsedPowerShell, scope: Op
   const runner = RUNNER.exec(command.name)
   if (runner && resolved?.type === 'Application' && resolved.source && !scope.roots.some(root => inside(resolved.source!, root)) && !inside(resolved.source, scope.cwd)) {
     const args = gitArguments(command)
-    return args ? runnerCommand(runner[1]!.toLowerCase(), args) : verdict('U', 'Argumentos no literales.')
+    if (!args) return verdict('U', 'Argumentos no literales.')
+    const found = runnerCommand(runner[1]!.toLowerCase(), args)
+    return found.class === 'T' ? { ...found, runner: { name: runner[1]!.toLowerCase(), args, executable: resolved.source } } : found
   }
   return verdict('U', 'Comando no clasificado.')
 }
@@ -349,7 +352,7 @@ export function classifyOperation(parsed: ParsedPowerShell | undefined, scope: O
   // Property reads are only proven inside the read-only checks; combined with anything else they are not provable.
   const result = parsed.types.includes('MemberExpressionAst') && worst.class !== 'R' ? verdict('U', 'Lectura de propiedades combinada con operaciones que no son de lectura.') : worst
   // The repository-side checks need to know exactly which Git command it is: only when it is the one and only command of the line.
-  const only = parts.length === 1 && !fileRedirects.length ? parts[0]!.git : undefined
-  const { git: _single, ...plain } = result
-  return { ...plain, effects: parts.flatMap(part => part.effects), ...(only ? { git: only } : {}) }
+  const single = parts.length === 1 && !fileRedirects.length ? parts[0]! : undefined
+  const { git: _git, runner: _runner, ...plain } = result
+  return { ...plain, effects: parts.flatMap(part => part.effects), ...(single?.git ? { git: single.git } : {}), ...(single?.runner ? { runner: single.runner } : {}) }
 }

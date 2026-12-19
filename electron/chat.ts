@@ -250,11 +250,14 @@ export function chatService(
           // mode; an unclassifiable command is never run without asking; pressing Permitir authorizes that one call only.
           const commandText = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
           let askCommand = false
+          let runBefore: string | undefined
           if (kind === 'code' && name === 'powershell') {
             const operation = await prepared!.commands.operation(commandText, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
-            const policy = decidePowerShell(permissionMode, operation.class)
+            const policy = decidePowerShell(permissionMode, operation.class, { granted: operation.granted === true })
             if (policy.decision === 'block') return { block: true, reason: policy.reason ?? 'Operación no permitida.' }
             askCommand = policy.decision === 'ask'
+            // Permisos 2.4: a one-time authorization of a test or build is for the run as it was defined when the user was asked.
+            if (operation.class === 'T') runBefore = operation.run?.fingerprint
           }
           if (permissionMode === 'Manual' && (kind === 'code' || !allowed.has(name)) || askCommand) {
             setPhase('authorization')
@@ -288,6 +291,12 @@ export function chatService(
             })
             if (!accepted) { guard.settle(name, commandText, true); return { block: true, reason: 'El usuario denegó la herramienta.' } }
             try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
+            if (runBefore !== undefined) {
+              const again = await prepared!.commands.operation(commandText, commitSignal)
+              if (again.class !== 'T' || again.run?.fingerprint !== runBefore) {
+                return { block: true, reason: 'La autorización quedó sin efecto: los scripts, la configuración, las dependencias o el ejecutable de la ejecución cambiaron mientras esperabas la respuesta. No se ejecutó nada. Si querés que se ejecute, proponelo de nuevo para que el usuario lo autorice.' }
+              }
+            }
             if (commitBefore.commit) {
               // Verified again right before the authorized command starts: a different reference or commit (even a branch at the same hash) voids the authorization.
               const commitAfter = await prepared!.commands.commitHead(requestedCommand!, commitSignal)
