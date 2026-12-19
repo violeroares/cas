@@ -855,6 +855,11 @@ async function main() {
             const card1 = await save(first.id); await first.done
             assert.deepEqual([card1.always, card1.automatic, card1.description], ['project', true, 'Ejecuta una prueba'])
             assert.deepEqual(listed().map(grant => grant.command), ['node -e "1"'])
+            // 2.8: consulting and revoking goes through the interface's channel and keeps the folder trusted.
+            const consult = (value: unknown) => environmentRequest(value, readFolders, undefined, readSpaces, execution.grants)
+            const saved = await consult({ action: 'saved-permissions' }) as { savedPermissions: Array<{ id: string; command: string; path: string; directory: string; project: string }> }
+            assert.deepEqual(saved.savedPermissions.map(item => [item.command, item.project, item.path, item.directory]), [['node -e "1"', path.basename(secondRoot), secondRoot, secondRoot]])
+            for (const invalid of [{ action: 'revoke-permission' }, { action: 'revoke-permission', id: 'x' }, { action: 'saved-permissions', id: saved.savedPermissions[0]!.id }]) assert('error' in await consult(invalid))
             const again = begin([shell('node -e "1"'), shell('node -e "2"')])
             const card2 = await askFor(again.id)
             assert.equal(card2.requestedCommand, 'node -e "2"', 'Solo el comando exacto quedó permitido')
@@ -867,7 +872,8 @@ async function main() {
             await code.request({ ...value, id: planned, scope: planScope25 })
             assert.equal(cards(planned), 0)
             assert(JSON.stringify(requests.at(-1)!.body).includes('En Planificación'), 'Un permiso guardado no supera Planificación')
-            execution.grants.revoke(listed()[0]!.id)
+            assert.deepEqual(await consult({ action: 'revoke-permission', id: listed()[0]!.id }), { savedPermissions: [] })
+            assert(await readFolders.trustedRoot(secondId), 'Revocar un permiso no toca la confianza de la carpeta')
             assert.equal(sqliteGrantStore(db).all().length, 0)
             const revoked = begin([shell('node -e "1"')])
             await answer(revoked.id, { accept: false }); await revoked.done
@@ -1054,8 +1060,9 @@ async function main() {
     let folderPrompts = 0
     let chatFolderPrompts = 0
     let pickedFolder = profile
+    const pickQueue: string[] = []
     ipcMain.handle('environment:request', (_event, request) => environmentRequest(request, folderRegistry, {
-      pick: async () => pickedFolder,
+      pick: async () => pickQueue.shift() ?? pickedFolder,
       confirmChat: canonical => folderConfirm.requestChat(canonical, challenge => {
         chatFolderPrompts++
         window!.webContents.send('environment:trust-challenge', challenge)
@@ -1194,8 +1201,12 @@ async function main() {
       attach.click()
       await waitFor('.menu button')
       const actions = [...document.querySelectorAll('.menu button')]
-      if (actions.filter(button => !button.disabled).length !== 2 || !actions.some(button => !button.disabled && button.textContent.includes('Agregar a un proyecto'))) return 'wrong available actions'
-      const pick = actions.find(button => button.textContent.includes('Agregar archivos o fotos'))
+      // 2.8: Chat's menu in the order of its reference; only upload, folders and the two submenus can be used.
+      const labels = actions.map(button => button.querySelector('.txt').textContent)
+      if (labels.join('|') !== 'Subir|Tus artefactos|Agregar desde Google Drive|Agregar carpeta|Grabar una Skill|Sistema de diseño|Plugins|Investigación|Memoria') return 'wrong menu: ' + labels.join('|')
+      const enabled = actions.filter(button => !button.disabled).map(button => button.querySelector('.txt').textContent)
+      if (enabled.join('|') !== 'Subir|Agregar carpeta|Sistema de diseño|Plugins') return 'wrong available actions: ' + enabled.join('|')
+      const pick = actions.find(button => button.textContent.includes('Subir'))
       if (!pick || pick.disabled) return 'missing actionable file picker'
       pick.click()
       return true
@@ -1279,6 +1290,17 @@ async function main() {
       if (!await until(() => document.querySelector('.exec-status time')?.textContent !== '0:00')) return 'clock did not advance'
       if (document.querySelector('.am > .md')) return 'reasoning mixed with the response'
       if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
+      // 2.8: the same mode selector as on the home composer, with Chat's two modes.
+      const mode = document.querySelector('.reply .foot .sel')
+      if (mode?.textContent !== 'Automático') return 'missing conversation mode selector'
+      mode.click()
+      if (!await until(() => document.querySelectorAll('.menu .mi').length === 2)) return 'conversation mode menu must offer two modes'
+      if ([...document.querySelectorAll('.menu .mi .txt')].map(item => item.firstChild.textContent).join('|') !== 'Manual|Automático') return 'wrong chat modes'
+      document.querySelectorAll('.menu .mi')[0].click()
+      if (!await until(() => mode.textContent === 'Manual')) return 'conversation mode was not changed'
+      mode.click(); if (!await until(() => document.querySelectorAll('.menu .mi').length === 2)) return 'mode menu did not reopen'
+      document.querySelectorAll('.menu .mi')[1].click()
+      if (!await until(() => mode.textContent === 'Automático')) return 'conversation mode was not restored'
       if (document.querySelectorAll('.um-atts img').length !== 3 || !document.querySelector('.um-atts .att.doc[title="notas.txt"]')) return 'submitted attachments are not visible'
       return true
     })()`)
@@ -2277,6 +2299,23 @@ async function main() {
       return true
     })().catch(error => String(error.stack))`)
     assert.equal(projectPanel, true)
+    const pinnedProjects = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i=0; i<100; i++) { const value=predicate(); if(value)return value; await new Promise(r=>setTimeout(r,30)) } throw new Error('UI timeout') }
+      const listed = () => [...document.querySelectorAll('.item .t')].some(el=>el.textContent==='Panel A')
+      const mode = name => document.querySelector('[data-tip='+name+']').click()
+      const pin = async label => {
+        ;[...document.querySelectorAll('.sb-nav .row')].find(el=>el.textContent.includes('Proyectos')).click()
+        const card = await until(()=>[...document.querySelectorAll('.pcard')].find(el=>el.textContent.includes('Panel A')))
+        card.querySelector('.pinb[data-tip='+label+']').click()
+      }
+      mode('Chat'); await pin('Fijar'); await until(listed)
+      mode('Code'); await new Promise(r=>setTimeout(r,100))
+      if(!listed()) return 'pinned project missing in Code'
+      await pin('Desfijar'); await until(()=>!listed())
+      mode('Chat'); document.querySelector('.sb-nav button[title="Ctrl+N"]').click()
+      return true
+    })().catch(error=>String(error.stack))`)
+    assert.equal(pinnedProjects, true)
     pickedFolder = profile
     if (process.argv.includes('--show-code-selectors')) {
       await window.webContents.executeJavaScript(`(async () => {
@@ -2301,30 +2340,46 @@ async function main() {
     await new Promise(resolve => setTimeout(resolve, 100))
     await window.webContents.executeJavaScript(`document.querySelector('.sb-nav button[title="Ctrl+N"]').click()` )
     await new Promise(resolve => setTimeout(resolve, 100))
+    pickQueue.push(uiFolderA, uiFolderB)
     const chatFoldersUi = await window.webContents.executeJavaScript(`(async () => {
       const until = async predicate => { for (let i=0; i<100; i++) { const value=predicate(); if(value)return value; await new Promise(r=>setTimeout(r,30)) } throw new Error('UI timeout') }
       const selector = await until(()=>document.querySelector('.selrow .sel.plain'))
-      const open = async () => { selector.click(); await until(()=>document.querySelector('.menu .mi-row')) }
+      const escape = async () => { document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); await until(()=>!document.querySelector('.menu')) }
+      const open = async () => { selector.click(); await until(()=>document.querySelector('.menu .msearch')) }
       const row = name => [...document.querySelectorAll('.menu .mi-row')].find(el=>el.textContent.includes(name))
+      const addFromPlus = async () => {
+        document.querySelector('.composer [data-tip=Adjuntar]').click()
+        const add = await until(()=>[...document.querySelectorAll('.menu .mi')].find(el=>el.textContent==='Agregar carpeta'))
+        if(add.getAttribute('aria-haspopup')) throw new Error('Agregar carpeta must not open a submenu')
+        add.click()
+      }
+      const actions = () => [...document.querySelectorAll('.menu .mi')].slice(-2).map(el=>el.textContent).join('|')
       await open()
-      const a = row('chat-alpha'); if(!a || !a.querySelector('small')?.textContent.includes('chat-alpha')) return 'missing folder path'
-      a.querySelector('.mi').click()
+      if(document.querySelector('.menu .mi-row')) return 'registered folders must not be listed'
+      if(actions()!=='Nuevo proyecto|Agregar carpeta') return 'wrong selector actions'
+      const offered=[...document.querySelectorAll('.menu .mi')].map(el=>el.textContent)
+      if(!offered.includes('Panel A') || !offered.includes('Panel B')) return 'projects missing from the selector: '+offered.join('|')
+      ;[...document.querySelectorAll('.menu .mi')].at(-1).click()
       const prompt = await until(()=>document.querySelector('.folder-trust[open]'))
       const buttons = [...prompt.querySelectorAll('button')]
       if(buttons.map(b=>b.textContent).join('|')!=='Cancelar|Permitir siempre|Permitir') return 'wrong trust actions'
       buttons.find(b=>b.textContent==='Permitir').click()
       await until(()=>selector.textContent.includes('chat-alpha'))
-      await open(); row('chat-beta').querySelector('.mi').click()
+      await addFromPlus()
       const persistent = await until(()=>document.querySelector('.folder-trust[open]'))
       ;[...persistent.querySelectorAll('button')].find(b=>b.textContent==='Permitir siempre').click()
       await until(()=>selector.textContent.includes('chat-alpha +1'))
       await open(); const selected = [row('chat-alpha'), row('chat-beta')]
       if(!selected.every(el=>el?.querySelector('.chk'))) return 'missing selection checks'
+      if(document.querySelectorAll('.menu .mi-row').length!==2 || document.querySelector('.menu small')) return 'selector must list only the context, compact'
+      const input = document.querySelector('.menu .msearch input')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'chat-al'); input.dispatchEvent(new Event('input',{bubbles:true}))
+      await new Promise(r=>setTimeout(r,50))
+      if(document.querySelectorAll('.menu .mi-row').length!==2) return 'search must not filter folders'
       row('chat-beta').querySelector('[aria-label="Establecer como predeterminado"]').click()
       await until(()=>row('chat-beta')?.querySelector('[aria-label="Quitar predeterminado"]'))
       row('chat-beta').querySelector('[aria-label="Quitar predeterminado"]').click()
-      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
-      await new Promise(r=>setTimeout(r,50))
+      await escape()
       const mode = [...document.querySelectorAll('.selrow .sel.plain')].at(-1)
       mode.click()
       const menu = await until(()=>document.querySelector('.menu'))

@@ -42,6 +42,7 @@ function Items({ items, depth, onSub }: { items: MenuItem[]; depth: number; onSu
       <span className="txt">{it.label}{it.pill && <span className="pill2"><Icon n="info" s={11} />{it.pill.text}</span>}{it.sub && <small>{it.sub}</small>}</span>
       {it.tag && <span className="pill2" style={{ marginLeft: 0 }}>{it.tag}</span>}{it.info && <Icon n="info" s={14} style={{ color: 'var(--muted)' }} />}
       {it.pill?.link && <span className="plink">{it.pill.link}</span>}
+      {it.button && <span className="mbtn">{it.button}</span>}
       {(it.trail || it.kbd) && <span className="tr">{it.trail ?? it.kbd}</span>}
       {it.checked && <Icon n="check" s={16} className="chk" style={{ color: 'var(--toggle)' }} />}
       {it.toggle !== undefined && <span className={'tg' + (it.toggle ? ' on' : '')} style={{ width: 34, height: 20 }} />}

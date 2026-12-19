@@ -27,6 +27,8 @@ export interface ExecutionGrant {
   readonly createdAt: number
   /** Project grants: the command as the user saw it, for consulting and revoking. */
   readonly command?: string
+  /** Project grants: where it runs (also part of the signature). Unknown for grants saved before 2.8. */
+  readonly cwd?: string
 }
 
 const explicit = Symbol('explicit-user-grant')
@@ -40,6 +42,7 @@ export interface ExplicitGrant {
   readonly signature: string
   readonly fingerprint: string
   readonly command?: string
+  readonly cwd?: string
 }
 
 /** The only way to build the input of `add`. Call it from the handler that receives the user's explicit choice of a wider scope, and nowhere else. */
@@ -60,12 +63,12 @@ export interface GrantStore { all(): ExecutionGrant[]; put(grant: ExecutionGrant
 /** Project grants in CAS's database. */
 export function sqliteGrantStore(db: DatabaseSync): GrantStore {
   return {
-    all: () => db.prepare('SELECT id, folder_id AS folderId, identity, signature, fingerprint, command, created_at AS createdAt FROM command_permissions ORDER BY created_at, id').all()
-      .map(row => Object.freeze({ ...row, scope: 'project' as const }) as unknown as ExecutionGrant),
+    all: () => db.prepare('SELECT id, folder_id AS folderId, identity, signature, fingerprint, command, cwd, created_at AS createdAt FROM command_permissions ORDER BY created_at, id').all()
+      .map(({ cwd, ...row }) => Object.freeze({ ...row, ...(cwd ? { cwd } : {}), scope: 'project' as const }) as unknown as ExecutionGrant),
     put(grant) {
       db.prepare('DELETE FROM command_permissions WHERE folder_id = ? AND identity = ? AND signature = ?').run(grant.folderId, grant.identity, grant.signature)
-      db.prepare('INSERT INTO command_permissions (id, folder_id, identity, signature, fingerprint, command, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(grant.id, grant.folderId, grant.identity, grant.signature, grant.fingerprint, grant.command ?? '', grant.createdAt)
+      db.prepare('INSERT INTO command_permissions (id, folder_id, identity, signature, fingerprint, command, created_at, cwd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(grant.id, grant.folderId, grant.identity, grant.signature, grant.fingerprint, grant.command ?? '', grant.createdAt, grant.cwd ?? null)
     },
     remove(id) { db.prepare('DELETE FROM command_permissions WHERE id = ?').run(id) },
   }
@@ -86,10 +89,10 @@ export function executionGrants(now: () => number = Date.now, persistent?: () =>
     /** Stores an explicit grant. Anything that was not built by `explicitGrant` is refused. */
     add(request: ExplicitGrant): ExecutionGrant {
       if (!request || (request as { [explicit]?: unknown })[explicit] !== true) throw new Error('Las concesiones solo se crean por una elección explícita del usuario.')
-      const { scope, sessionId, workspaceId, folderId, identity, signature, fingerprint, command } = request
+      const { scope, sessionId, workspaceId, folderId, identity, signature, fingerprint, command, cwd } = request
       // The same run twice is one grant.
       drop(existing => existing.scope === scope && existing.sessionId === sessionId && existing.folderId === folderId && existing.signature === signature && (scope !== 'project' || existing.identity === identity))
-      const grant: ExecutionGrant = Object.freeze({ id: randomUUID(), scope, ...(sessionId ? { sessionId } : {}), ...(workspaceId ? { workspaceId } : {}), folderId, identity, signature, fingerprint, createdAt: now(), ...(command ? { command } : {}) })
+      const grant: ExecutionGrant = Object.freeze({ id: randomUUID(), scope, ...(sessionId ? { sessionId } : {}), ...(workspaceId ? { workspaceId } : {}), folderId, identity, signature, fingerprint, createdAt: now(), ...(command ? { command } : {}), ...(cwd ? { cwd } : {}) })
       if (scope === 'project') store?.put(grant)
       grants.set(grant.id, grant)
       return grant
@@ -114,9 +117,9 @@ export function executionGrants(now: () => number = Date.now, persistent?: () =>
     invalidateWorkspace(workspaceId: string) { drop(grant => grant.workspaceId === workspaceId) },
     clear() { grants.clear() },
     /** What is granted, without anything that could be replayed. */
-    list(): Array<Pick<ExecutionGrant, 'id' | 'scope' | 'folderId' | 'signature' | 'createdAt' | 'command'>> {
+    list(): Array<Pick<ExecutionGrant, 'id' | 'scope' | 'folderId' | 'signature' | 'createdAt' | 'command' | 'cwd'>> {
       load()
-      return [...grants.values()].map(({ id, scope, folderId, signature, createdAt, command }) => ({ id, scope, folderId, signature, createdAt, ...(command ? { command } : {}) }))
+      return [...grants.values()].map(({ id, scope, folderId, signature, createdAt, command, cwd }) => ({ id, scope, folderId, signature, createdAt, ...(command ? { command } : {}), ...(cwd ? { cwd } : {}) }))
     },
   }
 }

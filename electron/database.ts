@@ -175,6 +175,8 @@ const migrations = [
     UNIQUE (folder_id, identity, signature)
   ) STRICT;
   `,
+  // Permisos 2.8: the working directory of a saved command, to show it. Added by code (ALTER has no IF NOT EXISTS); older rows keep it unknown.
+  '',
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
@@ -200,6 +202,7 @@ export function openDatabase(profile: string) {
         db.exec(migrations[index])
         if (index === 3) migrateWorkspaces(db)
         if (index === 4) repairWorkspaceFolderLinks(db)
+        if (index === 13 && !db.prepare('PRAGMA table_info(command_permissions)').all().some(column => column.name === 'cwd')) db.exec('ALTER TABLE command_permissions ADD COLUMN cwd TEXT')
         db.exec('PRAGMA user_version = ' + (index + 1))
       })
     }

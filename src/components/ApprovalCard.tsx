@@ -3,6 +3,7 @@ import { MAX_APPROVAL_NOTE_CHARS, type ApprovalDecision, type ChatApproval } fro
 import { Icon } from '../icons'
 import { getState, setPref, useS } from '../store'
 import './approval-card.css'
+import './execution-status.css'
 
 /** Splits an absolute path into the folder (with its separator) and the file name. */
 const split = (value: string) => { const at = Math.max(value.lastIndexOf('\\'), value.lastIndexOf('/')); return { folder: value.slice(0, at + 1), name: value.slice(at + 1) } }
@@ -93,6 +94,17 @@ export function ApprovalCard({ approval, decide }: { approval: ChatApproval; dec
       </div>}
     </div>
   </div>
+}
+
+/** What is waiting for authorization, above its card. A command without a description from the model shows no line: none is made up. */
+export function PendingActivity({ approval }: { approval: ChatApproval }) {
+  const [open, setOpen] = useState(false)
+  const command = approval.tool === 'powershell'
+  const target = command ? approval.requestedCommand ?? '' : approval.preview?.path ?? approval.requestedPath ?? ''
+  if (command && !approval.description) return null
+  return <div><button className="line apc-denied" aria-expanded={open} onClick={() => setOpen(!open)}>
+    {command ? <><span className="exec-mark" data-active aria-hidden />{approval.description}</> : <>{approval.tool === 'edit' ? 'Editando' : 'Escribiendo'}<span className="apc-f">{split(target).name}</span></>}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>
+    {open && <div className="lineb">{target}</div>}</div>
 }
 
 /** The record of a denied file operation in the transcript. */
