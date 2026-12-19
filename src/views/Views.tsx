@@ -173,7 +173,7 @@ export function ConvView({ id }: { id: string }) {
           {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
           {response ? response.text : (m.blocks[0] as any).text}</div> :
         <div key={m.id} className="am">
-          {live ? assistantBlocks.map(block => block.kind === 'denied' ? <DeniedOperation key={block.index} tool={block.tool} path={block.path} description={block.description} />
+          {live ? assistantBlocks.map(block => block.kind === 'denied' ? <DeniedOperation key={block.index} tool={block.tool} path={block.path} description={block.description} interrupted={block.interrupted} />
             : block.kind === 'reasoning'
             ? <ReasoningBlock key={block.index} text={block.text} durationMs={block.durationMs}
                 receiving={streaming && !!block.receiving && chat.execution?.phase === 'reasoning'} />

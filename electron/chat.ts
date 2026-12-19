@@ -12,6 +12,8 @@ import type { Repositories } from './repositories'
 import { decidePowerShell, PLAN_BLOCK_REASON } from './permission-policy'
 import { branchGuard } from './branch-guard'
 import { validChatRequest } from './chat-ipc'
+import { setTimeout as delay } from 'node:timers/promises'
+import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
 import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
@@ -37,6 +39,9 @@ function generationError(error: unknown): string {
   return 'El proveedor no pudo completar la respuesta.'
 }
 
+/** How long a failed command waits before its result is taken as confirmed. */
+const FAILURE_CONFIRM_MS = 1500
+
 export function chatService(
   profile: string, repo: Repositories, resolveModel: ModelResolver, sendDelta: (delta: ChatDelta) => void,
   execution?: { prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void>
@@ -49,10 +54,12 @@ export function chatService(
   // Display-only measurements. Pi remains the source of message content and branch order.
   const timings = new Map<string, Map<string, ReadonlyMap<number, number>>>()
   const mutationSince = (manager: SessionManager, user: string) => {
+    const open = new Set(unresolved(manager).map(operation => operation.entryId))
     const descendants = new Set([user])
     for (const entry of manager.getEntries()) {
       if (!entry.parentId || !descendants.has(entry.parentId)) continue
       descendants.add(entry.id)
+      if (open.has(entry.id)) return true
       if (entry.type === 'message' && entry.message.role === 'toolResult' && ['write', 'edit', 'powershell'].includes(entry.message.toolName)) return true
     }
     return false
@@ -102,6 +109,14 @@ export function chatService(
     let manager: SessionManager | undefined
     let prepared: Awaited<ReturnType<NonNullable<typeof execution>['prepare']>> | undefined
     let unsubscribe: (() => void) | undefined
+    /** E4.4.6: operations the model asked for in this run, and those that started or were refused. */
+    const asked = new Set<string>(), started = new Set<string>(), blocked = new Set<string>()
+    /** After a stop, what never started is recorded as such before the transcript is read back. */
+    const markSkipped = () => {
+      if (!manager || kind !== 'code' || !run.controller.signal.aborted) return
+      skipOperations(manager, [...asked].filter(id => !started.has(id) && !blocked.has(id)))
+      asked.clear()
+    }
     let timedOut = false
     let providerMessage: string | undefined
     let outputLimit = false
@@ -197,6 +212,11 @@ export function chatService(
       if (uploads?.images.length) settingsManager.setImageAutoResize(false)
       const empty = () => ({ diagnostics: [], skills: [], prompts: [], themes: [] })
       const extensions = { extensions: [], errors: [], runtime: createExtensionRuntime() }
+      if (kind === 'code' && prepared) {
+        // The model is told what really happened to interrupted operations before it continues, on whatever branch this turn goes.
+        prepareRecovery(manager)
+        beginTrackedRun(manager)
+      }
       const { session } = await createAgentSession({
         cwd: prepared?.cwd ?? root, agentDir: root, sessionManager: manager, settingsManager,
         modelRuntime: resolution.runtime as ModelRuntime, model: resolution.model, thinkingLevel: resolution.level,
@@ -213,6 +233,10 @@ export function chatService(
       if (session.getActiveToolNames().length !== tools.length || session.getActiveToolNames().some(name => !tools.some(tool => tool.name === name))) throw new Error('Unexpected Chat tools')
       /** True from a denial with a note until Pi delivers it to the model. */
       let redirected = false
+      /** E4.4.6: what this run knows about each operation that can change something, by call id. */
+      const inFlight = new Map<string, { targets: string[]; readonly: boolean; covers: string[] }>()
+      const verifyFirst = new Set<string>()
+      let inspected = false
       if (prepared) {
         const destination = prepared.destination
         const resolvedModel = resolution.model
@@ -226,11 +250,27 @@ export function chatService(
         const guard = branchGuard()
         const nativeAfter = session.agent.afterToolCall
         session.agent.afterToolCall = async (context, signal) => {
+          const flight = inFlight.get(context.toolCall.id)
+          if (flight) {
+            inFlight.delete(context.toolCall.id)
+            const unreported = prepared!.commands.wasInterrupted(context.toolCall.id)
+            // Ending CAS from the Task Manager kills the processes one by one: a command can seem to fail just before CAS itself ends. A failed
+            // command that could change something waits before its result counts, so that case is left without an end mark.
+            if (!unreported && context.isError && !flight.readonly && context.toolCall.name === 'powershell') {
+              await delay(FAILURE_CONFIRM_MS, undefined, { signal: AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]) }).catch(() => {})
+            }
+            const cut = unreported || run.controller.signal.aborted || !!signal?.aborted
+            if (!cut) {
+              endOperation(manager!, context.toolCall.id)
+              resolveOperations(manager!, flight.covers)
+              if (flight.readonly && !context.isError) inspected = true
+            }
+          } else if (!context.isError && ['read', 'ls', 'find'].includes(context.toolCall.name)) inspected = true
           const command = context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
           guard.settle(context.toolCall.name, command, context.isError)
           return nativeAfter?.(context, signal)
         }
-        session.agent.beforeToolCall = async (context, signal) => {
+        const policyCheck: NonNullable<typeof session.agent.beforeToolCall> = async (context, signal) => {
           const prior = await nativeBefore?.(context, signal)
           if (prior?.block) return prior
           const name = context.toolCall.name
@@ -255,10 +295,12 @@ export function chatService(
           let runBefore: string | undefined
           let always: 'edits' | 'project' | undefined = name === 'write' || name === 'edit' ? 'edits' : undefined
           let remember: (() => void) | undefined
+          let readonlyCommand = false
           if (kind === 'code' && name === 'powershell') {
             const operation = await prepared!.commands.operation(commandText, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
             const policy = decidePowerShell(mode, operation.class, { granted: operation.granted === true, verified: operation.verified === true, saved: operation.saved === true })
             if (policy.decision === 'block') return { block: true, reason: policy.reason ?? 'Operación no permitida.' }
+            readonlyCommand = operation.class === 'R'
             askCommand = policy.decision === 'ask'
             // "Permitir siempre": a command that is a verified edit switches the session, any other one is saved for the project.
             if (operation.class !== 'R' && decidePowerShell('Aceptar ediciones', operation.class).decision === 'allow') always = 'edits'
@@ -266,9 +308,37 @@ export function chatService(
             // Permisos 2.4: a one-time authorization of a test or build is for the run as it was defined when the user was asked.
             if (operation.class === 'T') runBefore = operation.run?.fingerprint
           }
+          // E4.4.6: an operation that shares a target with one whose result was never confirmed is asked again, whatever the mode or the saved permissions.
+          let repeats: Operation[] = []
+          const covers: string[] = []
+          if (kind === 'code' && (name === 'write' || name === 'edit' || name === 'powershell')) {
+            const args = context.args as { path?: unknown; command?: unknown }
+            const value = name === 'powershell' ? args.command : args.path
+            const targets = typeof value === 'string' && !readonlyCommand ? await prepared!.commands.targets(name, value, signal) : []
+            if (targets.length) {
+              for (const operation of unresolved(manager!)) {
+                const known = operation.targets.length ? operation.targets : await prepared!.commands.targets(operation.tool, operation.path, signal)
+                if (!sameTargets(targets, known)) continue
+                repeats.push(operation)
+                // It stops being protected only when a finished run covers everything it touched.
+                if (known.every(target => targets.includes(target))) covers.push(operation.key)
+              }
+            }
+            inFlight.set(context.toolCall.id, { targets, readonly: readonlyCommand, covers })
+            if (repeats.length) {
+              // The real state is looked at first, when anything has been readable in this run.
+              if (!inspected && !verifyFirst.has(targets[0]!)) {
+                verifyFirst.add(targets[0]!)
+                return { block: true, reason: 'Una operación igual quedó sin resultado confirmado. Verificá primero el estado real con operaciones de lectura y, si todavía hace falta, volvé a proponerla para que el usuario la autorice.' }
+              }
+              always = undefined
+              remember = undefined
+              if (name === 'powershell') askCommand = true
+            }
+          }
           // Manual: verified reads run without asking (the native read tools here, PowerShell by its class above), in Chat and in Code; everything else asks.
           const manualAsk = mode === 'Manual' && !['read', 'ls', 'find', 'powershell'].includes(name)
-          if (manualAsk || askCommand) {
+          if (manualAsk || askCommand || repeats.length) {
             setPhase('authorization')
             const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
               ? context.args.path : undefined
@@ -284,6 +354,7 @@ export function chatService(
             if (commitBefore.commit && always === 'project') always = undefined
             const described = name === 'powershell' && context.args && typeof context.args === 'object' && 'description' in context.args && typeof context.args.description === 'string'
               ? context.args.description.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+            const shown = repeats.length && name === 'powershell' ? ('Repite una operación sin resultado confirmado' + (described ? ' · ' + described : '')) : described
             const token = randomUUID()
             const decision = await new Promise<ApprovalDecision>(resolve => {
               const finish = (answer: ApprovalDecision) => {
@@ -308,15 +379,17 @@ export function chatService(
                   if (next === 'Plan') answer = { accept: false, blocked: PLAN_BLOCK_REASON }
                   else if (next !== 'Manual') answer = { accept: true }
                 }
+                // Changing the mode never answers for an unconfirmed operation; it can only block it.
+                if (repeats.length && answer?.accept) return
                 if (answer && mode === next && run.approval?.token === token) finish(answer)
               }
-              const automatic = kind === 'code' && mode !== 'Automático'
+              const automatic = kind === 'code' && mode !== 'Automático' && !repeats.length
               run.approval = { token, tool: name, always, automatic, finish, reevaluate }
               watchdog.hold('approval:' + token)
               run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
               signal?.addEventListener('abort', cancelApproval, { once: true })
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
-              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(described ? { description: described } : {}), ...(always ? { always } : {}), automatic } })
+              else sendDelta({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(shown ? { description: shown } : {}), ...(always ? { always } : {}), automatic } })
             })
             const blocked = (decision as { blocked?: string }).blocked
             if (blocked) return { block: true, reason: blocked }
@@ -357,6 +430,16 @@ export function chatService(
             setPhase('tools')
           }
           return prior
+        }
+        // The start mark is written here, after every check and authorization and right before Pi runs the tool.
+        session.agent.beforeToolCall = async (context, signal) => {
+          const result = await policyCheck(context, signal)
+          const stopped = run.controller.signal.aborted || !!signal?.aborted
+          const operation = inFlight.get(context.toolCall.id)
+          if (result?.block) { inFlight.delete(context.toolCall.id); if (!stopped) blocked.add(context.toolCall.id) }
+          else if (operation && !stopped) { startOperation(manager!, context.toolCall.id, operation.targets, operation.readonly); started.add(context.toolCall.id) }
+          else inFlight.delete(context.toolCall.id)
+          return result
         }
       }
       // Record an explicit selection when an existing session changes model.
@@ -410,6 +493,7 @@ export function chatService(
           for (const index of thinkingStarts.keys()) endThinking(index, now)
           providerMessage = event.message.stopReason === 'error' ? event.message.errorMessage ?? '' : undefined
           outputLimit = event.message.stopReason === 'length'
+          for (const block of event.message.content) if (block.type === 'toolCall' && (block.name === 'write' || block.name === 'edit' || block.name === 'powershell')) asked.add(block.id)
           receivedText = !!messageText(event.message.content).trim()
         }
         if (run.controller.signal.aborted) return
@@ -486,7 +570,7 @@ export function chatService(
         }
         await session.prompt(uploads?.text ?? text, { expandPromptTemplates: false, images: uploads?.images })
       }
-      if (run.controller.signal.aborted) return complete(stopped())
+      if (run.controller.signal.aborted) { markSkipped(); return complete(stopped()) }
       if (providerMessage !== undefined) return complete({ error: generationError(providerMessage) })
       if (outputLimit) return complete({ error: 'La respuesta alcanzó el límite de salida del modelo.' })
       if (!receivedText) return complete({ error: 'El modelo no devolvió texto.' })
@@ -494,10 +578,12 @@ export function chatService(
       titles.schedule(manager, resolution.runtime, resolution.model, messagesFor(manager).find(message => message.role === 'user')?.text ?? text)
       return reply
     } catch (error) {
+      markSkipped()
       if (manager && retryEntry && previousLeaf) finishRetry(manager, previousLeaf)
       return { ...(run.controller.signal.aborted ? stopped() : { error: error instanceof AttachmentError ? error.message : generationError(error) }),
         ...(manager ? { messages: messagesFor(manager) } : {}) }
     } finally {
+      markSkipped()
       watchdog.stop()
       unsubscribe?.()
       run.controller.signal.removeEventListener('abort', cancel)
