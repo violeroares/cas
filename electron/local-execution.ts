@@ -1,3 +1,6 @@
+import path from 'node:path'
+import { classifyOperation, type OperationScope } from './operation-classifier'
+import { gitMetadataGuard } from './git-metadata'
 import { contextDestination } from './context-destination'
 import { defineTool } from '@earendil-works/pi-coding-agent'
 import { LOCAL_ENVIRONMENT_ID, type ExecutionSelection, type WorkspaceSelection } from '../src/environment-contract'
@@ -32,7 +35,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         stillActive()
         // E4.4.3: the effective directory of every selected folder. Local sessions keep their scopes; a session linked to a CAS worktree gets the
         // equivalent directories inside it, and an unusable worktree stops the run instead of falling back to the original repository.
-        const { scopes: effective, shield } = await effectiveScopes(sessionId, bound, options.worktrees?.())
+        const { scopes: effective, shield } = await effectiveScopes(sessionId, bound, options.worktrees?.(), roots => gitMetadataGuard(roots, protection))
         stillActive()
         const scopes = effective.map(scope => Object.freeze({ ...scope, async verify() {
           stillActive()
@@ -49,7 +52,14 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         const tools = [defineTool({ ...read, defaultActive: false }), defineTool({ ...write, defaultActive: false }),
           defineTool({ ...edit, defaultActive: false }), defineTool({ ...ls, defaultActive: false }),
           defineTool({ ...find, defaultActive: false }), defineTool({ ...shell, defaultActive: false })] as const
-        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal) }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
+        const operationScope: OperationScope = {
+          cwd: files.cwd, roots: scopes.map(scope => scope.root.path),
+          reserved: target => { try { return shield.blocked(target) || shield.protectedForWrite(target) || protection.protectedPath(target) } catch { return true } },
+          readOnly: { isProtected: value => { try { return protection.protectedPath(path.resolve(files.cwd, value)) } catch { return true } }, sameDirectory: value => !!value && !/[*?[\]]/.test(value) && path.resolve(files.cwd, value).toLowerCase() === path.resolve(files.cwd).toLowerCase() },
+        }
+        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
+          /** Permisos 2.1: what the command would do (class and file effects), from the real parser and the effective environment. Computed; no decision uses it yet. */
+          classify: async (command: string, signal?: AbortSignal) => classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope) }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)
         throw error

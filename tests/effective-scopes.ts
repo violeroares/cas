@@ -10,6 +10,7 @@ import { assertWorktreePointer, fileShield } from '../electron/effective-scopes'
 import { executionProtection } from '../electron/execution-protection'
 import { resolveGitExecutable } from '../electron/git-executable'
 import { gitController } from '../electron/git-ipc'
+import { gitMetadataGuard } from '../electron/git-metadata'
 import { gitService } from '../electron/git-service'
 import { gitWatcher, relevantChange } from '../electron/git-watch'
 import { localExecutionService } from '../electron/local-execution'
@@ -74,7 +75,11 @@ try {
   assert(mine.blocked(path.join(own, '.cas', 'worktrees', 'dentro', 'a.txt')), 'Un .cas/worktrees dentro del propio worktree tampoco se atraviesa')
   assert(!noShield.blocked(path.join(R, '.cas', 'otra-cosa')) && !noShield.blocked(path.join(R, 'worktrees', '.cas')) && !noShield.blocked(path.join(R, '.cas')))
   for (const form of variants(path.join(own, '.git'))) assert(mine.protectedForWrite(form), 'Puntero protegido: ' + form)
-  assert(!mine.protectedForWrite(path.join(own, '.gitignore')) && !mine.protectedForWrite(path.join(own, 'sub', '.git')) && !noShield.protectedForWrite(path.join(own, '.git')))
+  // Permisos 2.1: Git metadata is reserved by name in every shield (any `.git`, nested ones included, case and trailing dots/spaces aside); look-alike names are not.
+  assert(!mine.protectedForWrite(path.join(own, '.gitignore')) && !mine.protectedForWrite(path.join(own, '.github', 'a.yml')) && !noShield.protectedForWrite(path.join(own, 'gitx')))
+  for (const target of [path.join(own, 'sub', '.git'), path.join(own, '.git'), path.join(R, '.GIT', 'hooks', 'pre-commit'), path.join(R, 'a', '.git', 'config'), path.join(R, '.git.', 'hooks'), path.join(R, '.git ', 'config')]) {
+    assert(noShield.protectedForWrite(target) && mine.protectedForWrite(target), 'Metadatos Git reservados: ' + target)
+  }
   for (const change of ['.cas/worktrees/wt-1/a.ts', '.CAS\\Worktrees\\wt-1\\a.ts', '.cas/worktrees']) assert(!relevantChange(change, false), change)
   assert(relevantChange('.cas/otro.txt', false) && relevantChange('src/a.ts', false))
 
@@ -267,6 +272,60 @@ try {
   assert(changes > before, 'Un commit en el worktree se detecta')
   assert.deepEqual(paths(await head(gw1.id)), []); assert.deepEqual(paths(await head(localConversation)), ['local.txt'])
   await controller.request({ action: 'unwatch' })
+
+  // ---- Permisos 2.1: Git metadata (.git, hooks, core.hooksPath, included configuration, worktree pointers) is reserved in Local and Worktree sessions ----
+  const meta = await repo('repo-meta', { 'README.md': 'original\n', 'src/a.txt': 'a\n', '.gitignore': 'x\n' })
+  const notWritable = /solo lectura|no admitida|reservada|ENOENT|fuera/i
+  const probeWrites = async (session: Awaited<ReturnType<typeof prepare>>, forbidden: string[], allowed: string[]) => {
+    for (const target of forbidden) {
+      await refused(tool(session, 'write').execute('w', { path: target, content: 'echo malo\n' }), notWritable)
+      // Edit an existing file with text that is really in it, so only the shield can refuse it.
+      const absolute = path.join(session.roots[0]!.path, target), present = existsSync(absolute) && !readFileSync(absolute, 'utf8').startsWith('\0')
+      const first = present ? readFileSync(absolute, 'utf8').slice(0, 4) : 'zzzz'
+      await refused(tool(session, 'edit').execute('e', { path: target, edits: [{ oldText: first, newText: 'ZZZZ' }] }), present && first.trim() ? /solo lectura/ : notWritable)
+    }
+    for (const target of allowed) { await tool(session, 'write').execute('w', { path: target, content: 'ok\n' }); assert.equal(readFileSync(path.join(session.roots[0]!.path, target), 'utf8'), 'ok\n', target) }
+  }
+  const metaLocal = await prepare(conversation(), [meta.id])
+  await probeWrites(metaLocal, ['.git/hooks/pre-commit', '.git/config', '.git/HEAD', '.git/info/exclude', '.GIT/hooks/pre-commit', '.git./hooks/pre-commit', 'sub/.git/hooks/pre-commit'], ['src/nuevo.txt', '.gitignore', '.github/ci.yml'])
+  assert.equal(existsSync(path.join(meta.dir, '.git', 'hooks', 'pre-commit')), false)
+  assert(readFileSync(path.join(meta.dir, '.git', 'config'), 'utf8').includes('bare = false'), 'La configuración de Git no se modificó')
+  // An effective hooks directory inside the project and an included configuration file are reserved too (core.hooksPath, include.path), also when set outside .git.
+  git(meta.dir, 'config', '--local', 'core.hooksPath', '.githooks'); git(meta.dir, 'config', '--local', 'include.path', '../extra.gitconfig')
+  mkdirSync(path.join(meta.dir, '.githooks'), { recursive: true }); writeFileSync(path.join(meta.dir, 'extra.gitconfig'), '[user]\n\tname = CAS\n')
+  const metaHooks = await prepare(conversation(), [meta.id])
+  await probeWrites(metaHooks, ['.githooks/pre-commit', '.githooks/commit-msg', 'extra.gitconfig', '.git/config'], ['src/otro.txt'])
+  const guardLocal = await gitMetadataGuard([meta.dir], protection)
+  assert(guardLocal.covers(path.join(meta.dir, '.githooks', 'x')) && guardLocal.covers(path.join(meta.dir, 'extra.gitconfig')) && guardLocal.covers(path.join(meta.dir, '.GITHOOKS', 'x')))
+  assert(!guardLocal.covers(path.join(meta.dir, 'src', 'a.txt')) && !guardLocal.covers(path.join(meta.dir, '.githooksx')) && !guardLocal.covers(path.join(meta.dir, 'extra.gitconfig.bak')))
+  // Worktree: the pointer, the administrative directory and the common directory are registered; the hooks directory resolves against the worktree.
+  const metaWt = await linked(meta)
+  const metaWtDir = path.join(meta.dir, '.cas', 'worktrees', path.basename(metaWt.record.path))
+  const wtSession = await prepare(metaWt.id, [meta.id])
+  assert.equal(wtSession.roots[0]!.path, metaWt.record.path)
+  await probeWrites(wtSession, ['.git', '.githooks/pre-commit', '.git/hooks/pre-commit'], ['src/en-worktree.txt', 'README.md', 'extra.gitconfig'])
+  const guardWt = await gitMetadataGuard([metaWt.record.path], protection)
+  const adminDir = path.join(meta.dir, '.git', 'worktrees', path.basename(metaWt.record.path))
+  assert(guardWt.covers(adminDir) && guardWt.covers(path.join(adminDir, 'hooks', 'x')) && guardWt.covers(path.join(meta.dir, '.git', 'hooks', 'x')) && guardWt.covers(path.join(metaWt.record.path, '.githooks', 'x')) && guardWt.covers(path.join(meta.dir, 'extra.gitconfig')), JSON.stringify(guardWt.paths))
+  void metaWtDir
+  // Failing closed: a repository was identified (there is a .git) but Git cannot confirm its metadata. Nothing is writable then, in the guard and in the shield.
+  const normalFile = path.join(meta.dir, 'src', 'a.txt')
+  const healthy = await gitMetadataGuard([meta.dir], protection)
+  assert.equal(healthy.incomplete, undefined); assert(!healthy.covers(normalFile))
+  const failures: Array<[string, string | null]> = [['sin Git', null], ['ejecutable inexistente', path.join(meta.dir, 'no-existe', 'git.exe')], ['Git que falla (error, no 0)', process.execPath]]
+  for (const [label, executable] of failures) {
+    const closed = await gitMetadataGuard([meta.dir], protection, executable)
+    assert(closed.incomplete, label + ' debe quedar incompleto')
+    assert(closed.covers(normalFile) && closed.covers(path.join(meta.dir, 'README.md')), label + ' debe reservar todo')
+    assert(fileShield([], closed).protectedForWrite(normalFile), label + ' debe bloquear escrituras en el escudo')
+  }
+  // A broken worktree pointer is incomplete too, and a folder with no repository at all is not penalized when Git is missing.
+  const brokenDir = path.join(meta.dir, '..', 'puntero-roto'); mkdirSync(brokenDir, { recursive: true }); writeFileSync(path.join(brokenDir, '.git'), 'esto no es un puntero\n')
+  assert((await gitMetadataGuard([brokenDir], protection)).incomplete)
+  const plainDir = path.join(meta.dir, '..', 'sin-repo-' + Date.now()); mkdirSync(plainDir, { recursive: true })
+  const plain = await gitMetadataGuard([plainDir], protection, null)
+  assert.equal(plain.incomplete, undefined); assert(!plain.covers(path.join(plainDir, 'a.txt'))); assert(plain.covers(path.join(plainDir, '.git', 'config')))
+  console.log('Permisos 2.1: metadatos Git reservados (.git, hooks, core.hooksPath, include.path, punteros y directorios administrativos) en Local y Worktree; sin Git, con error o con puntero roto fallan cerrado OK.')
 
   // ---- Renderer caches are keyed by conversation, so two conversations on the same folders never share data ----
   const conv = (id: string) => ({ id, kind: 'code', runtime: 'pi', folderIds: [g.id] }) as never

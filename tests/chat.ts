@@ -391,16 +391,25 @@ async function main() {
         await code.request({ action: 'approve', id: longId, token: longApproval!.token, accept: false })
         await longRun
         // E4.3.4: Automático asks for any git command not verified read-only, and still runs everything else without asking.
+        // Waits for the real outcome of a run: its authorization request, or the end of the run when none is made. There is no fixed window: a slow machine
+        // only delays the answer. If neither happens within the limit the run is stopped and the test fails with an error instead of hanging.
+        const approvalOf = async (id: string, run: Promise<unknown>, label: string, limitMs = 60000) => {
+          let settled = false
+          void run.then(() => { settled = true }, () => { settled = true })
+          const deadline = Date.now() + limitMs
+          for (;;) {
+            const event = chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1)
+            if (event?.kind === 'approval') return event.approval
+            if (settled) return undefined
+            if (Date.now() > deadline) { await code.request({ action: 'stop', id }).catch(() => undefined); throw new Error('Ni la autorización ni el fin de la ejecución llegaron en ' + limitMs + ' ms: ' + label) }
+            await new Promise(resolve => setTimeout(resolve, 20))
+          }
+        }
         const autoApproval = async (command: string, accept: boolean, after: typeof fixtureCalls = [], between?: () => void) => {
           const id = randomUUID()
           fixtureCalls = [{ name: 'powershell', args: { command } }, ...after]
           const run = code.request({ ...value, id, scope: { ...codeScope, mode: 'Automático' } })
-          let found: typeof approval
-          for (let i = 0; i < 40 && !found; i++) {
-            const event = chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1)
-            if (event?.kind === 'approval') found = event.approval
-            if (!found) await new Promise(resolve => setTimeout(resolve, 20))
-          }
+          const found = await approvalOf(id, run, command)
           if (found) { between?.(); await code.request({ action: 'approve', id, token: found.token, accept }) }
           await run
           return found
@@ -527,12 +536,7 @@ async function main() {
         const runIn = async (command: string, scopeValue: typeof twoFolders, accept = true) => {
           const id = randomUUID(); fixtureCalls = [{ name: 'powershell', args: { command } }]
           const run = code.request({ ...value, id, scope: scopeValue })
-          let found: typeof approval
-          for (let i = 0; i < 40 && !found; i++) {
-            const event = chatDelta.filter(delta => delta.id === id && delta.kind === 'approval').at(-1)
-            if (event?.kind === 'approval') found = event.approval
-            if (!found) await new Promise(resolve => setTimeout(resolve, 20))
-          }
+          const found = await approvalOf(id, run, command)
           if (found) await code.request({ action: 'approve', id, token: found.token, accept })
           await run
           return found

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { getPowerShellConfig } from '@earendil-works/pi-coding-agent'
 import { toolEnvironment, type ExecutionProtection } from './execution-protection'
 import { classifyGitArguments, mentionsGit, repositoryAllowsAgentRead } from './git-read-policy'
+import { OPERATION_KNOWN_NAMES } from './operation-commands'
 import { COMMIT_FORM, commitArgumentsProblem, commitHeadSnapshot, commitStateProblem } from './git-commit-policy'
 
 /**
@@ -21,7 +22,7 @@ export interface ParsedCommand {
 }
 /** Property reads (`(Get-Location).Path`) and redirections found in the tree, reported by the parser process. Absent in trees that have neither. */
 export interface ParsedMember { invoke: boolean; static: boolean; name: string | null; target: string }
-export interface ParsedRedirect { file: boolean; target: string | null }
+export interface ParsedRedirect { file: boolean; target: string | null; /** The literal path when the target is a plain string constant. */ value?: string | null; append?: boolean; stream?: string }
 export interface ParsedPowerShell { errors: number; types: string[]; commands: ParsedCommand[]; text?: string; members?: ParsedMember[]; redirects?: ParsedRedirect[] }
 /** What only the caller knows: whether a path names the folder the command already runs in. */
 export interface ReadOnlyContext { sameDirectory?: (value: string) => boolean }
@@ -53,7 +54,7 @@ const byName = new Map<string, CommandPolicy>()
 for (const policy of POLICIES) byName.set(policy.canonical.toLowerCase(), policy)
 const policyFor = (name: string) => byName.get((ALIASES[name.toLowerCase()] ?? name).toLowerCase())
 /** Names whose effective resolution the parser process verifies. Nothing else is looked up, so no module is auto-loaded. */
-export const knownCommandNames = [...byName.keys(), ...Object.keys(ALIASES), 'git']
+export const knownCommandNames = [...byName.keys(), ...Object.keys(ALIASES), 'git', ...OPERATION_KNOWN_NAMES]
 
 // Only syntax with no side effects and no code blocks: no assignments, redirections, method calls, types,
 // script blocks, sub-expressions, functions, hashtables or loops. Nested commands are classified separately.
@@ -65,7 +66,7 @@ const ALLOWED_NODE_TYPES = new Set(['ScriptBlockAst', 'NamedBlockAst', 'Pipeline
 const SAFE_PROPERTIES = new Set(['path', 'name', 'fullname', 'length', 'count', 'basename', 'extension'])
 
 /** Arguments exactly as git receives them, or null when any element could be expanded, evaluated or reinterpreted by PowerShell. */
-function gitArguments(command: ParsedCommand): string[] | null {
+export function gitArguments(command: ParsedCommand): string[] | null {
   const args: string[] = []
   for (const element of command.elements) {
     if (element.k === 'p') {
@@ -191,7 +192,7 @@ try {
        name = $(if ($_.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$_.Member.Value } else { $null }); target = $_.Expression.GetType().Name }
   })
   $redirects = @($nodes | Where-Object { $_ -is [System.Management.Automation.Language.RedirectionAst] } | ForEach-Object {
-    if ($_ -is [System.Management.Automation.Language.FileRedirectionAst]) { @{ file = $true; target = $_.Location.Extent.Text } } else { @{ file = $false; target = $null } }
+    if ($_ -is [System.Management.Automation.Language.FileRedirectionAst]) { @{ file = $true; target = $_.Location.Extent.Text; value = $(if ($_.Location -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$_.Location.Value } else { $null }); append = [bool]$_.Append; stream = [string]$_.FromStream } } else { @{ file = $false; target = $null } }
   })
   @{ errors = @($errors).Count; types = $types; commands = $commands; text = $text; members = $members; redirects = $redirects } | ConvertTo-Json -Compress -Depth 8
 } catch { @{ error = [string]$_ } | ConvertTo-Json -Compress }
@@ -293,6 +294,8 @@ export function powerShellClassifier(protection: ExecutionProtection, timeoutMs 
         return snapshot === undefined ? { commit: true } : { commit: true, snapshot }
       } catch { return { commit: true } }
     },
+    /** The syntax tree of a command, from PowerShell's own parser (nothing is executed). Undefined when it cannot be verified. */
+    parseCommand(command: string, sessionId: string, signal?: AbortSignal) { return parse(command, sessionId, signal) },
     close(sessionId: string) { for (const [child, id] of children) if (id === sessionId) child.kill() },
     shutdown() { closed = true; for (const child of children.keys()) child.kill() },
   }
