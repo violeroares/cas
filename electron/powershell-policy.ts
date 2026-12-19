@@ -3,7 +3,7 @@ import path from 'node:path'
 import { getPowerShellConfig } from '@earendil-works/pi-coding-agent'
 import { toolEnvironment, type ExecutionProtection } from './execution-protection'
 import { classifyGitArguments, mentionsGit, repositoryAllowsAgentRead } from './git-read-policy'
-import { COMMIT_FORM, commitArgumentsProblem, commitStateProblem } from './git-commit-policy'
+import { COMMIT_FORM, commitArgumentsProblem, commitHeadSnapshot, commitStateProblem } from './git-commit-policy'
 
 /**
  * Conservative read-only classification of PowerShell commands for "Aceptar ediciones".
@@ -247,6 +247,21 @@ export function powerShellClassifier(protection: ExecutionProtection, timeoutMs 
         if (!git.resolved?.source || inside(git.resolved.source)) return 'El ejecutable de Git no es confiable. ' + COMMIT_FORM
         return await commitStateProblem(protection, cwd, signal, git.resolved.source)
       } catch { return 'No se pudo verificar el comando del commit. ' + COMMIT_FORM }
+    },
+    /**
+     * E4.4.5: for a command that is an accepted `git commit`, the working tree identity, HEAD reference and commit it would act on (`snapshot`, undefined when it
+     * cannot be verified). `commit: false` for anything else. Compared before and after the user's authorization.
+     */
+    async commitHead(command: string, cwd: string, sessionId: string, signal?: AbortSignal): Promise<{ commit: boolean; snapshot?: string }> {
+      try {
+        if (!mentionsGit(command) || !/commit/i.test(command)) return { commit: false }
+        const parsed = await parse(command, sessionId, signal)
+        const git = parsed?.commands.find(item => item.name?.toLowerCase() === 'git')
+        if (!parsed || !git || commitProblem(parsed, command) || gitArguments(git)?.[0] !== 'commit') return { commit: false }
+        if (!git.resolved?.source) return { commit: true }
+        const snapshot = await commitHeadSnapshot(protection, cwd, signal, git.resolved.source)
+        return snapshot === undefined ? { commit: true } : { commit: true, snapshot }
+      } catch { return { commit: true } }
     },
     close(sessionId: string) { for (const [child, id] of children) if (id === sessionId) child.kill() },
     shutdown() { closed = true; for (const child of children.keys()) child.kill() },

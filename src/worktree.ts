@@ -79,8 +79,8 @@ export async function openWorktree(conversationId: string, target: WorktreeOpenT
 }
 
 /** Plain-language summary of a linked session's worktree, for tooltips: the real active branch next to the base and the one CAS registered. */
-export function worktreeTooltip(info: Extract<WorktreeDescription, { linked: true }>, active: string | undefined): string {
-  const lines = ['Worktree de CAS', 'Rama activa: ' + (active ?? 'desconocida'), 'Rama base: ' + info.baseRef + (info.baseCommit ? ' (' + info.baseCommit.slice(0, 7) + ')' : ''), 'Rama registrada: ' + info.branch, 'Ruta: ' + info.path]
+export function worktreeTooltip(info: Extract<WorktreeDescription, { linked: true }>, active: string | undefined, detachedCommit?: string): string {
+  const lines = ['Worktree de CAS', detachedCommit ? 'HEAD desacoplado en ' + detachedCommit.slice(0, 7) : 'Rama activa: ' + (active ?? 'desconocida'), 'Rama base: ' + info.baseRef + (info.baseCommit ? ' (' + info.baseCommit.slice(0, 7) + ')' : ''), 'Rama creada por CAS: ' + info.branch, 'Ruta: ' + info.path]
   if (info.message) lines.push(info.message)
   return lines.join('\n')
 }

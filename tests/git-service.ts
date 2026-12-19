@@ -8,7 +8,7 @@ import { executionProtection } from '../electron/execution-protection'
 import { resolveGitExecutable } from '../electron/git-executable'
 import { GIT_LIMITS, gitService, type GitResult } from '../electron/git-service'
 import type { WorkspaceFolderScope } from '../electron/workspaces'
-import { branchChangeRequest, canChangeBranch, otherSessionRunning, sessionFolderIds } from '../src/git-branch'
+import { branchChangeRequest, canChangeBranch, otherSessionRunning, selectableBranches, sessionFolderIds } from '../src/git-branch'
 import type { GitStatus } from '../src/git-contract'
 import type { WorkspaceRecord } from '../src/environment-contract'
 import type { Conv } from '../src/types'
@@ -125,6 +125,10 @@ try {
   // E4.3.4: branch changes from the selector need confirmed branchState and nothing running on the same working tree.
   const branchState = (await service.status(scopeFor(main)) as { status: GitStatus }).status
   assert(canChangeBranch(branchState, false, false))
+  // E4.4.5: the selector hides the branches of other sessions' worktrees and keeps the session's own; real branches and remotes are untouched.
+  const listed = [{ name: 'main' }, { name: 'desarrollo' }, { name: 'cas/wt-aaaaaaaaaa' }, { name: 'cas/wt-bbbbbbbbbb' }, { name: 'cas/otra' }, { name: 'origin/main', remote: true }]
+  assert.deepEqual(selectableBranches(listed).map(item => item.name), ['main', 'desarrollo', 'cas/otra'])
+  assert.deepEqual(selectableBranches(listed, 'cas/wt-bbbbbbbbbb').map(item => item.name), ['main', 'desarrollo', 'cas/wt-bbbbbbbbbb', 'cas/otra'])
   assert(!canChangeBranch(branchState, true, false) && !canChangeBranch(branchState, false, true) && !canChangeBranch(undefined, false, false))
   assert(!canChangeBranch({ ...branchState, operation: 'merge' }, false, false) && !canChangeBranch({ ...branchState, operation: 'rebase' }, false, false))
   assert(!canChangeBranch(conflicted.status, false, false) && !canChangeBranch({ ...branchState, head: { ...branchState.head, unborn: true } }, false, false))

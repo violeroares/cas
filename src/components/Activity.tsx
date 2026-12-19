@@ -46,6 +46,10 @@ export function Activity({ cid }: { cid: string }) {
   // Sesiones de Pi: datos reales de la sesión; las cifras que CAS todavía no mide se muestran como desconocidas.
   const live = c.runtime === 'pi'
   const branch = live ? headLabel(git.status) : c.branch ?? 'main'
+  // Detached HEAD: the short commit stands in for the branch name, and the full commit is what gets copied.
+  const detached = live && git.status?.head.detached ? git.status.head.commit ?? undefined : undefined
+  const copyBranch = detached ? { label: 'Copiar commit', onClick: () => void navigator.clipboard?.writeText(detached).then(() => toast('Commit copiado'), () => toast('No se pudo copiar.')) }
+    : { label: 'Copiar nombre de rama', disabled: !branch, onClick: () => branch && void navigator.clipboard?.writeText(branch).then(() => toast('Nombre de rama copiado'), () => toast('No se pudo copiar.')) }
   const parent = live && c.folder ? c.folder.replace(/[\\/][^\\/]*[\\/]?$/, '') || c.folder : undefined
   const na = '—'
   // Cambios: datos reales de Git contra HEAD (staged y unstaged) más las líneas de archivos nuevos sin seguimiento. Los binarios o archivos no legibles no se cuentan.
@@ -59,14 +63,14 @@ export function Activity({ cid }: { cid: string }) {
         : <div className="actrow" {...rowTip(live ? 'Sesión local\nSe ejecuta con los permisos de tu usuario del sistema operativo.' : undefined)}><Icon n="laptop" s={19} /><span className="t">Local</span><button className="ulink" disabled={live || undefined} onClick={live ? undefined : () => toast('Entorno guardado')}>Guardar</button></div>}
       {live && c.kind === 'code' ? <button type="button" className="actrow pick" {...rowTip('Carpeta de trabajo\n' + (c.folder ?? ''))} onClick={e => { hideMenuTip(); openMenu(e.currentTarget, folderMenuItems(c, busyNow, worktree?.linked ? worktree : undefined, (envList as any[]).find(env => env.id === c.workspaceId), github, true), 300) }}><Icon n="folder" s={19} /><span className="t loc" title={live ? c.folder : undefined}><span className="fname">{folder}</span>{(!live || parent) && <small className="floc">· {live ? parent! : 'C:\\Users\\…\\repos'}</small>}</span></button>
         : <div className="actrow"><Icon n="folder" s={19} /><span className="t loc" title={live ? c.folder : undefined}><span className="fname">{folder}</span>{(!live || parent) && <small className="floc">· {live ? parent! : 'C:\\Users\\…\\repos'}</small>}</span></div>}
-      {worktree?.linked ? <button type="button" className="actrow pick" {...rowTip('Rama\n' + worktreeTooltip(worktree, branch))} onClick={e => { hideMenuTip(); openMenu(e.currentTarget, [
-        { label: 'Copiar nombre de rama', disabled: !branch, onClick: () => branch && void navigator.clipboard?.writeText(branch).then(() => toast('Nombre de rama copiado'), () => toast('No se pudo copiar.')) },
+      {worktree?.linked ? <button type="button" className="actrow pick" {...rowTip('Rama\n' + worktreeTooltip(worktree, branch, detached))} onClick={e => { hideMenuTip(); openMenu(e.currentTarget, [
+        copyBranch,
         { label: 'Copiar ruta del worktree', onClick: () => void navigator.clipboard?.writeText(worktree.path).then(() => toast('Ruta copiada'), () => toast('No se pudo copiar.')) },
         { sep: true },
         { label: 'Mostrar en el Explorador', disabled: !worktree.usable, onClick: () => void openWorktree(c.id, 'explorer') },
         { label: 'Abrir en terminal', disabled: !worktree.usable, onClick: () => void openWorktree(c.id, 'terminal') },
       ], 280) }}><Icon n="worktree" s={19} /><span className="t">{branch ?? worktree.branch}</span><small className="r">Worktree</small></button>
-        : branch && (live && c.kind === 'code' ? <button type="button" className="actrow pick" {...rowTip('Rama\n' + branch)} onClick={e => { hideMenuTip(); openMenu(e.currentTarget, [{ label: 'Copiar nombre de rama', onClick: () => void navigator.clipboard?.writeText(branch).then(() => toast('Nombre de rama copiado'), () => toast('No se pudo copiar.')) },
+        : branch && (live && c.kind === 'code' ? <button type="button" className="actrow pick" {...rowTip('Rama\n' + branch)} onClick={e => { hideMenuTip(); openMenu(e.currentTarget, [copyBranch,
           { sep: true }, { label: 'Abrir en terminal', disabled: !gitSelection(c), onClick: () => { const selection = gitSelection(c)?.selection; if (selection) void revealFolder(selection, c.folderId, 'terminal') } }], 240) }}><Icon n="branch" s={19} /><span className="t">{branch}</span></button>
           : <div className="actrow"><Icon n="branch" s={19} /><span className="t">{branch}</span></div>)}
       <button className="actrow" disabled={live || undefined} onClick={live ? undefined : () => toast('Instrucciones de la sesión (simulado)')}><Icon n="edit" s={19} /><span className="t">Instrucciones</span><small className="r">Agregar</small></button>

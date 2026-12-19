@@ -49,7 +49,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         const tools = [defineTool({ ...read, defaultActive: false }), defineTool({ ...write, defaultActive: false }),
           defineTool({ ...edit, defaultActive: false }), defineTool({ ...ls, defaultActive: false }),
           defineTool({ ...find, defaultActive: false }), defineTool({ ...shell, defaultActive: false })] as const
-        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal) }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
+        return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal) }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
       } catch (error) {
         if (sessions.get(sessionId) === token) sessions.delete(sessionId)
         throw error
