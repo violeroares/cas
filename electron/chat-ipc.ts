@@ -14,6 +14,8 @@ export function validChatRequest(value: unknown, kind: AgentKind = 'chat'): valu
   if (request.action === 'mode') return kind === 'code' && only(['action', 'id', 'mode']) && ['Manual', 'Aceptar ediciones', 'Plan', 'Automático'].includes(request.mode as string)
   const entry = (id: unknown) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)
   if (request.action === 'select') return only(['action', 'id', 'response', 'target']) && entry(request.response) && entry(request.target)
+  if (request.action === 'result') return only(['action', 'id', 'entry', 'callId']) && entry(request.entry) &&
+    typeof request.callId === 'string' && !!request.callId && request.callId.length <= 2000
   if (request.scope !== undefined) {
     const scope = record(request.scope)
     if (!Object.keys(scope).every(key => ['folderIds', 'mode', ...(kind === 'code' ? ['workspaceId', 'worktree'] : [])].includes(key)) || !Array.isArray(scope.folderIds) || scope.folderIds.length > 1000 ||

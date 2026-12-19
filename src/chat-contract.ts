@@ -7,6 +7,9 @@ export type AssistantBlock =
   /** E4.4.7: the session now runs in another directory. It is not part of any answer. */
   | { index: number; kind: 'notice'; notice: string; text?: never }
   | { index: number; kind: 'reasoning'; text: string; receiving?: boolean; durationMs?: number }
+  /** E5.1.3: a tool call, where the model asked for it. `entry` and `tool.id` identify it to ask for its result. A
+   *  denied or interrupted one is a `denied` block instead, so each call appears once. No view shows it yet. */
+  | { index: number; kind: 'tool'; entry: string; tool: ToolRecord; text?: never }
   /** A file write or edit the user denied from its authorization card. It carries no `text`, so it never counts as part of the answer. */
   | { index: number; kind: 'denied'; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; /** E4.4.6: set when it was interrupted instead of denied. */ interrupted?: 'not-run' | 'unconfirmed' | 'unknown'; text?: never }
 
@@ -54,6 +57,8 @@ export function provisionalChatTitle(text: string): string {
 
 export type ChatRequest =
   | { action: 'read'; id: string }
+  /** E5.1.3: the result of one call of the branch on screen. */
+  | { action: 'result'; id: string; entry: string; callId: string }
   | { action: 'rename'; id: string; title: string }
   | { action: 'stop'; id: string }
   /** `mode` or `save` (only with accept) and `note` (only without) belong to the authorization cards of Code. */
@@ -64,7 +69,9 @@ export type ChatRequest =
   | ({ action: 'retry'; id: string; response: string; scope?: AgentScope } & InferenceSelection)
   | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: AgentScope } & InferenceSelection)
 
+export interface ToolResult { text: string; isError: boolean; truncated: boolean; images: number }
 export interface ChatReply {
+  result?: ToolResult
   messages?: ChatMessage[]
   title?: ChatTitle
   error?: string
@@ -82,6 +89,8 @@ export type ChatDelta = { id: string; run?: string } & (
   | { kind: 'turn'; turn: number }
   | { kind: 'context'; context: ContextSnapshot }
   | { kind: 'tool'; turn: number; tool: ToolRecord }
+  /** E5.1.3: what a running command has printed so far (the end of it). */
+  | { kind: 'tool-output'; turn: number; callId: string; text: string; truncated: boolean }
   | { kind: 'phase'; phase: ActiveExecutionPhase }
   | ({ kind: 'title' } & ChatTitle)
   | { kind: 'assistant' }

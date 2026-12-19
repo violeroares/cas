@@ -10,6 +10,13 @@ import { operations } from './effect-journal'
 const runEntry = 'cas.execution.run'
 const endEntry = 'cas.execution.end'
 const turnEntry = 'cas.execution.turn'
+/** E5.1.3: what Pi's session cannot tell about a call: it only records that its result is an error. */
+const callEntry = 'cas.execution.call'
+type CallState = 'blocked' | 'cancelled' | 'not-run' | 'denied'
+export const markCall = (manager: SessionManager, entry: string, call: string, status: CallState) => { manager.appendCustomEntry(callEntry, { entry, call, status }) }
+/** Pi's assistant entry of the branch that asked for this call. */
+export const askingEntry = (manager: SessionManager, call: string) => [...manager.getBranch()].reverse()
+  .find(node => node.type === 'message' && node.message.role === 'assistant' && node.message.content.some(block => block.type === 'toolCall' && block.id === call))?.id
 
 interface Start { run: string; startedAt: number }
 interface End { run: string; outcome: RunOutcome; durationMs: number }
@@ -31,7 +38,16 @@ const turnData = (manager: SessionManager) => new Map(manager.getEntries().flatM
 export const thinkingDurations = (manager: SessionManager) => new Map([...turnData(manager)].map(([entry, data]) => [entry, new Map(data.thinking)]))
 
 /** The runs of the branch on screen. Sessions from before these marks get one run per user message, without durations or outcome. */
-export function runRecords(manager: SessionManager): RunRecord[] {
+export const runRecords = (manager: SessionManager): RunRecord[] => walk(manager).runs
+/** Each call of the branch on screen, by assistant entry and call id. */
+export const toolRecords = (manager: SessionManager) => walk(manager).records
+
+function walk(manager: SessionManager) {
+  const records = new Map<string, ToolRecord>()
+  const marks = new Map(manager.getEntries().flatMap((entry): Array<[string, CallState]> => {
+    const data = entry.type === 'custom' && entry.customType === callEntry ? entry.data as { entry: string; call: string; status: CallState } : undefined
+    return data ? [[data.entry + ':' + data.call, data.status]] : []
+  }))
   const session = manager.getSessionId()
   const durations = turnData(manager)
   const states = new Map(operations(manager).flatMap(operation => operation.state ? [[operation.key, operation.state] as const] : []))
@@ -57,12 +73,14 @@ export function runRecords(manager: SessionManager): RunRecord[] {
       const tools: ToolRecord[] = []
       for (const block of entry.message.content) {
         if (block.type !== 'toolCall') continue
-        const state = states.get(entry.id + ':' + block.id) ?? (denied.has(block.id) ? 'denied' : undefined)
+        const key = entry.id + ':' + block.id
+        const state = states.get(key) ?? marks.get(key) ?? (denied.has(block.id) ? 'denied' : undefined)
         const target = toolTarget(block.arguments), durationMs = timed.get(block.id)
         const tool: ToolRecord = { id: block.id, name: block.name, ...(target ? { target } : {}), status: state ?? 'unfinished', ...(durationMs !== undefined ? { durationMs } : {}) }
         if (state) settled.add(tool)
         tools.push(tool)
         calls.set(block.id, tool)
+        records.set(key, tool)
       }
       current.turns.push({ id: current.turns.length + 1, tools })
     } else if (entry.message.role === 'toolResult') {
@@ -71,5 +89,5 @@ export function runRecords(manager: SessionManager): RunRecord[] {
     }
   }
   // A run replaced by a retry left nothing on this branch.
-  return runs.filter(run => run.turns.length || run.outcome).map(({ marked: _marked, ...run }) => run)
+  return { records, runs: runs.filter(run => run.turns.length || run.outcome).map(({ marked: _marked, ...run }) => run) as RunRecord[] }
 }

@@ -257,7 +257,7 @@ ipcMain.handle('chat:request', async (event, value: unknown) => {
     (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
       if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
       if (delta.kind === 'approval') lifecycle.approval(delta.id, 'chat', delta.approval?.token)
-    }, { prepare: (id, folderIds) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', folderIds }, true), closeSession: processes.closeSession })
+    }, { prepare: (id, folderIds) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', folderIds }, true), closeSession: processes.closeSession, secrets: () => protection.secrets() })
   try {
     const reply = await chat.request(value)
     if (!closing) lifecycle.finished(value, reply, 'chat')
@@ -283,6 +283,7 @@ function codeService(repositories: NonNullable<typeof repo>) {
     }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession,
       ensureWorktree: input => worktreeSession.ensure({ conversationId: input.conversationId, selection: input.workspaceId ? { workspaceId: input.workspaceId } : { folderIds: input.folderIds },
         baseRef: input.baseRef, hasHistory: input.hasHistory, signal: input.signal }),
+      secrets: () => protection.secrets(),
       worktree: {
         recover: id => lifecycleOfWorktrees.recover(id),
         notice: id => worktreeStore?.checkout(id)?.notice,
