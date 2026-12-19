@@ -17,7 +17,7 @@ import { contextProgress } from './context-progress'
 import { contextSnapshot, readContext, saveContext } from './context-record'
 import { toolTarget, type ToolStatus } from '../src/execution-model'
 import { askingEntry, beginRun, endRun, markCall, runRecords, saveTurn, thinkingDurations as savedThinking, toolRecords } from './execution-record'
-import { partialOutputs, toolResultOf } from './tool-output'
+import { partialOutputs, piTruncated, toolResultOf } from './tool-output'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
 import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, worktreeNoticeEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
@@ -590,8 +590,8 @@ export function chatService(
           }
         }
         if (event.type === 'tool_execution_update' && ran.has(event.toolCallId)) {
-          const printed = (event.partialResult as { content?: Array<{ type: string; text?: string }> } | undefined)?.content ?? []
-          outputs?.update(turn, event.toolCallId, printed.flatMap(block => block.type === 'text' && block.text ? [block.text] : []).join(''))
+          const partial = event.partialResult as { content?: Array<{ type: string; text?: string }>; details?: unknown } | undefined
+          outputs?.update(turn, event.toolCallId, (partial?.content ?? []).flatMap(block => block.type === 'text' && block.text ? [block.text] : []).join(''), piTruncated(partial?.details))
         }
         if (event.type === 'tool_execution_end') {
           const start = toolStarts.get(event.toolCallId)

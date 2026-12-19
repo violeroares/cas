@@ -22,6 +22,9 @@ import { workspaces } from '../electron/workspaces'
 import type { AssistantBlock, ChatDelta, ChatMessage, ChatReply, ChatRequest, CodePermissionMode } from '../src/chat-contract'
 
 const SECRET = 'SECRETO-DE-PRUEBA-123'
+/** A credential CAS itself protects (an environment variable with a key's name), so both redactions know it. */
+const SPLIT_SECRET = 'CLAVE-PARTIDA-QWZX-987654'
+process.env.CAS_PRUEBA_API_KEY = SPLIT_SECRET
 type ToolBlock = Extract<AssistantBlock, { kind: 'tool' }>
 const blocksOf = (messages: ChatMessage[] | undefined) => (messages ?? []).flatMap(message => message.blocks ?? [])
 const toolBlocks = (messages: ChatMessage[] | undefined) => blocksOf(messages).filter((block): block is ToolBlock => block.kind === 'tool')
@@ -76,7 +79,8 @@ async function main() {
     const model = configured.models.find(item => item.modelId === 'fixture-chat')!.id
     repo.setModel(model, true)
     const open = () => {
-      const execution = localExecutionService(executionProtection(profile), { grantStore: () => sqliteGrantStore(db) })
+      const protection = executionProtection(profile)
+      const execution = localExecutionService(protection, { grantStore: () => sqliteGrantStore(db) })
       const folders = localFolders(db, undefined, undefined, id => { execution.revokeFolder(id) })
       const spaces = workspaces(db, folders)
       const prepare = async (id: string, folderIds: string[]) => {
@@ -95,7 +99,7 @@ async function main() {
       }
       const resolveModel: typeof catalog.chatModel = async (...args) => { await holdModel; return catalog.chatModel(...args) }
       const access = { prepare,
-        closeSession: execution.closeSession, secrets: async () => [SECRET] }
+        closeSession: execution.closeSession, secrets: async () => [SECRET, ...await protection.secrets()] }
       const listen = (kind: 'chat' | 'code') => (delta: ChatDelta) => {
         deltas.push({ at: performance.now(), delta })
         if (delta.kind === 'approval' && delta.approval) void (kind === 'code' ? code : chat).request({ action: 'approve', id: delta.id, token: delta.approval.token, accept: decide })
@@ -279,6 +283,37 @@ async function main() {
     assert((await resultOf(working, done)).result, 'El resultado anterior se puede abrir mientras se prepara la ejecución')
     letGo(); holdModel = undefined
     assert.equal((await preparing).error, undefined)
+    // Long outputs: `truncated` says what Pi left out, for the partial and for the result.
+    const printed = async (command: string) => {
+      deltas.length = 0
+      const session = randomUUID()
+      turns = [{ calls: [{ name: 'powershell', args: { command } }] }]
+      const done = await service.code.request(send(session, 'Automático'))
+      assert.equal(done.error, undefined)
+      const partial = deltas.flatMap(({ delta }) => delta.kind === 'tool-output' ? [delta] : [])
+      return { partial, result: (await resultOf(session, toolBlocks(done.messages)[0]!)).result! }
+    }
+    // Thousands of short lines: under 8 000 characters, and still not all of it.
+    const short_lines = await printed("foreach ($i in 1..3000) { 'x' }; Start-Sleep -Milliseconds 1500")
+    assert(short_lines.partial.at(-1)!.text.length < 8_000)
+    assert.equal(short_lines.partial.at(-1)!.truncated, true, 'Parcial con líneas omitidas')
+    assert.equal(short_lines.result.truncated, true, 'Resultado con líneas omitidas')
+    // Several megabytes: the partial keeps its limit and the end of the output.
+    const large = await printed("$l = 'y' * 100; foreach ($i in 1..30000) { $l }; 'FINAL-DE-SALIDA'; Start-Sleep -Milliseconds 1500")
+    assert(large.partial.every(item => item.text.length <= 8_000))
+    assert(large.partial.at(-1)!.text.includes('FINAL-DE-SALIDA') && large.partial.at(-1)!.truncated)
+    assert(large.result.truncated && large.result.text.includes('FINAL-DE-SALIDA'))
+    // A credential written in two goes, then left on the edge of each cut: CAS's 8 000 characters and Pi's 50 KB.
+    const write = (text: string) => `[Console]::Out.Write(${text}); [Console]::Out.Flush()`
+    const split = await printed([write("('a' * 60000)"), write("'CLAVE-PARTIDA-'"), 'Start-Sleep -Milliseconds 900', write("'QWZX-987654'"),
+      write("('b' * 7990)"), 'Start-Sleep -Milliseconds 900', write("('c' * 43200)"), 'Start-Sleep -Milliseconds 900'].join('; '))
+    assert(split.partial.length >= 2 && split.result.truncated)
+    for (const text of [...split.partial.map(item => item.text), split.result.text]) {
+      for (const piece of ['CLAVE', 'PARTIDA', 'QWZX', '987654']) assert(!text.includes(piece), 'Fragmento de la credencial: ' + piece)
+    }
+    // Nothing left out, nothing said to be.
+    const short = await printed("'poco'; Start-Sleep -Milliseconds 900")
+    assert.equal(short.partial.at(-1)!.truncated, false); assert.equal(short.result.truncated, false)
     console.log('E5.1.3 A: orden, un bloque por llamada, estados reales, parciales, resultados bajo demanda y reapertura OK')
   } finally {
     await catalog.close()
