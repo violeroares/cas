@@ -199,6 +199,10 @@ export function repositories(db: DatabaseSync) {
       }
     },
     setWindow,
+    desktopPreferences() {
+      const on = (key: string) => { const row = getPref.get('pref.' + key); return !row || String(row.value) !== 'false' }
+      return { tray: on('tray'), notify: on('notif'), sound: on('sound') }
+    },
     enabledModels: () => getEnabled.all().map(idOf),
     setModel(id: string, enabled: boolean) { transaction(db, () => writeModel(id, enabled)) },
     importUi(state: Record<string, unknown>, models: string[]) {

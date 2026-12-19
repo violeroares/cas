@@ -1,5 +1,7 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, dialog, shell, Notification } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, dialog, shell, Notification, Tray } from 'electron'
 import path from 'node:path'
+import { appLifecycle } from './app-lifecycle'
+import { APP_ID, DEVELOPMENT_WINDOW_ID, registerWindowsIdentity } from './windows-identity'
 import type { IpcMainInvokeEvent } from 'electron'
 import { openDatabase } from './database'
 import { sqliteGrantStore } from './execution-grants'
@@ -98,6 +100,7 @@ function create() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   win.setMenuBarVisibility(false)
+  if (process.platform === 'win32' && !app.isPackaged) win.setAppDetails({ appId: DEVELOPMENT_WINDOW_ID })
   if (st.maximized) win.maximize()
   let t: NodeJS.Timeout | undefined
   const save = (now = false) => {
@@ -109,9 +112,10 @@ function create() {
     save(true)
     if (closed) return
     event.preventDefault()
-    app.quit()
+    if (!closing) lifecycle.close()
   })
   for (const ev of ['resize', 'move', 'maximize', 'unmaximize'] as const) win.on(ev as any, () => save())
+  win.on('minimize', () => lifecycle.minimized())
   win.on('maximize', () => win?.webContents.send('win:maximized', true))
   win.on('unmaximize', () => win?.webContents.send('win:maximized', false))
   win.webContents.on('will-navigate', event => event.preventDefault())
@@ -170,21 +174,35 @@ ipcMain.handle('attachment:save', async (event, value: unknown) => {
   finally { savingAttachment = false }
 })
 ipcMain.handle('notify', (event, title: unknown, body: unknown) => {
-  if (trusted(event) && typeof title === 'string' && title.length <= 200 && typeof body === 'string' && body.length <= 2000) {
-    new Notification({ title, body }).show()
-  }
+  if (trusted(event) && typeof title === 'string' && title.length <= 200 && typeof body === 'string' && body.length <= 2000) lifecycle.test(body)
 })
 ipcMain.handle('win:zoom', (event, factor: unknown) => {
   if (trusted(event) && typeof factor === 'number' && factor >= .5 && factor <= 3) win?.webContents.setZoomFactor(factor)
 })
-app.setAppUserModelId('com.chris.agentstudio')
+app.setAppUserModelId(APP_ID)
 function trusted(event: IpcMainInvokeEvent) {
   return event.sender === win?.webContents && event.senderFrame === event.sender.mainFrame &&
     event.senderFrame?.url.split('#')[0] === trustedUrl
 }
+const lifecycle = appLifecycle({
+  window: () => win ?? undefined,
+  preferences: () => repo?.desktopPreferences() ?? { tray: true, notify: true, sound: true },
+  busy: () => Boolean(chat?.busy() || code?.busy()),
+  createTray: () => new Tray(path.join(__dirname, '../build/icon.ico')),
+  buildMenu: template => Menu.buildFromTemplate(template),
+  confirm: async (owner, options) => (owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options)).response,
+  createNotification: options => new Notification(options),
+  conversationTitle: id => ((repo?.ui() as Record<string, unknown> | undefined)?.convs as Array<{ id: string; title: string }> | undefined)?.find(item => item.id === id)?.title,
+  openConversation: (id, kind) => { if (win && !win.isDestroyed()) win.webContents.send('app:open-conversation', id, kind) },
+  quit: () => app.quit(),
+  relaunch: () => app.relaunch(),
+  defaultSize: { width: 1280, height: 800 },
+})
 ipcMain.handle('persistence:request', (event, input: unknown) => {
   if (!trusted(event) || !repo) return { error: 'Solicitud de persistencia inválida.' }
-  return persistenceRequest(repo, input)
+  const result = persistenceRequest(repo, input)
+  if (!closing) lifecycle.sync()
+  return result
 })
 ipcMain.handle('profile:avatar', async (event, input: unknown) => {
   if (closing || pickingAvatar || !trusted(event) || !repo || !win) return { error: 'Solicitud de foto inválida.' }
@@ -232,8 +250,13 @@ ipcMain.handle('chat:request', async (event, value: unknown) => {
   chat ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
     (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
       if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
+      if (delta.kind === 'approval') lifecycle.approval(delta.id, 'chat', delta.approval?.token)
     }, { prepare: (id, folderIds) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', folderIds }, true), closeSession: processes.closeSession })
-  try { return await chat.request(value) }
+  try {
+    const reply = await chat.request(value)
+    if (!closing) lifecycle.finished(value, reply, 'chat')
+    return reply
+  }
   catch { return { error: 'No se pudo completar la operación de Chat.' } }
 })
 ipcMain.handle('code:request', async (event, value: unknown) => {
@@ -242,10 +265,15 @@ ipcMain.handle('code:request', async (event, value: unknown) => {
   code ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
     (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
       if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
+      if (delta.kind === 'approval') lifecycle.approval(delta.id, 'code', delta.approval?.token)
     }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession,
       ensureWorktree: input => worktreeSession.ensure({ conversationId: input.conversationId, selection: input.workspaceId ? { workspaceId: input.workspaceId } : { folderIds: input.folderIds },
         baseRef: input.baseRef, hasHistory: input.hasHistory, signal: input.signal }) }, 'code')
-  try { return await code.request(value) }
+  try {
+    const reply = await code.request(value)
+    if (!closing) lifecycle.finished(value, reply, 'code')
+    return reply
+  }
   catch { return { error: 'No se pudo completar la operación de Code.' } }
 })
 let closed = false
@@ -260,8 +288,13 @@ else void app.whenReady().then(async () => {
   spaces = workspaces(database, folders, id => { processes.invalidateWorkspace(id); code?.invalidateWorkspace(id) })
   await importFiles(profile, repo)
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)
+  // Before any notification. CAS still works if Windows refuses; only the header would show Electron's name.
+  if (process.platform === 'win32') await registerWindowsIdentity(path.join(__dirname, '../build/icon.png'), profile).catch(() => console.error('No se pudo registrar la identidad de CAS en Windows.'))
   starting = false
   create()
+  lifecycle.sync()
+  // Opening CAS again (its shortcut) brings the running window back.
+  app.on('second-instance', () => lifecycle.show())
 }).catch(() => {
   dialog.showErrorBox('Chris Agent Studio', 'No se pudo abrir o migrar la configuración. Los datos originales se conservaron. Volvé a iniciar CAS para reintentar.')
   app.quit()
@@ -306,7 +339,9 @@ app.on('before-quit', event => {
     app.quit()
   }).catch(() => {
     closing = false
+    lifecycle.show()
     dialog.showErrorBox('Chris Agent Studio', 'No se pudo completar el guardado. Volvé a intentar cerrar CAS.')
   })
 })
+app.on('will-quit', () => lifecycle.dispose())
 app.on('window-all-closed', () => { if (!starting && !closing) app.quit() })
