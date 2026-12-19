@@ -25,6 +25,9 @@ import { localExecutionService } from '../electron/local-execution'
 import { executionProtection } from '../electron/execution-protection'
 import { folderConfirmation } from '../electron/folder-confirmation'
 import { gitController } from '../electron/git-ipc'
+import { worktreeController } from '../electron/worktree-ipc'
+import { worktreeService } from '../electron/worktree-service'
+import { worktreeSessions } from '../electron/worktree-session'
 import { gitService } from '../electron/git-service'
 import { gitWatcher } from '../electron/git-watch'
 import type { ChatDelta } from '../src/chat-contract'
@@ -126,6 +129,8 @@ async function main() {
   let catalog: Awaited<ReturnType<typeof createCatalog>> | undefined
   let chat: ReturnType<typeof chatService> | undefined
   let code: ReturnType<typeof chatService> | undefined
+  // E4.4.4: stands in for Main's worktree orchestrator (tested for real in worktree-session) to check the chat service's own ordering and failure handling.
+  let worktreeHook: (input: { conversationId: string; folderIds: string[]; workspaceId?: string; baseRef: string; hasHistory: boolean; signal: AbortSignal }) => Promise<unknown> = async () => ({ created: true })
   let window: BrowserWindow | undefined
   try {
     server.listen(0, '127.0.0.1')
@@ -154,7 +159,7 @@ async function main() {
       window?.webContents.send('chat:delta', delta)
     }, { prepare: (id, folderIds, workspaceId) => execution.prepare(readSpaces, id, {
       environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }),
-    }, false, true), closeSession: execution.closeSession }, 'code')
+    }, false, true), closeSession: execution.closeSession, ensureWorktree: input => worktreeHook(input) }, 'code')
     const id = randomUUID()
     const value = { action: 'send', id, model: model.id, effort: 'high', text: 'Input owned by Pi' }
     assert(validChatRequest(value))
@@ -316,6 +321,35 @@ async function main() {
       assert.deepEqual((requests[beforePlan].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort(), ['find', 'ls', 'read'])
       assert(planReply.messages?.at(-1)?.id)
       assert.equal((await code.request({ action: 'retry', id: planId, model: model.id, effort: 'high', response: planReply.messages!.at(-1)!.id, scope: planScope })).error, undefined)
+      {
+        // Worktree on the first message: prepared before the agent, failures and cancellation stop before any inference, a link-less request is never run in Local.
+        const wtScope = { ...codeScope, worktree: { baseRef: 'main' } }
+        const seen: Array<{ baseRef: string; hasHistory: boolean; conversationId: string }> = []
+        const wtId = randomUUID(); fixtureCalls = [{ name: 'read', args: { path: 'code.txt' } }]
+        const beforeFail = requests.length, deltasBefore = chatDelta.length
+        worktreeHook = async input => { seen.push({ baseRef: input.baseRef, hasHistory: input.hasHistory, conversationId: input.conversationId }); throw new Error('La rama base ya no existe como rama local.') }
+        const failed = await code.request({ ...value, id: wtId, scope: wtScope })
+        assert.match(failed.error ?? '', /rama base/); assert.equal(requests.length, beforeFail, 'Sin worktree no se inicia el agente ni se infiere')
+        assert(chatDelta.slice(deltasBefore).some(delta => delta.kind === 'phase' && delta.phase === 'preparing'), 'La fase «preparing» se informa antes de crear')
+        assert.deepEqual(seen, [{ baseRef: 'main', hasHistory: false, conversationId: wtId }])
+        // cancellation while preparing: the operation finishes, the agent never starts, and the message explains the worktree is kept
+        let release!: () => void
+        worktreeHook = input => new Promise(resolve => { release = () => resolve({ created: true }); input.signal.addEventListener('abort', () => resolve({ created: true })) })
+        const cancelledId = randomUUID(); const beforeCancel = requests.length
+        const pending = code.request({ ...value, id: cancelledId, scope: wtScope })
+        await new Promise(resolve => setTimeout(resolve, 300))
+        await code.request({ action: 'stop', id: cancelledId }); void release
+        const stopped = await pending
+        assert.match(stopped.error ?? '', /se conservó y se reutilizará/); assert.equal(requests.length, beforeCancel)
+        // success: the hook ran first, then the agent
+        worktreeHook = async input => { seen.push({ baseRef: input.baseRef, hasHistory: input.hasHistory, conversationId: input.conversationId }); return { created: true } }
+        const okId = randomUUID(); const beforeOk = requests.length
+        assert.equal((await code.request({ ...value, id: okId, scope: wtScope })).error, undefined); assert(requests.length > beforeOk)
+        assert.equal(seen.at(-1)!.conversationId, okId)
+        // no worktree requested: the hook is not called
+        const calls = seen.length; assert.equal((await code.request({ ...value, id: randomUUID(), scope: codeScope })).error, undefined); assert.equal(seen.length, calls)
+        worktreeHook = async () => ({ created: true })
+      }
       const manualId = randomUUID()
       fixtureCalls = [{ name: 'write', args: { path: 'manual.txt', content: 'must not be written' } }]
       const manual = code.request({ ...value, id: manualId, scope: { ...codeScope, mode: 'Manual' } })
@@ -694,6 +728,8 @@ async function main() {
     const gitChanges = gitWatcher(() => window?.webContents.send('git:changed'), 100)
     const gitIpc = gitController(workspaceRegistry, gitReader, gitChanges, () => worktreeLinks(db))
     ipcMain.handle('git:request', (_event, request) => gitIpc.request(request))
+    const worktreeIpc = worktreeController(() => worktreeSessions({ spaces: () => workspaceRegistry, links: () => worktreeLinks(db), service: () => worktreeService(executionProtection(profile), () => worktreeLinks(db)) }))
+    ipcMain.handle('worktree:request', (_event, request) => worktreeIpc.request(request))
     ipcMain.handle('chat:request', (_event, request) => chat!.request(request))
     ipcMain.handle('code:request', (_event, request) => code!.request(request))
     ipcMain.handle('theme:set', () => false)
@@ -1635,12 +1671,14 @@ async function main() {
       const menu = document.querySelector('.menu.code-selector-menu')
       const labels = Array.from(menu.querySelectorAll('.mi')).map(item => item.querySelector('.txt')?.textContent)
       const check = menu.querySelector('.mi .chk')?.closest('.mi')?.querySelector('.txt')?.textContent
-      const branch = Array.from(menu.querySelectorAll('.mi')).find(item => item.querySelector('.txt')?.textContent === 'Rama')
-      branch.click()
-      await new Promise(resolve => setTimeout(resolve, 80))
-      const retained = Array.from(document.querySelectorAll('.msub .mi')).some(item => item.textContent.includes('Worktree'))
+      const rows = Array.from(menu.querySelectorAll('.mi'))
+      const worktree = rows.find(item => item.querySelector('.txt')?.textContent.startsWith('Worktree'))
+      const branch = rows.find(item => item.querySelector('.txt')?.textContent === 'Rama')
+      // Worktree is a top-level toggle below Rama (E4.4.4). Rama stays disabled until Worktree is on; a folder that is not a usable repository explains why in the row.
+      const fixed = labels.slice(0, 5).join('|') === 'Local|Nube|Agregar conexi\u00f3n SSH|Otras m\u00e1quinas|Rama'
+      const order = rows.indexOf(branch) < rows.indexOf(worktree) && !!worktree.querySelector('.tg') && branch.disabled
       window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))
-      return labels.join('|') === 'Local|Nube|Agregar conexión SSH|Otras máquinas|Rama' && check === 'Local' && retained
+      return fixed && order && check === 'Local'
     })()`)
     assert.equal(locationMenu, true)
     // Existing conversation controls must affect that conversation, not the global Code defaults.
@@ -1686,6 +1724,7 @@ async function main() {
     const gitRun = (...args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: gitRepo, stdio: 'ignore',
       env: { ...process.env, GIT_AUTHOR_NAME: 'P', GIT_AUTHOR_EMAIL: 'p@example.invalid', GIT_COMMITTER_NAME: 'P', GIT_COMMITTER_EMAIL: 'p@example.invalid' } })
     gitRun('init', '-q', '-b', 'feat/probe'); await writeFile(path.join(gitRepo, 'tracked.txt'), 'uno\n'); gitRun('add', '.'); gitRun('commit', '-q', '-m', 'inicio')
+    gitRun('remote', 'add', 'origin', 'git@github.com:acme/probe.git')
     await writeFile(path.join(gitRepo, 'tracked.txt'), 'uno\ndos\n')
     const gitFolder = await folderRegistry.register(async () => gitRepo)
     assert('folder' in gitFolder)
@@ -1711,6 +1750,14 @@ async function main() {
       if (!await until(() => document.querySelector('.reply .foot'))) return 'conversation not opened'
       if (document.querySelector('[aria-label=Detener]')) document.querySelector('[aria-label=Detener]').click()
       if (!await until(() => document.querySelector('.reply .foot .fsel')?.parentElement?.textContent.includes('feat/probe'))) return 'footer branch missing: ' + document.querySelector('.reply .foot')?.textContent
+      // Folder menu of the footer (Local session, no worktree): exact options and order; GitHub shows up because the repository has a GitHub remote; no «Abrir en» here.
+      const menuRows = () => Array.from(document.querySelectorAll('.menu .mi, .menu .msep')).map(item => item.classList.contains('msep') ? '|' : item.querySelector('.txt')?.textContent)
+      document.querySelector('.reply .foot .fsel').click()
+      const footerRows = await until(() => { const rows = menuRows(); return rows.includes('Abrir repositorio en GitHub') ? rows : undefined })
+      if (!footerRows) return 'footer folder menu lacks the GitHub item: ' + menuRows().join(',')
+      if (footerRows.join(',') !== 'Mostrar en el Explorador,Abrir repositorio en GitHub,|,Copiar ruta,Cambiar carpeta…,Agregar carpeta…,|,Abrir en el panel de terminal') return 'footer folder menu: ' + footerRows.join(',')
+      if (document.querySelector('.menu .mi:disabled')?.textContent !== 'Abrir en el panel de terminal' || document.querySelectorAll('.menu .mi:disabled').length !== 1) return 'footer folder menu disabled items'
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       // The activity panel opens and closes without blanking the application.
       const toggle = document.querySelector('[aria-label="Panel de actividad"]')
       for (let round = 0; round < 3; round++) {
@@ -1722,6 +1769,11 @@ async function main() {
         if (!await until(() => !document.querySelector('.act')) || !alive()) return 'activity panel failed to close'
       }
       toggle.click(); await until(() => document.querySelector('.act'))
+      // The activity panel's folder row shares the actions and adds «Abrir en» (disabled until it is implemented).
+      document.querySelector('.act .actrow.pick').click()
+      const activityRows = await until(() => { const rows = menuRows(); return rows.includes('Abrir repositorio en GitHub') ? rows : undefined })
+      if (!activityRows || activityRows.join(',') !== 'Mostrar en el Explorador,Abrir repositorio en GitHub,|,Copiar ruta,Cambiar carpeta…,Agregar carpeta…,|,Abrir en el panel de terminal,|,Abrir en') return 'activity folder menu: ' + activityRows?.join(',')
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       // The Changes panel shows the real working-tree difference.
       document.querySelector('[aria-label="Mostrar panel lateral"]').click()
       const changes = await until(() => Array.from(document.querySelectorAll('.pempty .lst button')).find(item => item.textContent.startsWith('Cambios')))

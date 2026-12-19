@@ -47,7 +47,7 @@ export type GitSelection =
   | { workspaceId: string; folderId?: never; folderIds?: never } | { folderId: string; workspaceId?: never; folderIds?: never } | { folderIds: string[]; workspaceId?: never; folderId?: never }
 /** Every request names the conversation it is for: its worktree (if any) decides the effective directory, and a request without it is refused, never answered as Local. */
 export type GitRequest =
-  | { action: 'status' | 'branches' | 'watch'; conversationId: string; selection: GitSelection; folderId?: string }
+  | { action: 'status' | 'branches' | 'watch' | 'remote'; conversationId: string; selection: GitSelection; folderId?: string }
   | { action: 'log'; conversationId: string; selection: GitSelection; folderId?: string; limit?: number }
   | { action: 'diff'; conversationId: string; selection: GitSelection; folderId?: string; path?: string; mode?: 'unstaged' | 'staged' | 'head' }
   | { action: 'unwatch' }
@@ -57,5 +57,6 @@ export type GitReply =
   | { branches: GitResult<{ branches: GitBranch[]; truncated: boolean }> }
   | { log: GitResult<{ commits: GitCommit[]; truncated: boolean }> }
   | { diff: GitResult<{ files: GitDiffFile[]; untracked: string[]; untrackedAdded: number; untrackedUncounted: number; patch: string; truncated: boolean }> }
+  | { remote: GitResult<{ github: string | null }> }
   | { watching: boolean }
 export type GitBridge = (request: GitRequest) => Promise<GitReply>

@@ -4,6 +4,8 @@ import { Icon } from '../icons'
 import { getState, openMenu, toast } from '../store'
 import { canRestoreFolderTrust, folderIsTrusted, folderRegistry, folderStatusLabel, onFolderTrustInvalidated, pickLocalFolder, restoreFolderTrust, workspaceOperation } from '../environment'
 import type { FolderStatus, WorkspaceRecord, WorkspaceFolderInput } from '../environment-contract'
+import { fetchEligibility } from '../worktree'
+import type { WorktreeEligibility } from '../worktree-contract'
 import './env-editor.css'
 
 // Piezas compartidas por Nuevo entorno y Editar entorno (referencia: Claude Desktop).
@@ -11,7 +13,7 @@ import './env-editor.css'
 // "Elegir…" registra una carpeta; la confianza se solicita al seleccionar el entorno para trabajar. Las carpetas ya
 // conocidas se verifican con la inspección de solo lectura de Main antes de agregarlas. Quitar una carpeta del entorno no
 // revoca su confianza (la revocación corresponde a E3.3).
-// Prototipo: otras máquinas, worktrees y ramas, memoria por entorno y variables de entorno.
+// Prototipo: otras máquinas, memoria por entorno y variables de entorno.
 
 export type SavedEnv = WorkspaceRecord
 export interface FolderRow { path: string; folderId?: string; worktree: boolean; branch: string }
@@ -48,6 +50,14 @@ export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpeta
   const [pop, setPop] = useState<null | { kind: 'folders' } | { kind: 'branch'; path: string }>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const branchButtons = useRef<Record<string, HTMLButtonElement | null>>({})
+  // Main decides whether each folder can start a worktree and which local branches exist; the editor only shows it.
+  const [eligible, setEligible] = useState<Record<string, WorktreeEligibility | undefined>>({})
+  const folderKey = rows.map(row => row.path + '|' + (row.folderId ?? '')).join('\n')
+  useEffect(() => {
+    let current = true
+    void Promise.all(rows.map(async row => [row.path, row.folderId ? await fetchEligibility({ folderId: row.folderId }) : undefined] as const)).then(entries => { if (current) setEligible(Object.fromEntries(entries)) })
+    return () => { current = false }
+  }, [folderKey])
 
   // Estado actual de cada carpeta con referencia de Main (solo lectura).
   useEffect(() => {
@@ -101,7 +111,8 @@ export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpeta
         {row.folderId && canRestoreFolderTrust(state) && <button type="button" className="btn ee-restore" disabled={disabled || !!restoring} onClick={() => void restore(row.folderId!)}>Volver a confiar</button>}
         {row.worktree && <button ref={el => { branchButtons.current[row.path] = el }} type="button" className="ee-branch" aria-label={'Rama de inicio: ' + row.branch} aria-haspopup="dialog"
           onClick={() => setPop(pop?.kind === 'branch' && pop.path === row.path ? null : { kind: 'branch', path: row.path })}><span>{row.branch}</span><Icon n="chevD" s={11} /></button>}
-        <label className="ee-wt" title="Prototipo: CAS todavía no crea worktrees"><input type="checkbox" checked={row.worktree} onChange={e => patchRow(row.path, { worktree: e.target.checked })} />
+        <label className="ee-wt" title={!row.worktree && eligible[row.path]?.ok === false ? (eligible[row.path] as { message: string }).message : 'Las sesiones nuevas de este entorno empiezan en un worktree de esta carpeta.'}><input type="checkbox" checked={row.worktree} disabled={!row.worktree && !(eligible[row.path]?.ok)}
+          onChange={e => { const found = eligible[row.path]; patchRow(row.path, { worktree: e.target.checked, ...(e.target.checked && found?.ok ? { branch: found.repository.branches.includes(row.branch) ? row.branch : found.repository.current && found.repository.branches.includes(found.repository.current) ? found.repository.current : found.repository.branches[0]! } : {}) }) }} />
           <span className={'cbx' + (row.worktree ? ' on' : '')} aria-hidden>{row.worktree && <Icon n="check" s={13} />}</span>Worktree</label>
         <button type="button" className="ib ee-x" aria-label={'Quitar ' + basename(row.path) + ' del entorno'} title="Quitar del entorno. La confianza en la carpeta no cambia."
           onClick={() => setRows(list => list.filter(r => r.path !== row.path))}><Icon n="x" s={14} /></button>
@@ -110,7 +121,7 @@ export function FolderSection({ rows, setRows, empty, disabled, title = 'Carpeta
     {pop?.kind === 'folders' && addButton.current && <Popover anchor={addButton.current} width={340} label="Agregar carpeta" onClose={() => setPop(null)}>
       <FolderPicker added={rows.filter(r => folderIsTrusted(statusForRow(r))).map(r => r.path)} onPick={pickKnown} onChoose={choose} /></Popover>}
     {pop?.kind === 'branch' && branchButtons.current[pop.path] && <Popover anchor={branchButtons.current[pop.path]!} width={360} label="Rama del worktree" align="left" onClose={() => setPop(null)}>
-      <BranchPicker current={rows.find(r => r.path === pop.path)?.branch ?? DEFAULT_BRANCH}
+      <BranchPicker current={rows.find(r => r.path === pop.path)?.branch ?? DEFAULT_BRANCH} branches={(() => { const found = eligible[pop.path]; return found?.ok ? found.repository.branches : [] })()}
         onPick={branch => { patchRow(pop.path, { branch }); setPop(null) }} /></Popover>}
   </>
 }
@@ -244,12 +255,11 @@ function FolderPicker({ added, onPick, onChoose }: { added: string[]; onPick: (f
   </>
 }
 
-// Prototipo: CAS todavía no lee las ramas de Git (E4). Se ofrece la rama predeterminada o una escrita a mano.
-function BranchPicker({ current, onPick }: { current: string; onPick: (branch: string) => void }) {
+// Ramas locales reales del repositorio, leídas por Main. Los cambios sin confirmar no se trasladan al worktree.
+function BranchPicker({ current, branches, onPick }: { current: string; branches: string[]; onPick: (branch: string) => void }) {
   const [q, setQ] = useState('')
   const typed = q.trim()
-  const base = [...new Set([DEFAULT_BRANCH, current])].filter(b => b.toLowerCase().includes(typed.toLowerCase()))
-  const rows = BRANCH.test(typed) && !base.includes(typed) ? [...base, typed] : base
+  const rows = branches.filter(b => b.toLowerCase().includes(typed.toLowerCase()))
   const keys = useListKeys(rows.length, i => onPick(rows[i]))
   return <>
     <div className="ee-ps"><input autoFocus placeholder="Buscar ramas…" aria-label="Buscar ramas" value={q} onChange={e => { setQ(e.target.value); keys.setSel(0) }} onKeyDown={keys.onKeyDown} /></div>
@@ -257,9 +267,9 @@ function BranchPicker({ current, onPick }: { current: string; onPick: (branch: s
       <div className="mhd">Iniciar worktree desde</div>
       {rows.map((b, i) => <button key={b} type="button" role="option" aria-selected={b === current} className={'ee-po ee-mono' + (i === keys.sel ? ' on' : '')}
         onMouseEnter={() => keys.setSel(i)} onClick={() => onPick(b)}>
-        <span className="t">{b === typed && !base.includes(b) ? <>Usar <b>{b}</b></> : b}</span>
-        {b === current && <Icon n="check" s={16} className="chk" />}{b === DEFAULT_BRANCH && <span className="ee-def">Predeterminada</span>}</button>)}
+        <span className="t">{b}</span>
+        {b === current && <Icon n="check" s={16} className="chk" />}</button>)}
     </div>
-    <div className="ee-pe ee-pnote">Prototipo: CAS todavía no lee las ramas de Git ni crea worktrees.</div>
+    <div className="ee-pe ee-pnote">Los cambios sin confirmar no se trasladan al worktree.</div>
   </>
 }

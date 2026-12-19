@@ -38,7 +38,9 @@ function generationError(error: unknown): string {
 
 export function chatService(
   profile: string, repo: Repositories, resolveModel: ModelResolver, sendDelta: (delta: ChatDelta) => void,
-  execution?: { prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void> },
+  execution?: { prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void>
+    /** Code only: creates and links the session's worktree (or confirms it exists) before the agent runs. Fails with a user-facing message. */
+    ensureWorktree?: (input: { conversationId: string; folderIds: string[]; workspaceId?: string; baseRef: string; hasHistory: boolean; signal: AbortSignal }) => Promise<unknown> },
   kind: AgentKind = 'chat',
 ) {
   const root = path.join(profile, 'pi-cas-v1', kind)
@@ -163,6 +165,17 @@ export function chatService(
         run.roots = folderIds
         run.workspaceId = workspaceId
         try {
+          const worktree = kind === 'code' && request.action === 'send' ? (request.scope as CodeScope | undefined)?.worktree : undefined
+          if (worktree) {
+            // E4.4.4: the worktree is created and linked before anything runs. A failure or a cancellation stops here; nothing falls back to the original folder.
+            if (!execution.ensureWorktree) return complete({ error: 'Los worktrees no están disponibles.' })
+            sendDelta({ id: request.id, kind: 'phase', phase: 'preparing' })
+            const hasHistory = manager.getBranch().some(entry => entry.type === 'message' && entry.message.role === 'user')
+            await execution.ensureWorktree({ conversationId: request.id, folderIds, ...(workspaceId ? { workspaceId } : {}), baseRef: worktree.baseRef, hasHistory, signal: run.controller.signal })
+            if (run.controller.signal.aborted) return complete({ error: 'Preparación cancelada. El worktree se conservó y se reutilizará al enviar de nuevo.' })
+            // The link exists now: the renderer refreshes the footer and Activity panel before anything runs or asks for authorization.
+            sendDelta({ id: request.id, kind: 'phase', phase: 'initializing' })
+          }
           prepared = await execution.prepare(request.id, folderIds, workspaceId)
           run.roots = prepared.roots.map(root => root.folderId)
           await prepared.destination.authorizeSend(manager, resolution.model)

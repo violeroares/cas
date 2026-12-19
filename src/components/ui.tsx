@@ -30,7 +30,8 @@ function Items({ items, depth, onSub }: { items: MenuItem[]; depth: number; onSu
           event.currentTarget.click()
         }
       }}
-      onMouseEnter={e => onSub(it.items ? e.currentTarget : null, it.items ? it : null)}
+      onMouseEnter={e => { onSub(it.items ? e.currentTarget : null, it.items ? it : null); if (it.tip) showMenuTip(it.tip, e.currentTarget); else hideMenuTip() }}
+      onMouseLeave={() => { if (it.tip) hideMenuTip() }}
       onClick={event => { if (it.items) {
         onSub(event.currentTarget, it)
         if (event.detail === 0) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.msub .mi:not(:disabled)')?.focus())
@@ -51,6 +52,25 @@ function Items({ items, depth, onSub }: { items: MenuItem[]; depth: number; onSu
     return <div key={it.label ?? i} className={'mi-row' + (it.checked ? ' checked' : '')}>{button}
       <span className="mi-acts">{it.actions.map(a => <MenuActionButton key={a.label} action={a} />)}</span></div>
   })}</>
+}
+/** Tooltip de una fila de menú, a la derecha de la fila y fuera del menú (el menú recorta lo que se sale de él). */
+let menuTip: HTMLDivElement | undefined
+let menuTipTimer: ReturnType<typeof setTimeout> | undefined
+export function hideMenuTip() { clearTimeout(menuTipTimer); menuTip?.remove(); menuTip = undefined; removeEventListener('keydown', hideMenuTip, true); removeEventListener('pointerdown', hideMenuTip, true) }
+/** Texto de una sola línea, o título seguido de líneas secundarias (separadas por salto de línea). `above` lo coloca encima de la fila en lugar de a su derecha. */
+export function showMenuTip(text: string, row: HTMLElement, placement: 'right' | 'above' = 'right') {
+  hideMenuTip()
+  menuTipTimer = setTimeout(() => {
+    if (!row.isConnected) return
+    const box = row.getBoundingClientRect(), tip = document.createElement('div')
+    tip.className = 'menu-tip'; tip.setAttribute('role', 'tooltip')
+    const [title, ...rest] = text.split('\n')
+    const first = document.createElement('div'); first.textContent = title!; tip.appendChild(first)
+    if (rest.length) { const sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = rest.join('\n'); tip.appendChild(sub) }
+    tip.style.cssText = placement === 'above' ? `position:fixed;top:${box.top - 6}px;left:${Math.max(8, box.left)}px;transform:translateY(-100%)` : `position:fixed;top:${box.top + box.height / 2}px;left:${box.right + 6}px;transform:translateY(-50%)`
+    document.body.appendChild(tip); menuTip = tip
+    addEventListener('keydown', hideMenuTip, true); addEventListener('pointerdown', hideMenuTip, true)
+  }, 350)
 }
 function MenuActionButton({ action }: { action: MenuAction }) {
   const [localOn, setOn] = useState(!!action.active)

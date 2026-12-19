@@ -26,11 +26,11 @@ try {
   const repoA = await pick('repo-a'), repoB = await pick('repo-b'), sub = await pick(path.join('repo-a', 'paquete'))
 
   // Schema: versioned migration, idempotent, and existing data survives a reopen of the previous schema.
-  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 11)
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 12)
   assert.deepEqual((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('worktrees', 'session_worktrees') ORDER BY name").all() as { name: string }[]).map(row => row.name), ['session_worktrees', 'worktrees'])
   db.exec('DROP TABLE session_worktrees; DROP TABLE worktrees; PRAGMA user_version = 10')
   db.close(); db = openDatabase(profile); links = worktreeLinks(db, () => ++tick)
-  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 11)
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 12)
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM local_folders').get() as { n: number }).n, 3)
 
   // Local sessions: nothing linked, every folder resolves to itself and nothing is written.

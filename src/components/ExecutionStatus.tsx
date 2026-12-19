@@ -5,6 +5,7 @@ import { Markdown } from './markdown/Markdown'
 import './execution-status.css'
 
 const labels: Record<ActiveExecutionPhase | ExecutionOutcome, string> = {
+  preparing: 'Preparando worktree',
   initializing: 'Inicializando',
   connecting: 'Conectando',
   waiting: 'Esperando resultados',

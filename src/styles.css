@@ -104,6 +104,10 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .code-selector-menu .mi{min-height:28px;padding:3px 10px;gap:10px;border-radius:7px}
 .code-selector-menu .mi.two{min-height:44px}
 .code-selector-menu .mhd{padding:6px 10px 3px;font-size:14px}
+.msub.code-selector-menu .mhd{font-weight:600}
+.code-selector-menu .mi .tg{width:34px;height:20px;flex:none}
+.code-selector-menu .mi .tg::after{top:2px;left:2px;width:16px;height:16px}
+.code-selector-menu .mi .tg.on::after{transform:translateX(14px)}
 .code-selector-menu .msearch{height:36px;padding:0 10px;margin:-2px -2px 4px;font-size:14px}
 .code-selector-menu .msearch>svg{display:none}
 .code-selector-menu .msep{margin:4px 10px}
@@ -312,3 +316,6 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .msub[style*="width: 385px"]{max-width:385px}
 .ovf-tip{position:fixed;transform:translateY(-50%);background:var(--tipbg);color:var(--tipfg);font-size:12.5px;padding:4px 9px;border-radius:8px;white-space:nowrap;z-index:500;pointer-events:none;animation:fade .1s .5s both;box-shadow:var(--shadow);max-width:60vw;overflow:hidden;text-overflow:ellipsis}
 .act .dstat.plain{padding:0;background:none}.act .dstat.plain:hover{background:none}
+
+.menu-tip{background:var(--tipbg);color:var(--tipfg);font-size:13.5px;line-height:1.35;padding:7px 11px;border-radius:8px;max-width:240px;z-index:2000;pointer-events:none;box-shadow:var(--shadow)}
+.menu-tip .sub{color:var(--tipfg);opacity:.65;font-size:12.5px;white-space:pre-line;overflow-wrap:anywhere}

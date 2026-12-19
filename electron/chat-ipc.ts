@@ -12,10 +12,15 @@ export function validChatRequest(value: unknown, kind: AgentKind = 'chat'): valu
   if (request.action === 'select') return only(['action', 'id', 'response', 'target']) && entry(request.response) && entry(request.target)
   if (request.scope !== undefined) {
     const scope = record(request.scope)
-    if (!Object.keys(scope).every(key => ['folderIds', 'mode', ...(kind === 'code' ? ['workspaceId'] : [])].includes(key)) || !Array.isArray(scope.folderIds) || scope.folderIds.length > 1000 ||
+    if (!Object.keys(scope).every(key => ['folderIds', 'mode', ...(kind === 'code' ? ['workspaceId', 'worktree'] : [])].includes(key)) || !Array.isArray(scope.folderIds) || scope.folderIds.length > 1000 ||
       new Set(scope.folderIds).size !== scope.folderIds.length || !scope.folderIds.every(id => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) ||
       (scope.workspaceId !== undefined && (kind !== 'code' || scope.folderIds.length !== 0 || typeof scope.workspaceId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(scope.workspaceId))) ||
       !['Manual', 'Automático', ...(kind === 'code' ? ['Aceptar ediciones', 'Plan'] : [])].includes(String(scope.mode))) return false
+    if (scope.worktree !== undefined) {
+      const worktree = record(scope.worktree)
+      if (request.action !== 'send' || !scope.folderIds.length && scope.workspaceId === undefined || typeof scope.worktree !== 'object' || Array.isArray(scope.worktree) || Object.keys(worktree).length !== 1 ||
+        typeof worktree.baseRef !== 'string' || !/^[A-Za-z0-9._/-]{1,200}$/.test(worktree.baseRef) || worktree.baseRef.startsWith('-') || worktree.baseRef.startsWith('/') || worktree.baseRef.endsWith('/')) return false
+    }
   }
   if (!modelIdentity(request.model) || typeof request.effort !== 'string' || request.effort.length > 100) return false
   if (request.action === 'retry') return only(['action', 'id', 'response', 'model', 'effort', 'scope']) && entry(request.response)

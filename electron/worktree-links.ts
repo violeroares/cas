@@ -74,18 +74,27 @@ export function worktreeLinks(db: DatabaseSync, now: () => number = Date.now) {
 
   const api = {
     get,
+    /** Worktrees CAS started creating for a conversation that are still usable, oldest first. A first send that was interrupted finds its worktree here. */
+    intents(conversationId: string): WorktreeRecord[] {
+      return (db.prepare("SELECT w.* FROM worktrees w JOIN worktree_intents i ON i.worktree_id = w.id WHERE i.conversation_id = ? AND w.state IN ('creating', 'active') ORDER BY w.created_at, w.id")
+        .all(conversationId) as unknown as Row[]).map(record)
+    },
     list(): WorktreeRecord[] { return (db.prepare('SELECT * FROM worktrees ORDER BY created_at, id').all() as unknown as Row[]).map(record) },
     /** Worktrees whose creation was recorded but never confirmed. Reconciliation must verify them against Git before touching anything. */
     incomplete(): WorktreeRecord[] { return (db.prepare("SELECT * FROM worktrees WHERE state = 'creating' ORDER BY created_at, id").all() as unknown as Row[]).map(record) },
 
     /** Records the intent to create a worktree before Git is asked to. */
-    register(input: { repoKey: string; sourceFolderId: string; path: string; branch: string; baseRef: string }, id: string = randomUUID()): WorktreeRecord {
+    register(input: { repoKey: string; sourceFolderId: string; path: string; branch: string; baseRef: string; conversationId?: string }, id: string = randomUUID()): WorktreeRecord {
       if (!UUID.test(id) || !UUID.test(input.sourceFolderId) || !text(input.repoKey, 4096) || !text(input.path, 4096) || !path.isAbsolute(input.path) || !text(input.branch, 255) || !text(input.baseRef, 255)) {
         throw new Error('Datos de worktree inválidos.')
       }
       const at = now()
-      db.prepare("INSERT INTO worktrees (id, repo_key, source_folder_id, path, branch, base_ref, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'creating', ?, ?)")
-        .run(id, input.repoKey, input.sourceFolderId, path.normalize(input.path), input.branch, input.baseRef, at, at)
+      if (input.conversationId !== undefined && !text(input.conversationId, 128)) throw new Error('Datos de worktree inválidos.')
+      transaction(db, () => {
+        db.prepare("INSERT INTO worktrees (id, repo_key, source_folder_id, path, branch, base_ref, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'creating', ?, ?)")
+          .run(id, input.repoKey, input.sourceFolderId, path.normalize(input.path), input.branch, input.baseRef, at, at)
+        if (input.conversationId !== undefined) db.prepare('INSERT INTO worktree_intents (worktree_id, conversation_id) VALUES (?, ?)').run(id, input.conversationId)
+      })
       return get(id)!
     },
 

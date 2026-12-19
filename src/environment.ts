@@ -50,6 +50,12 @@ export async function pinLocalFolder(folderId: string, pinned: boolean) {
   if (!result || !('pinned' in result)) throw new Error('No se pudo guardar la fijación de la carpeta.')
 }
 
+export async function setFolderWorktreeDefault(folderId: string, enabled: boolean) {
+  const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
+  const result = await desktop?.environment({ action: 'worktree-default', folderId, enabled })
+  if (!result || !('worktreeDefault' in result)) throw new Error('No se pudo guardar la preferencia de worktree.')
+}
+
 export async function workspaceOperation(request: EnvironmentRequest) {
   const desktop = (window as Window & { desktop?: { environment: EnvironmentBridge } }).desktop
   try {

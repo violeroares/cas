@@ -38,6 +38,7 @@ export function validEnvironmentRequest(value: unknown): value is EnvironmentReq
   if (request.action === 'authorize-chat-folders') return only(request, ['action', 'sessionId', 'folderIds']) && uuid(request.sessionId) && folderIds(request.folderIds)
   if (request.action === 'authorize-folders') return only(request, ['action', 'folderIds']) && folderIds(request.folderIds)
   if (request.action === 'revoke-folder' || request.action === 'reauthorize-folder' || request.action === 'remove-folder') return only(request, ['action', 'folderId']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId)
+  if (request.action === 'worktree-default') return only(request, ['action', 'folderId', 'enabled']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId) && typeof request.enabled === 'boolean'
   if (request.action === 'pin-folder') return only(request, ['action', 'folderId', 'pinned']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId) && Object.hasOwn(request, 'pinned') && typeof request.pinned === 'boolean'
   if (request.action === 'create-workspace') return only(request, ['action', 'draft']) && validDraft(request.draft)
   if (request.action === 'update-workspace') return only(request, ['action', 'workspaceId', 'draft']) && uuid(request.workspaceId) && validDraft(request.draft)
@@ -126,6 +127,10 @@ export async function environmentRequest(value: unknown, folders?: FolderService
   if (value.action === 'revoke-folder') {
     try { return folders?.revoke(value.folderId) ? { revoked: true } : { error: 'Carpeta desconocida.' } }
     catch { return { error: 'No se pudo revocar la confianza.' } }
+  }
+  if (value.action === 'worktree-default') {
+    try { return folders?.setWorktreeDefault(value.folderId, value.enabled) ? { worktreeDefault: value.enabled } : { error: 'Carpeta desconocida.' } }
+    catch { return { error: 'No se pudo guardar la preferencia de worktree.' } }
   }
   if (value.action === 'pin-folder') {
     try { return folders?.pin(value.folderId, value.pinned) ? { pinned: value.pinned } : { error: 'Carpeta desconocida.' } }

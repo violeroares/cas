@@ -78,6 +78,9 @@ desktop?.onChatDelta(event => {
 /** Ids of the sessions with a run in progress (sorted, joined by a comma so the snapshot is a stable primitive). */
 const busyKey = () => [...views].filter(([, state]) => state.busy).map(([id]) => id).sort().join(',')
 export const busyChatIds = (): string[] => { const key = busyKey(); return key ? key.split(',') : [] }
+/** Current execution phase of a session, for views that must react the moment it changes (for example when a worktree has just been linked). */
+export function useChatPhase(id?: string) { return useSyncExternalStore(subscribers, () => id ? view(id).execution?.phase : undefined) }
+
 export function useBusyChats(): string[] {
   const key = useSyncExternalStore(subscribers, busyKey)
   return key ? key.split(',') : []

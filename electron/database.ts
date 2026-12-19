@@ -149,6 +149,19 @@ const migrations = [
   ) STRICT;
   CREATE INDEX IF NOT EXISTS session_worktrees_worktree ON session_worktrees(worktree_id);
   `,
+  // E4.4.4: the conversation a worktree is being created for (recorded with the intent, before Git runs, so an interrupted first send is adopted
+  // instead of creating a second worktree) and the per-folder preference that starts new sessions in Worktree mode.
+  `
+  CREATE TABLE IF NOT EXISTS worktree_intents (
+    worktree_id TEXT PRIMARY KEY REFERENCES worktrees(id),
+    conversation_id TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS worktree_intents_conversation ON worktree_intents(conversation_id);
+  CREATE TABLE IF NOT EXISTS folder_worktree_defaults (
+    folder_id TEXT PRIMARY KEY REFERENCES local_folders(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+  ) STRICT;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

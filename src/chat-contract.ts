@@ -17,7 +17,8 @@ export interface ChatMessage {
 export type ChatPermissionMode = 'Manual' | 'Automático'
 export interface ChatScope { folderIds: string[]; mode: ChatPermissionMode }
 export type CodePermissionMode = ChatPermissionMode | 'Aceptar ediciones' | 'Plan'
-export interface CodeScope { folderIds: string[]; workspaceId?: string; mode: CodePermissionMode }
+/** `worktree` is only honoured for the first message of a Code session without a link: Main creates and links the worktree from this base branch. An existing link always wins. */
+export interface CodeScope { folderIds: string[]; workspaceId?: string; mode: CodePermissionMode; worktree?: { baseRef: string } }
 export type AgentScope = ChatScope | CodeScope
 export type AgentKind = 'chat' | 'code'
 export const codePermissionMode = (mode: unknown): CodePermissionMode => mode === 'Aceptar ediciones' || mode === 'Plan' || mode === 'Manual' ? mode : 'Automático'
@@ -47,7 +48,7 @@ export interface ChatReply {
   error?: string
   cancelled?: boolean
 }
-export type ActiveExecutionPhase = 'initializing' | 'connecting' | 'waiting' | 'authorization' | 'reasoning' | 'responding' | 'tools'
+export type ActiveExecutionPhase = 'preparing' | 'initializing' | 'connecting' | 'waiting' | 'authorization' | 'reasoning' | 'responding' | 'tools'
 export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'
 export type ChatDelta = { id: string } & (
   | { kind: 'phase'; phase: ActiveExecutionPhase }
