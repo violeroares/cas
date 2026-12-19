@@ -1,6 +1,7 @@
 import { ModelSelector } from './ModelSelector'
 import { ContextMeter } from './Context'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { chooseWorktree, useEligibility, useFolderDefault, type WorktreeChoice } from '../worktree'
 import { Icon } from '../icons'
 import { middleEllipsis } from '../middle-ellipsis'
 import { BRANCHES, PERMS, PLUGINS, SLASH } from '../data'
@@ -124,6 +125,19 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
   const selectedWorkspace = !piChat ? workspaceList?.find(env => env.id === src.workspaceId) : undefined
   const selectedIds: string[] = selectedWorkspace ? Object.values(selectedWorkspace.folderIds) : Array.isArray(src.folderIds) ? src.folderIds : selectedFolderId ? [selectedFolderId] : []
   const selectionKey = selectedIds.join(',')
+  // Worktree (new Code sessions only). The effective choice combines the user's explicit selection with saved preferences; Main re-validates everything at send time.
+  const worktreeHome = home && kind === 'code'
+  const worktreeSelection: WorkspaceSelection | undefined = worktreeHome ? (selectedWorkspace ? { workspaceId: selectedWorkspace.id } : selectedIds.length ? { folderIds: selectedIds } : undefined) : undefined
+  const eligibility = useEligibility(worktreeSelection)
+  const folderDefault = useFolderDefault(worktreeHome && !selectedWorkspace ? selectedIds : [])
+  const environmentBases = Object.values(selectedWorkspace?.worktrees ?? {})
+  const worktreeChoiceFor = (explicitOn?: boolean, explicitBase?: string): WorktreeChoice => chooseWorktree({ eligibility, explicitOn, explicitBase, environmentOn: environmentBases.length > 0, environmentBase: environmentBases[0], folderDefault })
+  const worktreeChoice = worktreeChoiceFor(src.worktreeChoice, src.worktreeBase)
+  useEffect(() => {
+    if (!worktreeHome || !setLocal) return
+    const base = worktreeChoice.on ? worktreeChoice.base : undefined
+    if (!!src.worktree !== worktreeChoice.on || src.branch !== base) setLocal({ worktree: worktreeChoice.on, branch: base })
+  }, [worktreeChoice.on, worktreeChoice.base])
   const [folderWarning, setFolderWarning] = useState<string>()
   useEffect(() => {
     setFolderWarning(undefined)
@@ -295,9 +309,24 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       { sep: true }, { header: 'Otras máquinas' }, { icon: 'terminal', label: 'Ubuntu', disabled: true }, { icon: 'desktop', label: 'CHRIS-PC', disabled: true },
       { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'plus', label: 'Agregar una computadora', onClick: () => openModal({ k: 'newEnv' }) }] }, { icon: 'folderOpen', label: 'Abrir una carpeta', onClick: openFolder }], 300, true)
   }
-  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => trig(e.currentTarget, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', title: 'Permisos de tu usuario del sistema operativo. Terminal y Git pendientes.', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
-    { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'terminal', label: 'Otras máquinas', items: [{ label: 'devbox (dev@devbox.internal)', disabled: true }, { label: 'WSL · Ubuntu', disabled: true }] },
-    { sep: true }, { icon: 'branch', label: 'Rama', trail: Object.values(selectedWorkspace?.worktrees ?? {})[0] ?? src.branch ?? 'Predeterminada', items: [{ label: 'Selección de rama', disabled: true }, { icon: 'branch', label: 'Worktree', toggle: !!src.worktree, disabled: piCode && !src.worktree, sub: 'Prototipo', keep: true, onToggle: v => put({ worktree: v }) }] }], 300, true)
+  // «Se ejecuta en»: Worktree es una modalidad de Local, no otro entorno. Activarlo o elegir la rama base solo cambia la selección; el worktree se crea al enviar el primer mensaje.
+  const openWhere = (anchor: HTMLButtonElement, explicit: { on?: boolean; base?: string }) => {
+    const current = worktreeChoiceFor(explicit.on, explicit.base)
+    const ok = eligibility?.ok ? eligibility : undefined
+    const reason = !worktreeSelection ? 'Elegí una carpeta para usar Worktree.' : !eligibility ? 'Comprobando el repositorio…' : current.blocked
+    const change = (patch: { on?: boolean; base?: string }) => {
+      const next = { on: patch.on ?? explicit.on ?? current.on, base: patch.base ?? explicit.base }
+      setLocal?.({ worktreeChoice: next.on, worktreeBase: next.base })
+      queueMicrotask(() => openWhere(anchor, next))
+    }
+    trig(anchor, [{ header: 'Se ejecuta en' }, { icon: 'laptop', label: 'Local', title: 'Se ejecuta con los permisos de tu usuario del sistema operativo.', checked: (src.where ?? 'Local') === 'Local', onClick: () => put({ where: 'Local' }) }, { icon: 'cloud', label: 'Nube', checked: src.where === 'Nube', disabled: true },
+      { icon: 'plus', label: 'Agregar conexión SSH', disabled: true }, { icon: 'terminal', label: 'Otras máquinas', items: [{ label: 'devbox (dev@devbox.internal)', disabled: true }, { label: 'WSL · Ubuntu', disabled: true }] },
+      { sep: true },
+      { icon: 'branch', label: 'Rama', trail: current.on ? current.base : ok?.repository.current ?? undefined, disabled: !current.on || !ok, submenuWidth: 360, items: ok ? [{ search: true, label: 'Buscar ramas…' }, { header: 'Comenzar desde' },
+        ...ok.repository.branches.map(name => ({ label: name, find: true, checked: name === current.base, onClick: () => change({ base: name }) }))] : [{ label: 'Sin ramas disponibles', disabled: true }] },
+      { icon: 'worktree', label: 'Worktree', toggle: current.on, disabled: !ok, keep: true, tip: reason ?? 'Trabaja en una copia aislada del repositorio', onToggle: on => change({ on }) }], 300, true)
+  }
+  const whereMenu = (e: React.MouseEvent<HTMLButtonElement>) => openWhere(e.currentTarget, { on: src.worktreeChoice, base: src.worktreeBase })
   async function chatFolderItems(): Promise<MenuItem[]> {
     const folders = await folderRegistry(chatSessionId).catch(() => [])
     const visible = folders.filter(item => !item.removed || selectedIds.includes(item.folderId))
@@ -371,7 +400,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
     </div>
     {home && (kind === 'code' ? <div className="selrow code-selectors">
       <button className="sel" onClick={envMenu} title={folderWarning}><Icon n={startsFromScratch ? 'edit' : selectedWorkspace ? 'cube' : 'folder'} s={16} />{startsFromScratch ? 'Empezar desde cero' : envLabel}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button>
-      <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : 'laptop'} s={16} />{src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
+      <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : worktreeChoice.on ? 'worktree' : 'laptop'} s={16} />{worktreeChoice.on ? 'Worktree' : src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
       <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} /></div>
       : <div className="selrow">
         <button className="sel plain" onClick={projMenu} title={folderWarning ?? src.folder}>{proj ?? (piChat && selectedIds.length ? `${middleEllipsis(src.folder?.split(/[\\/]/).pop() ?? 'Carpeta')}${selectedIds.length > 1 ? ' +' + (selectedIds.length - 1) : ''}` : selectedIds.length > 1 ? `${selectedIds.length} carpetas` : src.folder ? middleEllipsis(src.folder.split('\\').pop() ?? '') : 'Proyecto o carpeta')}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button><div className="sp" />

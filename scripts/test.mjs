@@ -5,10 +5,10 @@ import electron from 'electron'
 // Keep only operating-system variables needed by Electron, with no ambient provider keys.
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|TEMP|TMP|APPDATA|LOCALAPPDATA|USERPROFILE|HOMEDRIVE|HOMEPATH|USERNAME|OS|COMSPEC)$/i.test(key)))
-for (const suite of ['environment', 'restricted-files', 'local-processes', 'powershell-policy', 'git-service', 'git-ipc', 'worktree-links', 'worktree-service', 'worktree-lock', 'effective-scopes', 'context-destination', 'job-electron', 'catalog', 'chat', 'profile']) {
+for (const suite of ['environment', 'restricted-files', 'local-processes', 'powershell-policy', 'git-service', 'git-ipc', 'worktree-links', 'worktree-service', 'worktree-lock', 'effective-scopes', 'worktree-session', 'context-destination', 'job-electron', 'catalog', 'chat', 'profile']) {
   const entry = 'dist-electron/' + suite + '-test.mjs'
   await build({ entryPoints: ['tests/' + suite + '.ts'], outfile: entry, bundle: true, platform: 'node', format: 'esm', packages: 'external' })
-  const test = spawnSync(['environment', 'restricted-files', 'local-processes', 'powershell-policy', 'git-service', 'git-ipc', 'worktree-links', 'worktree-service', 'worktree-lock', 'effective-scopes', 'context-destination', 'job-electron'].includes(suite) ? process.execPath : electron, [entry], { stdio: 'inherit', env, timeout: 180000 })
+  const test = spawnSync(['environment', 'restricted-files', 'local-processes', 'powershell-policy', 'git-service', 'git-ipc', 'worktree-links', 'worktree-service', 'worktree-lock', 'effective-scopes', 'worktree-session', 'context-destination', 'job-electron'].includes(suite) ? process.execPath : electron, [entry], { stdio: 'inherit', env, timeout: 180000 })
   if (test.error) throw test.error
   process.exitCode = test.status ?? 1
   if (process.exitCode) break

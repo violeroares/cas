@@ -51,6 +51,7 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
   const trust = db.prepare('UPDATE local_folders SET trusted_at = ?, revoked_at = NULL, removed = 0, trust_revision = trust_revision + 1 WHERE id = ? AND trusted_at IS NULL AND trust_revision = ?')
   const revoke = db.prepare('UPDATE local_folders SET trusted_at = NULL, revoked_at = ?, trust_revision = trust_revision + 1 WHERE id = ?')
   const pin = db.prepare('UPDATE local_folders SET pinned = ? WHERE id = ? AND removed = 0')
+  const worktreeDefault = db.prepare('INSERT INTO folder_worktree_defaults (folder_id, enabled) VALUES (?, ?) ON CONFLICT(folder_id) DO UPDATE SET enabled = excluded.enabled')
   const hide = db.prepare('UPDATE local_folders SET removed = 1 WHERE id = ? AND removed = 0')
   const register = db.prepare('UPDATE local_folders SET removed = 0 WHERE id = ? AND removed = 1')
   const temporary = new Map<string, Map<string, number>>()
@@ -114,6 +115,13 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
       notifyChanged()
       return true
     },
+    /** Preference that starts new sessions on this folder in Worktree mode. It never changes a session that already exists. */
+    setWorktreeDefault(folderId: string, enabled: boolean): boolean {
+      if (!byId.get(folderId)) return false
+      worktreeDefault.run(folderId, enabled ? 1 : 0)
+      notifyChanged()
+      return true
+    },
     remove(folderId: string): boolean {
       if (!hide.run(folderId).changes) return false
       notifyChanged()
@@ -122,13 +130,14 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
     async registry(): Promise<FolderRegistryItem[]> {
       const started = generation
       const rows = db.prepare('SELECT * FROM local_folders ORDER BY pinned DESC, path, id').all() as unknown as FolderRow[]
+      const defaults = new Set((db.prepare('SELECT folder_id FROM folder_worktree_defaults WHERE enabled = 1').all() as unknown as { folder_id: string }[]).map(row => row.folder_id))
       const linked = db.prepare('SELECT w.id, w.name FROM workspaces w JOIN workspace_folders f ON f.workspace_id = w.id WHERE f.folder_id = ? ORDER BY w.name')
       const result: FolderRegistryItem[] = []
       for (const row of rows) {
         const status = await service.inspect(row.id)
         const latest = byId.get(row.id) as unknown as FolderRow | undefined
         if (!latest) continue
-        result.push({ folderId: row.id, path: row.path, status, canRevoke: latest.trusted_at !== null, pinned: latest.pinned === 1, removed: latest.removed === 1, workspaces: linked.all(row.id) as unknown as { id: string; name: string }[] })
+        result.push({ folderId: row.id, path: row.path, status, canRevoke: latest.trusted_at !== null, pinned: latest.pinned === 1, worktreeDefault: defaults.has(row.id), removed: latest.removed === 1, workspaces: linked.all(row.id) as unknown as { id: string; name: string }[] })
       }
       return started === generation ? result.sort((a, b) => Number(b.pinned) - Number(a.pinned)) : service.registry()
     },

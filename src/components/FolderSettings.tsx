@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
-import { folderRegistry, onFolderTrustInvalidated, pickLocalFolder, pinLocalFolder, workspaceOperation } from '../environment'
+import { folderRegistry, onFolderTrustInvalidated, pickLocalFolder, pinLocalFolder, setFolderWorktreeDefault, workspaceOperation } from '../environment'
 import type { FolderRegistryItem } from '../environment-contract'
 import { toast } from '../store'
 import { Toggle } from './ui'
 import './code-settings.css'
 
 // Carpetas de Configuración → Code, con el diseño de Claude Desktop. La lista y Agregar carpeta
-// leen el registro real (Main, E3.2). Worktree y Máximo de sesiones son
-// solo diseño: se muestran sin acción ni resultados simulados hasta que se conecten.
+// leen el registro real (Main, E3.2). Worktree guarda la preferencia inicial de la carpeta para sesiones nuevas (Main
+// vuelve a validar la elegibilidad al crear); Máximo de sesiones es solo diseño y se muestra sin acción hasta que se conecte.
 const TRUST_NOTE = 'La confianza de una carpeta autoriza Local confiable con los permisos de tu usuario del sistema operativo. Local aislado todavía no está disponible. Compartir información con proveedores externos requiere una autorización independiente.'
 const LISTED = 5
 
@@ -44,6 +44,13 @@ export function FolderSettings() {
     catch { toast('No se pudo guardar la fijación de la carpeta.') }
     finally { setBusy(false) }
   }
+  const setWorktree = async (item: FolderRegistryItem, enabled: boolean) => {
+    if (busy) return
+    setBusy(true)
+    try { await setFolderWorktreeDefault(item.folderId, enabled); await refresh() }
+    catch { toast('No se pudo guardar la preferencia de Worktree.') }
+    finally { setBusy(false) }
+  }
   const remove = async (item: FolderRegistryItem) => {
     if (busy) return
     setBusy(true)
@@ -66,7 +73,7 @@ export function FolderSettings() {
           const name = item.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || item.path
           return <div className="cs-fgrid cs-frow" key={item.folderId} data-folder-id={item.folderId}>
             <div className="tx"><span className="cs-fname"><span>{name}</span>{item.pinned && <em>Fijado</em>}</span><small title={item.path}>{item.path}</small></div>
-            <span><Toggle on={false} disabled label={'Worktree para ' + name + pending} onChange={() => {}} /></span>
+            <span><Toggle on={item.worktreeDefault} disabled={busy} label={'Worktree para ' + name} onChange={on => void setWorktree(item, on)} /></span>
             <span><button type="button" className="cs-max" disabled aria-label={'Máximo de sesiones para ' + name + pending}>Predeterminado</button></span>
             <span><button type="button" className={'ib cs-pin' + (item.pinned ? ' on' : '')} disabled={busy} aria-pressed={item.pinned} aria-label={(item.pinned ? 'Desfijar ' : 'Fijar ') + name} onClick={() => void togglePin(item)}><Icon n={item.pinned ? 'pinFill' : 'pin'} s={16} /></button></span>
             <span><button type="button" className="btn" disabled={busy} aria-label={'Quitar ' + name} onClick={() => void remove(item)}>Quitar</button></span>

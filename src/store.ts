@@ -192,13 +192,15 @@ export function stop(cid: string) {
   if (conversation?.runtime === 'pi') { stopChat(cid, conversation.kind === 'code' ? 'code' : 'chat'); return }
   (timers[cid] || []).forEach(clearTimeout); timers[cid] = []; set(s => ({ running: { ...s.running, [cid]: false } })) }
 
-export const chatScope = (c: Conv) => c.kind === 'code' ? {
+/** `worktree` goes only with a send: Main creates the worktree on the first message of a session and ignores it once the session is linked. */
+export const chatScope = (c: Conv, send = false) => c.kind === 'code' ? {
   folderIds: c.workspaceId ? [] : c.folderIds ?? (c.folderId ? [c.folderId] : []), workspaceId: c.workspaceId, mode: codePermissionMode(c.perm),
+  ...(send && c.worktree && c.branch ? { worktree: { baseRef: c.branch } } : {}),
 } : { folderIds: c.folderIds ?? (c.folderId ? [c.folderId] : []), mode: chatPermissionMode(c.perm) }
 
 export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: (id: string) => void) {
   const kind = c.kind === 'code' ? 'code' : 'chat'
-  if (kind === 'code' && (c.where && c.where !== 'Local' || c.worktree)) { toast('En esta etapa Code solo puede trabajar sobre carpetas locales sin crear worktrees.'); return false }
+  if (kind === 'code' && c.where && c.where !== 'Local') { toast('En esta etapa Code solo puede trabajar sobre carpetas locales.'); return false }
   const model = selectableModels().find(entry => entry.id === c.model)
   if (!model) { toast('Seleccioná un modelo habilitado y disponible.'); return false }
   if (uploads?.some(file => looksLikeChatImage(file.name, file.mimeType)) && !model.input?.includes('image')) {
@@ -211,7 +213,7 @@ export function sendPiMessage(c: Conv, text: string, uploads?: ChatUpload[], att
   })
   const effort = modelEffort(model, c.effort, getState().prefs.modelEfforts?.[model.id])
   const restore = rejected ? () => rejected(id) : () => set(s => ({ drafts: { ...s.drafts, [id]: s.drafts[id] ? text + '\n\n' + s.drafts[id] : text } }))
-  if (!sendChat(id, model.id, effort, text, uploads, attachments, restore, chatScope(c), kind)) return false
+  if (!sendChat(id, model.id, effort, text, uploads, attachments, restore, chatScope(c, true), kind)) return false
   const now = new Date()
   const provisional = c.title === 'Nueva conversación' && c.titleSource !== 'manual' ? { title: provisionalChatTitle(text), titleSource: 'provisional' as const } : {}
   updateConv(id, { ...provisional, updated: now.getTime() })

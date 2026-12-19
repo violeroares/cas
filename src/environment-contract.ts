@@ -94,7 +94,7 @@ export interface WorkspaceRecord {
 export type WorkspaceSelection = { workspaceId: string; folderId?: never; folderIds?: never } | { folderId: string; workspaceId?: never; folderIds?: never } | { folderIds: string[]; workspaceId?: never; folderId?: never } | { workspaceId?: undefined; folderId?: undefined; folderIds?: undefined }
 export interface WorkspaceState { workspaces: WorkspaceRecord[]; selection: { workspaceId?: string; folderId?: string; folderIds?: string[]; folder?: string; env: string } }
 export interface FolderRegistryItem {
-  folderId: string; path: string; status: FolderStatus; canRevoke: boolean; pinned: boolean; removed: boolean; workspaces: { id: string; name: string }[]
+  folderId: string; path: string; status: FolderStatus; canRevoke: boolean; pinned: boolean; worktreeDefault: boolean; removed: boolean; workspaces: { id: string; name: string }[]
 }
 
 // Inspection is read-only. Main owns folder selection and issues one-use confirmation challenges.
@@ -113,6 +113,7 @@ export type EnvironmentRequest =
   | { action: 'folder-registry' }
   | { action: 'revoke-folder'; folderId: string }
   | { action: 'pin-folder'; folderId: string; pinned: boolean }
+  | { action: 'worktree-default'; folderId: string; enabled: boolean }
   | { action: 'remove-folder'; folderId: string }
   | { action: 'reauthorize-folder'; folderId: string }
   | { action: 'workspaces' }
@@ -133,6 +134,7 @@ export type EnvironmentReply =
   | { resolvedSelection: WorkspaceState['selection'] }
   | { revoked: true }
   | { pinned: boolean }
+  | { worktreeDefault: boolean }
   | { cancelled: true }
   | { error: string }
 

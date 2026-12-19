@@ -7,10 +7,10 @@ import type { WorkspaceFolderScope } from './workspaces'
 import { effectiveScopes } from './effective-scopes'
 import { WorktreeUnavailableError, type WorktreeLinks } from './worktree-links'
 
-const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
+export const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
 const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every(key => keys.includes(key))
 
-function validSelection(value: unknown) {
+export function validSelection(value: unknown) {
   const selection = record(value)
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(selection).length !== 1) return false
   if (Object.hasOwn(selection, 'workspaceId')) return uuid(selection.workspaceId)
@@ -24,7 +24,7 @@ export function validGitRequest(value: unknown): value is GitRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   if (request.action === 'unwatch') return only(request, ['action'])
   if (!uuid(request.conversationId) || !validSelection(request.selection) || (request.folderId !== undefined && !uuid(request.folderId))) return false
-  if (request.action === 'status' || request.action === 'branches' || request.action === 'watch') return only(request, ['action', 'conversationId', 'selection', 'folderId'])
+  if (request.action === 'status' || request.action === 'branches' || request.action === 'watch' || request.action === 'remote') return only(request, ['action', 'conversationId', 'selection', 'folderId'])
   if (request.action === 'log') return only(request, ['action', 'conversationId', 'selection', 'folderId', 'limit']) && (request.limit === undefined || Number.isInteger(request.limit) && (request.limit as number) >= 1 && (request.limit as number) <= 1000)
   if (request.action === 'diff') {
     return only(request, ['action', 'conversationId', 'selection', 'folderId', 'path', 'mode']) && (request.mode === undefined || request.mode === 'unstaged' || request.mode === 'staged' || request.mode === 'head') &&
@@ -53,6 +53,7 @@ export function gitController(spaces: ReturnType<typeof workspaces>, service: Re
       try { scope = await scopeFor(value) } catch (error) { return { error: error instanceof WorktreeUnavailableError ? error.message : 'La carpeta no está disponible o no tiene confianza.' } }
       if (value.action === 'status') return { status: await service.status(scope) }
       if (value.action === 'branches') return { branches: await service.branches(scope) }
+      if (value.action === 'remote') return { remote: await service.remote(scope) }
       if (value.action === 'log') return { log: await service.log(scope, { limit: value.limit }) }
       if (value.action === 'diff') return { diff: await service.diff(scope, { mode: value.mode, path: value.path }) }
       const located = await service.locate(scope)

@@ -6,6 +6,7 @@ import { redactText, toolEnvironment, type ExecutionProtection } from './executi
 import type { WorkspaceFolderScope } from './workspaces'
 import type { GitBranch, GitChange, GitChangeKind, GitCommit, GitDiffFile, GitFailure, GitHead, GitOperation, GitRepository, GitResult, GitStatus } from '../src/git-contract'
 import { resolveGitExecutable } from './git-executable'
+import { githubPage } from './github-remote'
 
 /**
  * Read-only Git inspection in Main (E4.3.1). Pi has no Git API, so CAS runs `git` directly with fixed arguments:
@@ -244,6 +245,22 @@ export function gitService(protection: ExecutionProtection, options: { executabl
         }
         const truncated = result.truncated || branches.length > GIT_LIMITS.maxBranches
         return { ok: true, branches: branches.slice(0, GIT_LIMITS.maxBranches), truncated }
+      } catch { return { ok: false, reason: 'failed' } }
+    },
+
+    /** The GitHub page of the repository's remotes, read from local configuration only (no remote is contacted). `github` is null when none is a valid GitHub remote. */
+    async remote(scope: WorkspaceFolderScope, signal?: AbortSignal): Promise<GitResult<{ github: string | null }>> {
+      try {
+        const cwd = await authorized(scope)
+        const detected = await detect(cwd, signal)
+        if (!detected.ok) return detected
+        const result = await run(cwd, ['config', '--get-regexp', '^remote\\..+\\.url$'], signal, 16384)
+        // Exit code 1 only means that no remote is configured.
+        if (result.code === 1 && !result.failure) return { ok: true, github: null }
+        const reason = failure(result)
+        if (reason) return { ok: false, reason }
+        const remotes = result.stdout.toString('utf8').split(/\r?\n/).flatMap(line => { const m = /^remote\.(.+)\.url (.+)$/.exec(line); return m ? [{ name: m[1]!, url: m[2]! }] : [] })
+        return { ok: true, github: githubPage(remotes) }
       } catch { return { ok: false, reason: 'failed' } }
     },
 

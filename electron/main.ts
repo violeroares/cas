@@ -9,6 +9,10 @@ import { profileAvatarRequest } from './profile-avatar'
 import { pathToFileURL } from 'node:url'
 import { cancelCatalogLogin, createCatalog } from './catalog'
 import { chatService } from './chat'
+import { openExternalTerminal } from './external-terminal'
+import { worktreeController } from './worktree-ipc'
+import { worktreeService } from './worktree-service'
+import { worktreeSessions } from './worktree-session'
 import { validChatRequest } from './chat-ipc'
 import { validCatalogRequest } from './catalog-ipc'
 import { saveAttachmentCopy, validAttachmentCopy } from './attachment-copy'
@@ -58,6 +62,10 @@ const getCredentials = () => {
 const protection = executionProtection(profilePath, getCredentials)
 let worktreeStore: ReturnType<typeof worktreeLinks> | undefined
 const processes = localExecutionService(protection, { worktrees: () => worktreeStore })
+const worktreeOperations = worktreeService(protection, () => worktreeStore)
+const worktreeSession = worktreeSessions({ spaces: () => spaces, links: () => worktreeStore, service: () => worktreeOperations,
+  explorer: directory => shell.openPath(directory), terminal: directory => openExternalTerminal(directory) })
+const worktreeIpc = worktreeController(() => worktreeSession)
 const git = gitService(protection)
 const gitChanges = gitWatcher(() => {
   if (!closing && win && !win.isDestroyed() && !win.webContents.isDestroyed()) { try { win.webContents.send('git:changed') } catch { /* Renderer no longer available. */ } }
@@ -195,6 +203,10 @@ ipcMain.handle('git:request', (event, value: unknown) => {
   gitIpc ??= gitController(spaces, git, gitChanges, () => worktreeStore)
   return gitIpc.request(value)
 })
+ipcMain.handle('worktree:request', (event, value: unknown) => {
+  if (closing || !trusted(event)) return { error: 'Solicitud de worktree inválida.' }
+  return worktreeIpc.request(value)
+})
 ipcMain.handle('environment:request', (event, value: unknown) => {
   if (closing || !trusted(event) || !repo || !folders || !win) return { error: 'Solicitud de entorno inválida.' }
   return environmentRequest(value, folders, folderDialogs(win), spaces)
@@ -229,7 +241,9 @@ ipcMain.handle('code:request', async (event, value: unknown) => {
   code ??= chatService(app.getPath('userData'), repositories, async (id, effort, signal) =>
     (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
       if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
-    }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession }, 'code')
+    }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession,
+      ensureWorktree: input => worktreeSession.ensure({ conversationId: input.conversationId, selection: input.workspaceId ? { workspaceId: input.workspaceId } : { folderIds: input.folderIds },
+        baseRef: input.baseRef, hasHistory: input.hasHistory, signal: input.signal }) }, 'code')
   try { return await code.request(value) }
   catch { return { error: 'No se pudo completar la operación de Code.' } }
 })

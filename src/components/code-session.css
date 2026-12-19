@@ -25,3 +25,9 @@
 .act .trk{margin:6px 0}
 .act .asub2{margin:16px 0 6px}
 .act .ar2{height:25px}
+
+/* Filas del panel de Actividad que abren un menú: fondo suave al pasar el puntero, como Claude Desktop. */
+.act .actrow.pick{cursor:pointer;border-radius:8px;margin:0 -8px;width:calc(100% + 16px);padding:0 8px}
+.act .actrow.pick:hover:not(:disabled),.act .actrow.pick.open,.act .actrow.pick:focus-visible{background:var(--hover)}
+/* La ruta junto al nombre se muestra completa y solo se recorta al final cuando no entra, como en Claude Desktop. */
+.act .actrow .t.loc .floc{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

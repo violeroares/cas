@@ -4,6 +4,7 @@ import type { PersistenceBridge } from '../src/persistence-contract'
 import type { ProfileAvatarBridge } from '../src/profile-contract'
 import type { CatalogBridge, CatalogReply } from '../src/catalog-contract'
 import type { GitBridge } from '../src/git-contract'
+import type { WorktreeBridge } from '../src/worktree-contract'
 import type { EnvironmentBridge, FolderTrustChallenge, FolderTrustDecision } from '../src/environment-contract'
 
 const persist: PersistenceBridge = request => ipcRenderer.invoke('persistence:request', request)
@@ -34,6 +35,7 @@ contextBridge.exposeInMainWorld('desktop', {
     return () => ipcRenderer.removeListener('environment:trust-changed', receive)
   },
   git: ((request) => ipcRenderer.invoke('git:request', request)) satisfies GitBridge,
+  worktree: ((request) => ipcRenderer.invoke('worktree:request', request)) satisfies WorktreeBridge,
   onGitChanged: (listener: () => void) => {
     const receive = () => listener()
     ipcRenderer.on('git:changed', receive)

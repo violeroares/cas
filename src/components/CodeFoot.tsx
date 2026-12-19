@@ -1,14 +1,46 @@
 import { Icon } from '../icons'
 import { middleEllipsis } from '../middle-ellipsis'
 import { getState, go, openMenu, openModal, set, toast, updateConv, useS } from '../store'
-import { busyChatIds, useBusyChats } from '../chat-state'
+import { busyChatIds, useBusyChats, useChatPhase } from '../chat-state'
 import { pickLocalFolder, resolveWorkspaceSelection, workspaceOperation } from '../environment'
 import { savedEnvs, THIS_COMPUTER } from './EnvParts'
 import type { Conv, MenuItem } from '../types'
 import type { WorkspaceRecord, WorkspaceSelection } from '../environment-contract'
-import { headLabel, useGit } from '../git'
+import { headLabel, useGit, useGithubUrl } from '../git'
+import { openWorktree, revealFolder, useWorktreeInfo, worktreeTooltip } from '../worktree'
+import { gitSelection } from '../git-target'
 import { branchChangeRequest, canChangeBranch, otherSessionRunning } from '../git-branch'
 import './code-session.css'
+
+/** Opciones del menú de carpeta, compartidas por el pie del composer y el panel de Actividad. Con un worktree vinculado se bloquean los cambios de carpeta y entorno. */
+export function folderMenuItems(c: Conv, busy: boolean | undefined, wt: object | undefined, workspace: ReturnType<typeof savedEnvs>[number] | undefined, github?: string, openIn = false): MenuItem[] {
+  const selection = gitSelection(c)?.selection
+  const linkedReason = 'Esta sesión usa un worktree: no se puede cambiar de carpeta, entorno ni rama.'
+  const folderIds = c.folderIds ?? (c.folderId ? [c.folderId] : [])
+  const copy = (text: string, done: string) => { void navigator.clipboard?.writeText(text).then(() => toast(done), () => toast('No se pudo copiar.')) }
+  const choose = async (selection: WorkspaceSelection) => {
+    const selected = await resolveWorkspaceSelection(selection)
+    if (!selected) return
+    updateConv(c.id, { workspaceId: selected.workspaceId, folderId: selected.folderId, folderIds: selected.folderIds, folder: selected.folder, env: selected.env, where: 'Local' })
+  }
+  const pick = async (add: boolean) => {
+    const selected = await pickLocalFolder()
+    if (!selected) return
+    await choose({ folderIds: add ? [...new Set([...folderIds, selected.selection.folderId])] : [selected.selection.folderId] })
+  }
+  return [
+    ...(workspace ? [{ label: 'Editar entorno', disabled: !!wt, title: wt ? linkedReason : undefined, onClick: () => openModal({ k: 'editEnv', workspaceId: workspace.id }) }] : []),
+    { label: 'Mostrar en el Explorador', disabled: !selection || c.runtime !== 'pi', onClick: () => selection && void revealFolder(selection, c.folderId) },
+    ...(github ? [{ label: 'Abrir repositorio en GitHub', onClick: () => { window.open(github, '_blank') } }] : []),
+    { sep: true },
+    { label: 'Copiar ruta', disabled: !c.folder, onClick: () => c.folder && copy(c.folder, 'Ruta copiada') },
+    { label: 'Cambiar carpeta…', disabled: !!busy || !!wt, title: wt ? linkedReason : undefined, onClick: () => void pick(false) },
+    { label: 'Agregar carpeta…', disabled: !!busy || !!wt, title: wt ? linkedReason : undefined, onClick: () => void pick(true) },
+    { sep: true },
+    { label: 'Abrir en el panel de terminal', disabled: true },
+    ...(openIn ? [{ sep: true }, { label: 'Abrir en', disabled: true, items: [{ label: 'Todavía no disponible', disabled: true }] }] : []),
+  ]
+}
 
 // Selectores del pie de una sesión de Code: carpeta o entorno, dónde se ejecuta y rama.
 // Las acciones que todavía no tienen servicio real quedan visibles y deshabilitadas.
@@ -22,6 +54,11 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   const branch = live ? headLabel(git.status) : c.branch ?? 'main'
   const convs = useS(s => s.convs)
   const busyChats = useBusyChats()
+  // A session linked to a worktree keeps its folder, branch and environment: Main owns that link, so the changes that would break it are blocked here.
+  const info = useWorktreeInfo(c.id, live && c.kind === 'code', busyChats.includes(c.id) + ':' + (useChatPhase(c.id) === 'preparing'))
+  const wt = info?.linked ? info : undefined
+  const github = useGithubUrl(live ? c : undefined)
+  const linkedReason = 'Esta sesión usa un worktree: no se puede cambiar de carpeta, entorno ni rama.'
   const environments = useS(s => s.prefs.envs ?? []) as WorkspaceRecord[]
   // Choosing a branch asks the agent to change it. Only with confirmed state and nothing running on the same working tree.
   const canSwitch = live && canChangeBranch(git.status, !!busy, otherSessionRunning(c, convs, busyChats, environments))
@@ -37,29 +74,9 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
     el.classList.add('open'); openMenu(el, items, w, true)
     const i = setInterval(() => { if (getState().menu?.anchor !== el) { el.classList.remove('open'); clearInterval(i) } }, 150)
   }
-  const choose = async (selection: WorkspaceSelection) => {
-    const selected = await resolveWorkspaceSelection(selection)
-    if (!selected) return
-    updateConv(c.id, { workspaceId: selected.workspaceId, folderId: selected.folderId, folderIds: selected.folderIds, folder: selected.folder, env: selected.env, where: 'Local' })
-  }
-  const pick = async (add: boolean) => {
-    const selected = await pickLocalFolder()
-    if (!selected) return
-    await choose({ folderIds: add ? [...new Set([...folderIds, selected.selection.folderId])] : [selected.selection.folderId] })
-  }
   const copy = (text: string, done: string) => { void navigator.clipboard?.writeText(text).then(() => toast(done), () => toast('No se pudo copiar.')) }
 
-  const folderMenu = (e: React.MouseEvent<HTMLButtonElement>) => open(e.currentTarget, [
-    ...(workspace ? [{ label: 'Editar entorno', onClick: () => openModal({ k: 'editEnv', workspaceId: workspace.id }) }] : []),
-    { label: 'Mostrar en el Explorador', disabled: true },
-    ...(workspace?.repos.length ? [{ label: 'Abrir repositorio en GitHub', disabled: true }] : []),
-    { sep: true },
-    { label: 'Copiar ruta', disabled: !c.folder, onClick: () => c.folder && copy(c.folder, 'Ruta copiada') },
-    { label: 'Cambiar carpeta…', disabled: !!busy, onClick: () => void pick(false) },
-    { label: 'Agregar carpeta…', disabled: !!busy, onClick: () => void pick(true) },
-    { sep: true },
-    { label: 'Abrir en el panel de terminal', disabled: true },
-  ], 300)
+  const folderMenu = (e: React.MouseEvent<HTMLButtonElement>) => open(e.currentTarget, folderMenuItems(c, busy, wt, workspace, github), 300)
 
   const startIn = async (workspaceId: string) => {
     if (await workspaceOperation({ action: 'select-workspace', selection: { workspaceId } })) go({ n: 'home' }, 'code')
@@ -73,14 +90,17 @@ export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   ], 330)
 
   const branchMenu = (e: React.MouseEvent<HTMLButtonElement>) => open(e.currentTarget, [
-    { label: 'Cambiar rama', trail: 'Se lo pide a CAS', submenuWidth: 360, items: [{ search: true, label: 'Buscar ramas…' },
+    { label: 'Cambiar rama', trail: wt ? undefined : 'Se lo pide a CAS', disabled: !!wt, title: wt ? 'La rama de un worktree la administra CAS: no se puede cambiar desde esta sesión.' : undefined, submenuWidth: 360, items: [{ search: true, label: 'Buscar ramas…' },
       ...(live ? (git.branches ?? []).filter(item => !item.remote).map(item => ({ label: item.name, find: true, checked: item.current, disabled: item.current || !canSwitch, onClick: () => switchTo(item.name) })) : c.branch ? [{ label: c.branch, find: true, checked: true, disabled: true }] : [])] },
     { label: 'Copiar nombre de rama', disabled: !branch, onClick: () => branch && copy(branch, 'Nombre de rama copiado') },
+    ...(wt ? [{ label: 'Copiar ruta del worktree', onClick: () => copy(wt.path, 'Ruta copiada') }, { sep: true },
+      { label: 'Mostrar en el Explorador', disabled: !wt.usable, onClick: () => void openWorktree(c.id, 'explorer') },
+      { label: 'Abrir en terminal', disabled: !wt.usable, onClick: () => void openWorktree(c.id, 'terminal') }] : []),
   ], 330)
 
   return <span className="fl code-foot">
     <button className="fsel" onClick={folderMenu} title={c.folder}><Icon n={workspace ? 'cube' : 'folder'} s={15} />{middleEllipsis(label)}</button>
     <button className="fsel" onClick={whereMenu}><Icon n={c.where === 'Nube' ? 'cloud' : 'laptop'} s={15} />{c.where ?? 'Local'}</button>
-    {branch && <button className="fsel" onClick={branchMenu}><Icon n="branch" s={15} />{branch}</button>}
+    {branch && <button className="fsel" onClick={branchMenu} title={wt ? worktreeTooltip(wt, branch) : undefined}><Icon n={wt ? 'worktree' : 'branch'} s={15} />{branch}</button>}
   </span>
 }

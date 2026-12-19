@@ -42,6 +42,8 @@ const WRITE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/n
 
 interface GitOutput { code: number | null; stdout: string; stderr: string }
 interface Repository { root: string; commonDir: string; top: string; relativePath: string }
+export interface RepositoryFacts { repoKey: string; root: string; top: string; relativePath: string; hasCommits: boolean; current: string | null; branches: string[] }
+const BASE_NAME = /^[A-Za-z0-9._/-]{1,200}$/
 export interface LivePorcelain { path: string; head: string | null; branch: string | null; detached: boolean; locked: boolean; lockReason: string | null; prunable: boolean; bare: boolean }
 export interface ManagedWorktree { record: WorktreeRecord; live: 'present' | 'missing-directory' | 'unregistered' | 'absent'; branch: string | null; detached: boolean }
 export type ReconcileOutcome = 'unchanged' | 'marked-missing' | 'admin-removed' | 'adopted' | 'restored' | 'finalized' | 'inconsistent'
@@ -175,7 +177,7 @@ export function worktreeService(protection: ExecutionProtection, links: () => Wo
      * Creates a worktree for a folder's repository from a local base branch, on a new branch with a generated unique name. All or nothing.
      * `folder` must already be a trusted folder (the caller verifies trust); its id is the registry's `source_folder_id`.
      */
-    async create(folder: { folderId: string; path: string }, baseRef: string): Promise<{ worktree: WorktreeRecord; relativePath: string }> {
+    async create(folder: { folderId: string; path: string }, baseRef: string, intent: { conversationId?: string } = {}): Promise<{ worktree: WorktreeRecord; relativePath: string }> {
       const repository = await repositoryOf(folder.path)
       return withRepository(repository.commonDir, async () => {
         if ((await git(repository.root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).code !== 0) throw new WorktreeServiceError('no-commits', 'El repositorio todavía no tiene commits.')
@@ -188,7 +190,7 @@ export function worktreeService(protection: ExecutionProtection, links: () => Wo
           branch = WORKTREE_BRANCH_PREFIX + token
           target = path.join(repository.root, '.cas', 'worktrees', 'wt-' + token)
           if (await tipOf(repository.root, branch) || await exists(target)) continue
-          record = registry.register({ repoKey: repository.commonDir, sourceFolderId: folder.folderId, path: target, branch, baseRef })
+          record = registry.register({ repoKey: repository.commonDir, sourceFolderId: folder.folderId, path: target, branch, baseRef, ...(intent.conversationId ? { conversationId: intent.conversationId } : {}) })
         }
         if (!record) throw new WorktreeServiceError('path-in-use', 'No se pudo generar un nombre único de rama y carpeta.')
         record = registry.setState(record.id, 'creating', undefined, baseCommit)
@@ -229,6 +231,22 @@ export function worktreeService(protection: ExecutionProtection, links: () => Wo
           throw error instanceof WorktreeServiceError ? error : new WorktreeServiceError('creation-failed', `No se pudo crear el worktree: ${reason}`)
         }
       })
+    },
+
+    /**
+     * Read-only facts about a folder's repository for deciding whether and from which branch a worktree can be created: nothing is written and no lock is taken.
+     * Local branches are the only valid bases; the ones CAS itself created for worktrees are not offered, and neither are names `create` would refuse.
+     * A detached HEAD is not an obstacle: the base is always an explicit local branch.
+     */
+    async inspect(folderPath: string): Promise<RepositoryFacts> {
+      const repository = await repositoryOf(folderPath)
+      const hasCommits = (await git(repository.root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).code === 0
+      const current = await git(repository.root, ['symbolic-ref', '-q', '--short', 'HEAD'])
+      const refs = await git(repository.root, ['for-each-ref', '--format=%(refname)', 'refs/heads'])
+      const branches = (refs.code === 0 ? refs.stdout.split(/\r?\n/) : []).filter(name => name.startsWith('refs/heads/')).map(name => name.slice(11))
+        .filter(name => BASE_NAME.test(name) && !name.startsWith('-') && !name.startsWith('/') && !name.endsWith('/') && !name.startsWith(WORKTREE_BRANCH_PREFIX)).sort((a, b) => a.localeCompare(b))
+      return { repoKey: repository.commonDir, root: repository.root, top: repository.top, relativePath: repository.relativePath, hasCommits,
+        current: current.code === 0 ? current.stdout.trim() || null : null, branches }
     },
 
     /** The worktrees CAS manages for the folder's repository (with what Git and the disk say) and, read-only, the ones it does not manage. */

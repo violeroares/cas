@@ -1,7 +1,8 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { GitBranch, GitBridge, GitDiffFile, GitFailure, GitReply, GitRequest, GitSelection, GitStatus } from './git-contract'
 import { useS } from './store'
 import { gitKey, gitSelection, type GitTarget } from './git-target'
+import { useChatPhase } from './chat-state'
 import type { Conv } from './types'
 
 // Estado Git de la sesión de Code visible. Main es la fuente; aquí solo se guarda lo último recibido.
@@ -109,8 +110,33 @@ export function useGit(c: Conv | undefined, want: Want = {}): GitView & { enable
   useEffect(() => target ? register(target, want) : undefined, [key, !!want.branches, !!want.diff])
   // A finished run may have changed files; refresh when the run state flips.
   useEffect(() => { if (key) void load(key) }, [busy])
+  // When a worktree has just been linked (the session leaves «preparing»), the effective directory changed: read it again and watch the new one.
+  const preparing = useChatPhase(c?.id) === 'preparing'
+  const wasPreparing = useRef(false)
+  useEffect(() => {
+    if (key && wasPreparing.current && !preparing) { watched = undefined; watch(key); void load(key) }
+    wasPreparing.current = preparing
+  }, [preparing])
   const view = useSyncExternalStore(subscribe, () => key ? views.get(key) : undefined)
   return { ...(view ?? idle), enabled: !!target }
+}
+
+/** GitHub page of the session's repository when a valid GitHub remote is configured (read locally by Main), else undefined. */
+export function useGithubUrl(c: Conv | undefined): string | undefined {
+  const target = gitSelection(c)
+  const key = target ? keyOf(target) : undefined
+  const preparing = useChatPhase(c?.id) === 'preparing'
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    if (!target || preparing) { setUrl(undefined); return }
+    let current = true
+    void ask({ action: 'remote', ...requestFor(target) }).then(reply => {
+      const result = reply && 'remote' in reply ? reply.remote : undefined
+      if (current) setUrl(result?.ok && result.github ? result.github : undefined)
+    })
+    return () => { current = false }
+  }, [key, preparing])
+  return url
 }
 
 /** Label for HEAD: the branch, or the short commit when detached. Unknown stays empty. */
