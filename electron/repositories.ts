@@ -201,6 +201,12 @@ export function repositories(db: DatabaseSync) {
       }
     },
     setWindow,
+    /** The theme configured in CAS, needed before the window exists. */
+    theme(): 'light' | 'dark' | 'system' | undefined {
+      const row = getPref.get('theme')
+      const value: unknown = row && JSON.parse(String(row.value))
+      return value === 'light' || value === 'dark' || value === 'system' ? value : undefined
+    },
     desktopPreferences() {
       const on = (key: string) => { const row = getPref.get('pref.' + key); return !row || String(row.value) !== 'false' }
       return { tray: on('tray'), notify: on('notif'), sound: on('sound') }
