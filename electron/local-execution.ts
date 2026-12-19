@@ -57,6 +57,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
           reserved: target => { try { return shield.blocked(target) || shield.protectedForWrite(target) || protection.protectedPath(target) } catch { return true } },
           readOnly: { isProtected: value => { try { return protection.protectedPath(path.resolve(files.cwd, value)) } catch { return true } }, sameDirectory: value => !!value && !/[*?[\]]/.test(value) && path.resolve(files.cwd, value).toLowerCase() === path.resolve(files.cwd).toLowerCase() },
         }
+        classifier.warm()
         return { cwd: files.cwd, roots: scopes.map(scope => scope.root), tools, commands: { readOnly: (command: string, signal?: AbortSignal) => classifier.readOnly(command, files.cwd, sessionId, signal), commit: (command: string, signal?: AbortSignal) => classifier.commit(command, files.cwd, sessionId, signal), commitHead: (command: string, signal?: AbortSignal) => classifier.commitHead(command, files.cwd, sessionId, signal),
           /** Permisos 2.1: what the command would do (class and file effects), from the real parser and the effective environment. Computed; no decision uses it yet. */
           classify: async (command: string, signal?: AbortSignal) => classifyOperation(await classifier.parseCommand(command, sessionId, signal), operationScope) }, destination: contextDestination(scopes, sessionId, stillActive, allowUnmarked) }
