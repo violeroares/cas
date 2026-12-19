@@ -53,7 +53,19 @@ Preferir modificaciones incrementales y acotadas. Evitar reescrituras completas 
 
 Incorporar pruebas de regresión cuando se modifiquen funcionalidades compartidas. Antes de finalizar, revisar el diff para detectar eliminaciones o cambios funcionales involuntarios. Una implementación con regresiones sigue pendiente aunque la nueva funcionalidad opere correctamente.
 
-PI FIRST gobierna la implementación funcional, UI FIRST protege la interfaz aprobada y REGRESSION FIRST protege los comportamientos aprobados. Los tres principios son obligatorios y complementarios.
+## CLAUDE PARITY
+
+Claude Desktop es la referencia visual, funcional y de experiencia de usuario de CAS. Las capturas, las pruebas comparativas y los comportamientos observados son especificaciones de referencia, no sugerencias. CAS debe funcionar como Claude Desktop, utilizando Pi y su propia arquitectura, con soporte para múltiples proveedores y modelos locales y en la nube.
+
+- No conseguir autonomía debilitando la seguridad.
+- No conseguir seguridad mediante autorizaciones indiscriminadas que impidan trabajar de forma autónoma.
+- No considerar segura una operación únicamente por su nombre.
+- No asumir que se conocen los mecanismos internos de seguridad de Claude Desktop.
+- No introducir restricciones adicionales sin una justificación técnica concreta.
+- No eliminar protecciones existentes para alcanzar la paridad funcional.
+- Informar y consultar cualquier diferencia significativa que afecte la seguridad o la experiencia de usuario.
+
+PI FIRST gobierna la implementación funcional, UI FIRST protege la interfaz aprobada, REGRESSION FIRST protege los comportamientos aprobados y CLAUDE PARITY fija la referencia de comportamiento. Los cuatro principios son obligatorios y complementarios. CLAUDE PARITY no autoriza por sí mismo cambios visuales.
 
 ## Confianza y ejecución local
 

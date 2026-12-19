@@ -6,7 +6,7 @@ import { decidePowerShell, PLAN_BLOCK_REASON, RESERVED_BLOCK_REASON, type Decisi
 const classes: OperationClass[] = ['R', 'E', 'B', 'G1', 'T', 'I', 'G2', 'X', 'O', 'U', 'P']
 const matrix: Record<PermissionMode, Decision[]> = {
   //                  R        E        B        G1       T        I        G2       X        O        U        P
-  'Manual':           ['ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
+  'Manual':           ['allow', 'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
   'Aceptar ediciones': ['allow', 'allow', 'allow', 'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
   'Automático':       ['allow', 'allow', 'allow', 'allow', 'ask',   'ask',   'ask',   'ask',   'ask',   'ask',   'block'],
   'Plan':             ['allow', 'block', 'block', 'block', 'block', 'block', 'block', 'block', 'block', 'block', 'block'],

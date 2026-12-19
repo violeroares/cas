@@ -5,11 +5,11 @@ import type { OperationClass } from './operation-classifier'
  * It is a pure function: no state, no grants. Pressing "Permitir" authorizes that one call and nothing else; nothing here remembers it.
  *
  *            R      E      B      G1     T      I      G2     X      O      U      P
- * Manual     ask    ask    ask    ask    ask    ask    ask    ask    ask    ask    block   (2.5 will let verified reads run)
+ * Manual     allow  ask    ask    ask    ask    ask    ask    ask    ask    ask    block   (verified reads only; the native read tools too)
  * Aceptar    allow  allow  allow  ask    ask    ask    ask    ask    ask    ask    block
  * Automático allow  allow  allow  allow  ask*   ask    ask    ask    ask    ask    block   (G1 only once the repository checks pass)
  * * T (tests and builds) runs unattended in Automático only when an explicit grant covers that exact run (runner, script, arguments, fingerprint of its definition).
- * Plan       the tool is not offered: block
+ * Plan       allow  block  block  block  block  block  block  block  block  block  block   (only verified reads; never an authorization card)
  *
  * `P` (Git metadata, worktrees of CAS, CAS data) is a hard block in every mode: no authorization turns it into permission.
  * The class says what was proven, not what the system would allow: this is not a sandbox, and a command that runs project code (T) stays `ask`.
@@ -18,7 +18,7 @@ export type PermissionMode = 'Manual' | 'Aceptar ediciones' | 'Automático' | 'P
 export type Decision = 'allow' | 'ask' | 'block'
 
 export const RESERVED_BLOCK_REASON = 'Esa operación modifica datos reservados (metadatos de Git, worktrees de CAS o datos internos) y no se puede autorizar desde aquí. No lo intentes por otra vía: pedile al usuario que lo haga él mismo si realmente hace falta.'
-export const PLAN_BLOCK_REASON = 'En Planificación solo se pueden hacer consultas de lectura.'
+export const PLAN_BLOCK_REASON = 'En Planificación solo se ejecutan lecturas verificadas y este comando no lo es (escribe, ejecuta programas o no se pudo verificar). No lo intentes por otra vía: proponé el plan y pedile al usuario que cambie de modo si hay que ejecutarlo.'
 
 const FREE: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B'])
 /** Local Git that records work (add, commit, branch creation and change) is unattended in Automático only. Whether a given command qualifies is decided before, by the repository checks. */
@@ -32,7 +32,7 @@ const FREE_AUTOMATIC: ReadonlySet<OperationClass> = new Set(['R', 'E', 'B', 'G1'
 export function decidePowerShell(mode: PermissionMode, operation: OperationClass, options: { granted?: boolean } = {}): { decision: Decision; reason?: string } {
   if (operation === 'P') return { decision: 'block', reason: RESERVED_BLOCK_REASON }
   if (mode === 'Plan') return operation === 'R' ? { decision: 'allow' } : { decision: 'block', reason: PLAN_BLOCK_REASON }
-  if (mode === 'Manual') return { decision: 'ask' }
+  if (mode === 'Manual') return { decision: operation === 'R' ? 'allow' : 'ask' }
   if (mode === 'Automático' && operation === 'T' && options.granted === true) return { decision: 'allow' }
   return { decision: (mode === 'Automático' ? FREE_AUTOMATIC : FREE).has(operation) ? 'allow' : 'ask' }
 }
