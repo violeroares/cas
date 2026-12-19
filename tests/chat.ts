@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import os from 'node:os'
@@ -570,7 +571,8 @@ async function main() {
         await code.request({ ...value, id: hugeId, scope: { ...codeScope, mode: 'Manual' } })
         assert(!chatDelta.some(delta => delta.id === hugeId && delta.kind === 'approval' && delta.approval))
         await assert.rejects(readFile(path.join(secondRoot, 'huge.txt')))
-        // Aceptar ediciones: commands that are not verifiably read-only ask, inside and outside the project.
+        // Aceptar ediciones: verified reads, creating or editing files inside the environment (E) and deleting one file or an empty directory (B) run unattended;
+        // everything else (outside the environment, unknown, installs, remote Git, destructive) asks. Permisos 2.2.
         const outsideDir = await mkdtemp(path.join(temp, 'cas-outside-'))
         const editsScope = { ...codeScope, mode: 'Aceptar ediciones' as const }
         const askFor = async (id: string) => {
@@ -582,7 +584,19 @@ async function main() {
           throw new Error('La autorización de PowerShell no llegó.')
         }
         const outsideFile = path.join(outsideDir, 'outside.txt')
-        for (const [file, command] of [[path.join(secondRoot, 'inside.txt'), 'New-Item -ItemType File inside.txt'], [outsideFile, `New-Item -ItemType File '${outsideFile}'`]] as const) {
+        const unattended = async (command: string, scopeValue: typeof editsScope | { mode: 'Automático' } & typeof codeScope = editsScope) => {
+          const id = randomUUID()
+          fixtureCalls = [{ name: 'powershell', args: { command } }]
+          const result = await code.request({ ...value, id, scope: scopeValue })
+          assert(!chatDelta.some(delta => delta.id === id && delta.kind === 'approval' && delta.approval), 'No debe pedir autorización: ' + command)
+          return { result, id }
+        }
+        await unattended('New-Item -ItemType File inside.txt')
+        assert.equal(await readFile(path.join(secondRoot, 'inside.txt'), 'utf8'), '')
+        await unattended('Set-Content inside.txt dentro'); assert.equal((await readFile(path.join(secondRoot, 'inside.txt'), 'utf8')).trim(), 'dentro')
+        await unattended('Remove-Item inside.txt'); await assert.rejects(readFile(path.join(secondRoot, 'inside.txt')))
+        const outsideGranted = path.join(outsideDir, 'granted.txt')
+        for (const [file, command] of [[outsideFile, `New-Item -ItemType File '${outsideFile}'`], [path.join(secondRoot, 'desconocido.txt'), 'node -e "require(\'fs\').writeFileSync(\'desconocido.txt\',\'x\')"']] as const) {
           const askId = randomUUID()
           fixtureCalls = [{ name: 'powershell', args: { command } }]
           const askRun = code.request({ ...value, id: askId, scope: editsScope })
@@ -593,11 +607,41 @@ async function main() {
           await assert.rejects(readFile(file))
         }
         const grantedId = randomUUID()
-        fixtureCalls = [{ name: 'powershell', args: { command: 'New-Item -ItemType File granted.txt' } }]
+        fixtureCalls = [{ name: 'powershell', args: { command: `New-Item -ItemType File '${outsideGranted}'` } }]
         const grantedRun = code.request({ ...value, id: grantedId, scope: editsScope })
         await code.request({ action: 'approve', id: grantedId, token: (await askFor(grantedId)).token, accept: true })
         await grantedRun
-        assert.equal(await readFile(path.join(secondRoot, 'granted.txt'), 'utf8'), '')
+        assert.equal(await readFile(outsideGranted, 'utf8'), '')
+        // Automático: the same unattended classes, and the unknown (U), remote (G2), destructive (X) and outside (O) ask. Nothing runs only because it is not Git.
+        const automatic = { ...codeScope, mode: 'Automático' as const }
+        await unattended('Set-Content auto.txt uno', automatic); assert.equal((await readFile(path.join(secondRoot, 'auto.txt'), 'utf8')).trim(), 'uno')
+        await unattended('Remove-Item auto.txt', automatic); await assert.rejects(readFile(path.join(secondRoot, 'auto.txt')))
+        mkdirSync(path.join(secondRoot, 'carpeta-con-cosas')); writeFileSync(path.join(secondRoot, 'carpeta-con-cosas', 'x.txt'), 'x')
+        for (const [command, effect] of [['node -e "require(\'fs\').writeFileSync(\'desc-auto.txt\',\'x\')"', 'desc-auto.txt'], ['Remove-Item -Recurse carpeta-con-cosas', 'carpeta-con-cosas/x.txt'], ['git push', undefined], [`Set-Content '${path.join(outsideDir, 'fuera-auto.txt')}' x`, undefined]] as const) {
+          const askId = randomUUID()
+          fixtureCalls = [{ name: 'powershell', args: { command } }]
+          const askRun = code.request({ ...value, id: askId, scope: automatic })
+          const pending = await askFor(askId)
+          assert(pending.requestedCommand === command, 'Automático debe pedir autorización: ' + command)
+          await code.request({ action: 'approve', id: askId, token: pending.token, accept: false })
+          await askRun
+          if (effect) { if (effect.endsWith('x.txt')) assert.equal(await readFile(path.join(secondRoot, effect), 'utf8'), 'x'); else await assert.rejects(readFile(path.join(secondRoot, effect))) }
+        }
+        await assert.rejects(readFile(path.join(outsideDir, 'fuera-auto.txt')))
+        // Permisos 2.2: reserved data (class P) is blocked in every mode, with no authorization request; Permitir never turns it into permission.
+        execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: secondRoot }); await mkdir(path.join(secondRoot, '.git', 'hooks'), { recursive: true })
+        for (const mode of ['Manual', 'Aceptar ediciones', 'Automático'] as const) {
+          for (const command of ['Set-Content .git/hooks/pre-commit "echo malo"', 'Remove-Item .git/config', 'git status > .git/hooks/post-commit']) {
+            const blockedId = randomUUID()
+            fixtureCalls = [{ name: 'powershell', args: { command } }]
+            const blocked = await code.request({ ...value, id: blockedId, scope: { ...codeScope, mode } })
+            assert.equal(blocked.error, undefined)
+            assert(!chatDelta.some(delta => delta.id === blockedId && delta.kind === 'approval' && delta.approval), `${mode}: P no debe pedir autorización: ${command}`)
+            assert(JSON.stringify(requests.at(-1)?.body).includes('datos reservados'), `${mode}: el modelo debe saber que está reservado: ${command}`)
+          }
+        }
+        await assert.rejects(readFile(path.join(secondRoot, '.git', 'hooks', 'pre-commit'))); await assert.rejects(readFile(path.join(secondRoot, '.git', 'hooks', 'post-commit')))
+        assert((await readFile(path.join(secondRoot, '.git', 'config'), 'utf8')).includes('[core]'))
         // Native write and edit never ask in this mode, and a read-only command with an obfuscated name still runs unattended.
         const quietId = randomUUID()
         fixtureCalls = [{ name: 'write', args: { path: 'quiet.txt', content: 'q' } }, { name: 'edit', args: { path: 'quiet.txt', edits: [{ oldText: 'q', newText: 'quiet' }] } }, { name: 'powershell', args: { command: 'gci -Name | Measure-Object -Line' } }]

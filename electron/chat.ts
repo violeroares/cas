@@ -9,7 +9,7 @@ import { hasProtectedContext } from './context-destination'
 import type { localExecutionService } from './local-execution'
 import type { ActiveExecutionPhase, AgentKind, ChatDelta, ChatReply, ChatRequest, CodeScope } from '../src/chat-contract'
 import type { Repositories } from './repositories'
-import { mentionsGit } from './git-read-policy'
+import { decidePowerShell } from './permission-policy'
 import { branchGuard } from './branch-guard'
 import { validChatRequest } from './chat-ipc'
 import { attachmentManifests, beginRetry, chatBranches, finishRetry, messageText, recoverRetry } from './chat-branches'
@@ -246,11 +246,16 @@ export function chatService(
             const commitReason = await prepared!.commands.commit(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
             if (commitReason) return { block: true, reason: commitReason }
           }
-          // Aceptar ediciones: PowerShell runs without asking only when its syntax tree is verifiably read-only.
-          // Automático: until a risk classifier exists, any command that mentions git and is not verified read-only also asks (E4.3.4).
+          // Permisos 2.2: PowerShell is decided by what the command was proven to do (its operation class) and the mode. Reserved data (class P) is blocked in every
+          // mode; an unclassifiable command is never run without asking; pressing Permitir authorizes that one call only.
           const commandText = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
-          const askCommand = kind === 'code' && name === 'powershell' && (permissionMode === 'Aceptar ediciones' || permissionMode === 'Automático' && mentionsGit(commandText)) &&
-            !await prepared!.commands.readOnly(commandText, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
+          let askCommand = false
+          if (kind === 'code' && name === 'powershell') {
+            const operation = await prepared!.commands.operation(commandText, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]))
+            const policy = decidePowerShell(permissionMode, operation.class)
+            if (policy.decision === 'block') return { block: true, reason: policy.reason ?? 'Operación no permitida.' }
+            askCommand = policy.decision === 'ask'
+          }
           if (permissionMode === 'Manual' && (kind === 'code' || !allowed.has(name)) || askCommand) {
             setPhase('authorization')
             const requestedPath = (name === 'read' || name === 'write' || name === 'edit') && context.args && typeof context.args === 'object' && 'path' in context.args && typeof context.args.path === 'string'
