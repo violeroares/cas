@@ -2,14 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { activeElapsed, type ActivityClock } from '../activity-line'
 import { formatActiveTime } from '../execution-model'
 import { DOT_FRAMES } from './activity-dots'
+import { deadline, frame, retarget, settle, startMotion, type LabelMotion, type LabelView } from '../label-motion'
 import './activity-line.css'
 
 const FPS = 30
 /** Shown while motion is reduced: the frame where the three dots are most alike. */
 const STILL = 55
-/** How long the old label takes to leave and the new one to arrive. */
-const LEAVE_MS = 66, ENTER_MS = 100
-
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)')
 
 function Dots() {
@@ -48,53 +46,46 @@ function Dots() {
   return <canvas ref={canvas} className="act-dots" aria-hidden />
 }
 
-/** The label on screen: a new one waits for the old one to leave, and the width follows it. */
+/** The label on screen: one transition toward the label of the current state, as drawn by `label-motion`. */
 function Label({ text }: { text: string }) {
   const [shown, setShown] = useState(text)
   const [width, setWidth] = useState<number>()
   const slot = useRef<HTMLSpanElement>(null)
   const label = useRef<HTMLSpanElement>(null)
-  const latest = useRef(text)
-  const change = useRef<{ from: number; to?: string } | null>(null)
-  latest.current = text
+  const motion = useRef(startMotion(text))
+  const loop = useRef({ request: 0, backup: 0 })
 
-  // The change of the prototype, frame by frame: the old label dims and rises for LEAVE_MS, the new one arrives from
-  // just below in ENTER_MS, and the right edge is faded while either moves. A label that was empty only arrives.
-  useEffect(() => {
-    if (!change.current && text === shown) return
-    if (reducedMotion().matches || document.hidden) { change.current = null; setShown(text); paint(1, 0, 0); return }
-    const begin = (on: string) => ({ from: performance.now() - (on ? 0 : LEAVE_MS) })
-    change.current ??= begin(shown)
-    let request = 0
-    const tick = () => {
-      const current = change.current!, elapsed = performance.now() - current.from
-      if (elapsed < LEAVE_MS) {
-        const p = elapsed / LEAVE_MS
-        paint(1 - .25 * p, -.6 * p, 1)
-      } else {
-        if (current.to === undefined) { current.to = latest.current; setShown(current.to) }
-        const p = Math.min(1, (elapsed - LEAVE_MS) / ENTER_MS)
-        paint(.6 + .4 * p, 1.1 * (1 - p), 1 - p)
-        // A label that arrived while this one was still moving gets its own change.
-        if (p === 1) {
-          if (latest.current === current.to) { change.current = null; return }
-          change.current = begin(current.to)
-        }
-      }
-      request = requestAnimationFrame(tick)
-    }
-    tick()
-    return () => cancelAnimationFrame(request)
-  }, [text])
-
-  function paint(opacity: number, y: number, fade: number) {
-    const element = label.current!
+  function paint({ opacity, y, fade }: LabelView) {
+    const element = label.current, wrapper = slot.current
+    if (!element || !wrapper) return
     element.style.opacity = String(opacity)
     element.style.transform = `translateY(${y}px)`
     const mask = fade > 0 ? `linear-gradient(90deg,#000 calc(100% - ${14 * fade}px),transparent)` : 'none'
-    slot.current!.style.maskImage = mask
-    slot.current!.style.webkitMaskImage = mask
+    wrapper.style.maskImage = mask
+    wrapper.style.webkitMaskImage = mask
   }
+  const stop = () => { cancelAnimationFrame(loop.current.request); window.clearTimeout(loop.current.backup); loop.current.request = 0 }
+  const apply = (next: LabelMotion) => { motion.current = next; setShown(current => current === next.shown ? current : next.shown) }
+
+  useEffect(() => {
+    const now = performance.now()
+    // Without motion (reduced, or a window that is not shown) the label simply is the current one.
+    if (reducedMotion().matches || document.hidden) { stop(); apply(settle(retarget(motion.current, text, now))); paint({ opacity: 1, y: 0, fade: 0 }); return }
+    apply(retarget(motion.current, text, now))
+    const tick = () => {
+      const step = frame(motion.current, performance.now())
+      apply(step.m)
+      paint(step.view)
+      loop.current.request = step.m.phase === 'idle' ? 0 : requestAnimationFrame(tick)
+      if (step.m.phase === 'idle') window.clearTimeout(loop.current.backup)
+    }
+    cancelAnimationFrame(loop.current.request)
+    tick()
+    // Where no frame is delivered (a window that is covered) the transition still ends, armed again at every change.
+    window.clearTimeout(loop.current.backup)
+    if (motion.current.phase !== 'idle') loop.current.backup = window.setTimeout(() => { cancelAnimationFrame(loop.current.request); apply(settle(motion.current)); paint({ opacity: 1, y: 0, fade: 0 }) }, deadline(motion.current, performance.now()) + 80)
+  }, [text])
+  useEffect(() => stop, [])
 
   useLayoutEffect(() => {
     const element = label.current!
@@ -110,7 +101,11 @@ function Label({ text }: { text: string }) {
 }
 
 /** E5.1.4: the dots, what the run is doing and for how long. Code only; it goes away when the run ends well. */
-export function ActivityLine({ label, phase, clock, open, toggle }: { label: string; phase: string; clock: ActivityClock; open?: boolean; toggle?: () => void }) {
+export function ActivityLine({ label, phase, clock, open, toggle, after = 2000, chevron = true }: {
+  label: string; phase: string; clock: ActivityClock; open?: boolean; toggle?: () => void
+  /** Milliseconds of run before the clock shows, and whether the line shows its decorative chevron. */
+  after?: number; chevron?: boolean
+}) {
   const [now, setNow] = useState(() => performance.now())
   useEffect(() => {
     const refresh = () => setNow(performance.now())
@@ -120,13 +115,13 @@ export function ActivityLine({ label, phase, clock, open, toggle }: { label: str
   }, [])
   const elapsed = activeElapsed(clock, now)
   // Claude Desktop shows the first label alone: the time appears at about two seconds.
-  const timed = elapsed >= 2000
+  const timed = elapsed >= after
   // As the header of a tool it is the button that opens its card, and its chevron says whether it is open.
   const content = <>
     <Dots />
     <Label text={label} />
     {timed && <time className="act-time" dateTime={'PT' + Math.floor(elapsed / 1000) + 'S'}>{formatActiveTime(elapsed)}</time>}
-    {(toggle ? !!label : timed && label) && <span className="act-chevron" aria-hidden />}
+    {(toggle ? !!label : chevron && timed && label) && <span className="act-chevron" aria-hidden />}
   </>
   const common = { className: 'act-line', 'data-phase': phase, 'data-paused': clock.pausedAt !== undefined, 'data-open': toggle ? !!open : undefined }
   return toggle ? <button {...common} type="button" aria-expanded={!!open} onClick={toggle}>{content}</button> : <div {...common}>{content}</div>
