@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { activeElapsed, activityLabel, hostsActivity, pauseClock } from '../src/activity-line'
+import { ENTER_MS, LEAVE_MS, deadline, frame, retarget, settle, startMotion } from '../src/label-motion'
+import { activeElapsed, activityLabel, hostsActivity, pauseClock, timerAfter, hasIndicator } from '../src/activity-line'
 import { activityItems, groupSegments, type ActivityItem, type ToolBlock } from '../src/tool-activity'
 import type { AssistantBlock, ChatMessage } from '../src/chat-contract'
 import { contentRows, diffRows, newContent, toolChange } from '../src/file-change'
@@ -25,6 +26,69 @@ assert.equal(activityLabel('tools', [running('read', { target: 'src/main.tsx' })
 assert.equal(activityLabel('tools', [running('read'), running('powershell')], false), 'Ejecutando herramientas')
 assert.equal(activityLabel('authorization', [running('powershell', { description: 'Borrar' })], false), 'Esperando autorización')
 assert.equal(activityLabel('tools', [running('powershell')], true), 'Esperando autorización', 'Con una tarjeta en pantalla, la orden todavía no corre')
+
+// E5.1.4 phase 4: Chat shows only the dots while it starts, then the real states; its clock appears later than Code's.
+assert.deepEqual((['initializing', 'connecting', 'waiting'] as const).map(phase => activityLabel(phase, [], false, 'chat')), ['', 'Conectando', ''], 'Conectando conserva su rótulo: con un modelo local sin cargar la conexión demora')
+assert.deepEqual((['initializing', 'connecting', 'waiting'] as const).map(phase => activityLabel(phase, [], false)), ['Inicializando', 'Conectando', 'Esperando resultados'], 'Code no cambia')
+assert.equal(activityLabel('reasoning', [], false, 'chat'), 'Pensando')
+assert.equal(activityLabel('authorization', [], false, 'chat'), 'Esperando autorización')
+assert.equal(activityLabel('tools', [running('read', { target: 'a.txt' })], false, 'chat'), 'Leyendo a.txt')
+assert.equal(timerAfter('code'), 2000)
+assert.equal(timerAfter('chat'), 5000)
+// The indicator goes away as the answer starts in Chat; Code keeps its dots while it answers.
+assert.equal(hasIndicator('chat', 'responding'), false)
+assert.equal(hasIndicator('code', 'responding'), true)
+assert.equal(hasIndicator('chat', 'reasoning'), true)
+assert.equal(hasIndicator('chat', 'completed'), false)
+assert.equal(hasIndicator('chat', 'cancelled'), false)
+assert.equal(hasIndicator('chat', 'error'), false)
+assert.equal(hasIndicator('code', 'error'), false)
+
+// E5.1.4: one transition per line, always toward the label of the state that is current. No queue, no minimum duration.
+{
+  const near = (a: number, b: number) => assert(Math.abs(a - b) < 1e-9, a + ' != ' + b)
+  // A brief state: «Conectando» arrives, the state ends 5 ms later, and the incoming text is replaced inside the same entrance.
+  let m = retarget(startMotion(''), 'Conectando', 1000)
+  assert.equal(m.shown, 'Conectando'); assert.equal(m.phase, 'enter')
+  m = retarget(m, 'Pensando', 1005)
+  assert.equal(m.shown, 'Pensando', 'el texto vigente reemplaza al saliente sin salida propia')
+  assert.equal(m.from, 1000, 'la entrada continúa desde el punto alcanzado')
+  assert.equal(deadline(m, 1005), ENTER_MS - 5, 'termina con la entrada que ya estaba en curso, no 170 ms después')
+  assert.equal(frame(m, 1000 + ENTER_MS).m.phase, 'idle')
+  near(frame(m, 1050).view.opacity, .6 + .4 * .5)
+  // A long wait: it stays as long as the state does, and leaves once toward the next label.
+  let long = frame(retarget(startMotion(''), 'Conectando', 0), ENTER_MS).m
+  assert.deepEqual([long.phase, long.shown], ['idle', 'Conectando'])
+  assert.deepEqual(frame(long, 2000).view, { opacity: 1, y: 0, fade: 0 }, 'nada cambia mientras dura la espera')
+  assert.equal(deadline(long, 2000), 0)
+  long = retarget(long, 'Pensando', 2000)
+  assert.deepEqual([long.phase, long.shown], ['leave', 'Conectando'])
+  near(frame(long, 2000 + LEAVE_MS / 2).view.opacity, 1 - .25 / 2)
+  assert.equal(deadline(long, 2000), LEAVE_MS + ENTER_MS)
+  const after = frame(long, 2000 + LEAVE_MS).m
+  assert.deepEqual([after.phase, after.shown], ['enter', 'Pensando'])
+  assert.equal(frame(after, 2000 + LEAVE_MS + ENTER_MS).m.phase, 'idle')
+  // Quick consecutive changes while the old label leaves: only the last real state is ever shown.
+  let quick = retarget(startMotion('A'), 'B', 0)
+  quick = retarget(retarget(quick, 'C', 10), 'D', 20)
+  assert.equal(quick.shown, 'A')
+  const seen = new Set<string>()
+  for (let t = 0; t <= 400; t += 4) { const step = frame(quick, t); quick = step.m; seen.add(quick.shown) }
+  assert.deepEqual([...seen], ['A', 'D'], 'B y C no se muestran nunca')
+  // The state returns to what was leaving: the exit is cancelled.
+  const back = retarget(retarget(startMotion('A'), 'B', 0), 'A', 20)
+  assert.deepEqual([back.phase, back.shown, back.target], ['idle', 'A', 'A'])
+  // The entrance of a label is interrupted by a state without label.
+  const blank = retarget(retarget(startMotion(''), 'Conectando', 0), '', 3)
+  assert.equal(blank.shown, '')
+  // Ending, cancelling or being interrupted settles on the current state without leftovers.
+  const mid = retarget(retarget(startMotion('A'), 'B', 0), 'C', 5)
+  assert.deepEqual([settle(mid).phase, settle(mid).shown], ['idle', 'C'])
+  assert.equal(deadline(settle(mid), 5), 0)
+  // The fallback is armed from each moment on: it covers what is left of the current transition.
+  assert.equal(deadline(retarget(startMotion('A'), 'B', 0), 30), LEAVE_MS - 30 + ENTER_MS)
+  assert.equal(deadline(frame(retarget(startMotion('A'), 'B', 0), LEAVE_MS + 40).m, LEAVE_MS + 40), ENTER_MS - 40)
+}
 
 // The indicator lives in the header of the tool in progress; on its own only when there is none to open.
 assert.equal(hostsActivity([]), false)

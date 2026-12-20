@@ -1282,12 +1282,12 @@ async function main() {
       if (!await until(() => document.querySelector('button[aria-label=Enviar]'))) return 'missing send button'
       document.querySelector('button[aria-label=Enviar]').click()
       if (!await until(() => document.querySelector('.exec-bulb[data-receiving=true]'))) return 'missing live reasoning'
-      if (!document.querySelector('.exec-status[data-phase=reasoning]')) return 'missing independent status'
+      if (!await until(() => document.querySelector('.act-line[data-phase=reasoning] .act-label')?.textContent === 'Pensando')) return 'missing independent status'
       const toggle = document.querySelector('.exec-reasoning-toggle')
       if (toggle.getAttribute('aria-expanded') !== 'false') return 'reasoning must start collapsed'
       toggle.click()
       if (!await until(() => document.querySelector('.exec-reasoning-text h3')?.textContent === 'Razonamiento de prueba' && !!document.querySelector('.exec-reasoning-text li'))) return 'missing reasoning text'
-      if (!await until(() => document.querySelector('.exec-status time')?.textContent !== '0:00')) return 'clock did not advance'
+      if (document.querySelector('.act-line .act-chevron')) return 'the Chat line must not show a decorative chevron'
       if (document.querySelector('.am > .md')) return 'reasoning mixed with the response'
       if (!composerComplete() || !document.querySelector('.reply .model-select')) return 'missing conversation controls'
       // 2.8: the same mode selector as on the home composer, with Chat's two modes.
@@ -1353,7 +1353,7 @@ async function main() {
     const motionStatus = window.webContents.debugger
     motionStatus.attach('1.3')
     await motionStatus.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-    assert.deepEqual(await window.webContents.executeJavaScript(`['.exec-bulb', '.exec-mark'].map(selector =>
+    assert.deepEqual(await window.webContents.executeJavaScript(`['.exec-bulb', '.act-label'].map(selector =>
       getComputedStyle(document.querySelector(selector)).animationName)`), ['none', 'none'])
     motionStatus.detach()
     assert(continueReasoning)
@@ -1374,7 +1374,7 @@ async function main() {
         if (document.querySelector('.am > .md .hljs-keyword')?.textContent === 'const') {
           return document.querySelector('.am > .md h2')?.textContent === 'Hola desde Pi' &&
             !document.querySelector('.exec-bulb[data-receiving=true], [aria-label=Reintentar]') &&
-            !!document.querySelector('.exec-status[data-phase=responding]') &&
+            !document.querySelector('.act-line') &&
             Number(document.querySelector('.exec-reasoning-duration')?.dateTime.slice(2, -1)) > 0
         }
         await new Promise(resolve => setTimeout(resolve, 30))
@@ -1407,7 +1407,7 @@ async function main() {
         const lastLine = document.querySelector('.am > .md ul li:last-child')
         if (lastLine?.textContent === 'Línea 75') {
           await new Promise(resolve => setTimeout(resolve, 300))
-          if (!document.querySelector('.exec-status[data-phase=responding]') || !document.querySelector('[aria-label=Detener]') ||
+          if (document.querySelector('.act-line') || !document.querySelector('[aria-label=Detener]') ||
               document.querySelector('.am > .md .md-table, [aria-label=Reintentar]')) return 'response finished before the last chunk'
           const scroll = lastLine.closest('.scroll')
           const visible = lastLine.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom
@@ -1431,7 +1431,7 @@ async function main() {
         if (line?.textContent === 'Última línea en streaming') {
           const scrollTop = line.closest('.scroll').scrollTop
           if (scrollTop !== 0) return 'manual scroll was overridden: ' + scrollTop
-          return !!document.querySelector('.exec-status[data-phase=responding]')
+          return !document.querySelector('.act-line')
         }
         await new Promise(resolve => setTimeout(resolve, 30))
       }
@@ -1448,11 +1448,10 @@ async function main() {
         return false
       }
       if (!await until(() => document.querySelector('[aria-label=Reintentar]') && document.querySelector('.am > .md .md-table'))) return false
-      const timer = document.querySelector('.exec-status[data-phase=completed] time')
-      const duration = timer?.textContent
+      if (document.querySelector('.act-line, .exec-status')) return false
       await new Promise(resolve => setTimeout(resolve, 1100))
       const reasoningDuration = document.querySelector('.exec-reasoning-duration')?.dateTime
-      return !!duration && duration === timer.textContent && Number(reasoningDuration?.slice(2, -1)) > 0 &&
+      return Number(reasoningDuration?.slice(2, -1)) > 0 &&
         document.querySelector('.exec-reasoning-text li:last-child strong')?.textContent === 'fragmento'
     })()`)
     assert.equal(finished, true)
@@ -1598,7 +1597,7 @@ async function main() {
         }
         document.querySelector('[aria-label=Reintentar]').click()
         if ('${outcome}' === 'cancelled') {
-          if (!await until('.exec-status[data-phase=responding]')) return 'missing response before cancelling'
+          if (!await until('.am > .md')) return 'missing response before cancelling'
           document.querySelector('[aria-label=Detener]').click()
         }
         if (!await until('.exec-status[data-phase=${outcome}]')) return 'missing terminal phase'
@@ -1764,7 +1763,7 @@ async function main() {
         }
       }
       document.querySelector('[aria-label=Enviar]').click()
-      if (!await until(() => document.querySelector('.exec-status[data-phase=completed]') && !document.querySelector('.atts'))) return 'pasted text was not sent'
+      if (!await until(() => document.querySelector('[aria-label=Reintentar]') && !document.querySelector('.act-line, .atts'))) return 'pasted text was not sent'
       const sent = [...document.querySelectorAll('.um-group')].at(-1)
       if (sent.querySelector('.um').textContent !== 'Borrador que debe conservarse') return 'sent bubble'
       sent.querySelector('.att.doc[title="Texto pegado.txt"] .att-open').click()
@@ -1814,7 +1813,7 @@ async function main() {
       const submit = await until(() => document.querySelector('[aria-label=Enviar]'))
       submit?.click()
       if (!await until(() => document.body.innerText.includes('El mensaje supera el límite de 100.000 caracteres'))) return 'missing message size explanation'
-      if (box.value !== text || document.querySelector('.exec-mark[data-active=true]')) return 'oversized draft was cleared or submitted'
+      if (box.value !== text || document.querySelector('.act-line')) return 'oversized draft was cleared or submitted'
       return true
     })()`)
     assert.equal(reopened, true)

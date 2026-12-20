@@ -18,7 +18,7 @@ import { Markdown } from '../components/markdown/Markdown'
 import { UserText } from '../components/UserText'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
 import { ActivityLine } from '../components/ActivityLine'
-import { activityLabel, hostsActivity } from '../activity-line'
+import { activityLabel, hasIndicator, hostsActivity, timerAfter } from '../activity-line'
 import { commandShown, PendingFile, StoppedCommand, ToolGroup, ToolLine } from '../components/ToolActivity'
 import { activityItems } from '../tool-activity'
 import { MessageAttachments } from '../components/Attachments'
@@ -160,13 +160,15 @@ export function ConvView({ id }: { id: string }) {
   const cardApproval = chat.approval?.tool === 'write' || chat.approval?.tool === 'edit' || chat.approval?.tool === 'powershell'
   const activity = live && kind === 'code' ? activityItems(chat.messages,
     chat.approval?.callId ? chat.approval.entry + ':' + chat.approval.callId : undefined) : undefined
-  // E5.1.4: in Code a run in progress has its activity line; a stopped or failed one keeps its notice, and Chat is unchanged.
+  // E5.1.4: a run in progress has its activity line; a stopped or failed one keeps its notice.
   const run = live ? chat.execution : undefined
   const activePhase = run && run.phase !== 'completed' && run.phase !== 'cancelled' && run.phase !== 'error' ? run.phase : undefined
   const runningTools = activePhase ? chat.live?.turns.flatMap(turn => turn.tools).filter(tool => tool.status === 'running') ?? [] : []
   // With a tool in progress the activity is that tool's header; on its own it stands in the line below.
   const inHeader = kind === 'code' && !!activePhase && hostsActivity(runningTools)
-  const indicator = kind === 'code' && run && activePhase ? { label: activityLabel(activePhase, runningTools, !!chat.approval), phase: activePhase, clock: run } : undefined
+  // Chat has the same line with its own start, a later clock and no chevron; it ends as the answer starts to be written.
+  const indicator = run && activePhase && hasIndicator(kind, activePhase) ? { label: activityLabel(activePhase, runningTools, !!chat.approval, kind), phase: activePhase, clock: run,
+    ...(kind === 'chat' ? { after: timerAfter('chat'), chevron: false } : {}) } : undefined
   const source = { session: id, outputs: chat.outputs, started: chat.started, activity: inHeader ? indicator : undefined }
   const shown = (block: NonNullable<(typeof chat.messages)[number]['blocks']>[number], streaming: boolean) =>
     block.kind === 'denied' ? <DeniedOperation key={block.kind + block.index} tool={block.tool} path={block.path} description={block.description} interrupted={block.interrupted}
@@ -226,7 +228,7 @@ export function ConvView({ id }: { id: string }) {
       {live && chat.approval && cardApproval && <ApprovalCard key={chat.approval.token} approval={chat.approval} decide={answerApproval} />}
       {live && chat.approval && !cardApproval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => answerApproval({ accept })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
-      {run && (kind !== 'code' || run.phase === 'cancelled' || run.phase === 'error') && <ExecutionStatus {...run} />}
+      {run && (run.phase === 'cancelled' || run.phase === 'error') && <ExecutionStatus {...run} />}
       {indicator && !inHeader && <ActivityLine key={run!.startedAt} {...indicator} />}
     </div></div>
     <div className="reply">{c.archived && c.kind === 'code' ? <div className="archived-bar"><span>Esta sesión está archivada.</span><button className="btn" onClick={() => unarchiveConv(c.id)}>Desarchivar</button></div> : <Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
