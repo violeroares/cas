@@ -3,7 +3,10 @@
 .md{--md-card:#f5f5f4;--md-inline-bg:rgba(0,0,0,.06);--md-rule:#e2e2e2;--md-head-rule:#d6d6d6;--md-quote:#c2c2c2;--md-link:var(--blue);--md-link-line:rgba(23,87,172,.45);
   --md-check-bd:#c4c4c4;--md-check-bg:#fff;--md-check-on:#c9c9c9;
   --hl-kw:#8a2bc2;--hl-str:#1f7a1f;--hl-num:#0b7a75;--hl-fn:#0b57b0;--hl-type:#b45309;--hl-com:#8a8a85;--hl-attr:#b45309;--hl-var:#b0362a;--hl-meta:#5a6b7a;--hl-add:#1d7a43;--hl-del:#b0362a;--hl-addbg:rgba(29,122,67,.08);--hl-delbg:rgba(176,54,42,.08);
-  font-size:15px;line-height:1.65;color:var(--fg);overflow-wrap:break-word;min-width:0}
+  font-size:15px;line-height:1.4;color:var(--fg);overflow-wrap:break-word;min-width:0;
+  --md-p-gap:.75em;--md-list-gap:.75em;--md-indent:2em;--md-li-gap:.25em;--md-num:var(--fg);--md-code-size:.85em;--md-cell-y:8px;--md-cell-lh:1.4}
+/* El razonamiento conserva sus medidas anteriores: no hay referencias suficientes para cambiarlas */
+.exec-reasoning-text .md{--md-p-gap:1em;--md-list-gap:1em;--md-indent:1.6em;--md-li-gap:.3em;--md-num:var(--muted);--md-code-size:.88em;--md-cell-y:10px;--md-cell-lh:1.5}
 [data-theme=dark] .md{--md-card:#222221;--md-inline-bg:rgba(255,255,255,.08);--md-rule:#333;--md-head-rule:#3d3d3d;--md-quote:#555;--md-link-line:rgba(106,168,245,.5);
   --md-check-bd:#5a5a5a;--md-check-bg:transparent;--md-check-on:#5a5a5a;
   --hl-kw:#c792ea;--hl-str:#a5d68b;--hl-num:#6fd1c8;--hl-fn:#82aaff;--hl-type:#f0a35e;--hl-com:#7f7f7a;--hl-attr:#f0a35e;--hl-var:#ee8b7c;--hl-meta:#9aaab8;--hl-add:#8fcf9f;--hl-del:#ee8b7c;--hl-addbg:rgba(143,207,159,.1);--hl-delbg:rgba(238,139,124,.1)}
@@ -12,12 +15,13 @@
 .md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
 
 /* Texto */
-.md p{margin:0 0 1em}
+.md p{margin:0 0 var(--md-p-gap)}
 .md strong{font-weight:600}
 .md em{font-style:italic}
 .md del{text-decoration:line-through;text-decoration-thickness:1px;color:var(--muted)}
-.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{font-weight:600;color:var(--fg);line-height:1.3;margin:1.25em 0 .5em;letter-spacing:-.005em}
-.md h1{font-size:1.6em}.md h2{font-size:1.33em}.md h3{font-size:1.07em}.md h4{font-size:1em}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{font-weight:600;color:var(--fg);line-height:1.3;margin:22px 0 7px;letter-spacing:-.005em}
+/* H1 y H2 están medidos en Claude Desktop. H3 (15px) no: solo evita que se vea más grande que H2 */
+.md h1{font-size:17px}.md h2{font-size:15px}.md h3{font-size:15px}.md h4{font-size:1em}
 .md h5,.md h6{font-size:.94em;color:var(--fg2)}
 .md h1+*,.md h2+*,.md h3+*,.md h4+*{margin-top:0}
 
@@ -28,14 +32,16 @@
 .md .md-img{display:inline-flex;align-items:center;gap:5px;color:var(--fg2);border:1px solid var(--bd);border-radius:6px;padding:0 6px;font-size:.92em;text-decoration:none}
 
 /* Listas */
-.md ul,.md ol{margin:0 0 1em;padding-left:1.6em}
-.md li{margin:.3em 0;padding-left:.2em}
+.md ul,.md ol{margin:0 0 var(--md-list-gap);padding-left:var(--md-indent)}
+.md li{margin:var(--md-li-gap) 0;padding-left:.2em}
 .md li>p{margin:0 0 .5em}.md li>p:last-child{margin-bottom:0}
-.md li>ul,.md li>ol{margin:.3em 0 .1em}
+.md li>ul,.md li>ol{margin:.3em 0 .1em;padding-left:1.6em}
+/* Las listas anidadas y las checklists no aparecen en las referencias: mantienen su espaciado */
+.md li li,.md li.task-list-item{margin:.3em 0}
 .md ul{list-style:disc}.md ul ul{list-style:circle}.md ul ul ul{list-style:square}
 .md ol{list-style:decimal}.md ol ol{list-style:lower-alpha}.md ol ol ol{list-style:lower-roman}
 .md ul>li::marker{color:var(--fg2)}
-.md ol>li::marker{color:var(--muted);font-variant-numeric:tabular-nums}
+.md ol>li::marker{color:var(--md-num);font-variant-numeric:tabular-nums}
 
 /* Checklists: la tarea hecha queda en gris y tachada */
 .md ul.contains-task-list{list-style:none;padding-left:0}
@@ -53,7 +59,7 @@
 .md hr{border:0;border-top:1px solid var(--md-rule);margin:1.5em 0}
 
 /* Código en línea */
-.md :not(pre)>code{font-family:var(--mono);font-size:.88em;color:var(--fg);background:var(--md-inline-bg);border-radius:5px;padding:.12em .4em;white-space:break-spaces}
+.md :not(pre)>code{font-family:var(--mono);font-size:var(--md-code-size);color:var(--fg);background:var(--md-inline-bg);border-radius:5px;padding:.12em .4em;white-space:break-spaces}
 .md a>code{color:inherit}
 
 /* Botones de ícono (copiar, ampliar) */
@@ -76,6 +82,16 @@
 .md .md-code pre::-webkit-scrollbar,.md .md-table-scroll::-webkit-scrollbar{height:10px}
 
 
+/* En las respuestas, como en Claude Desktop: tarjeta con borde, del ancho del código, sin etiqueta y con copiar en la esquina.
+   El razonamiento conserva la tarjeta anterior. En oscuro se mantiene el fondo porque no hay referencia */
+.md .md-code:not(.exec-reasoning-text *){position:relative;width:fit-content;max-width:100%;margin:0 0 var(--md-p-gap);border:1px solid var(--bd);border-radius:8px;background:var(--main)}
+[data-theme=dark] .md .md-code:not(.exec-reasoning-text *){background:var(--md-card)}
+.md .md-code-hd:not(.exec-reasoning-text *){position:absolute;top:6px;right:6px;padding:0;min-height:0}
+.md .md-code-hd:not(.exec-reasoning-text *) .md-lang{display:none}
+.md .md-code-hd:not(.exec-reasoning-text *) svg{width:16px;height:16px}
+.md .md-code pre:not(.exec-reasoning-text *){margin:0 40px 0 0;padding:11px 14px 11px 15px;font:13px/19px Consolas,var(--mono);font-variant-ligatures:none}
+.md :not(pre)>code:not(.exec-reasoning-text *){font-family:Consolas,var(--mono);font-size:.9em}
+
 /* Resaltado de sintaxis (highlight.js) */
 .md .hljs-keyword,.md .hljs-selector-tag,.md .hljs-literal,.md .hljs-doctag{color:var(--hl-kw)}
 .md .hljs-string,.md .hljs-regexp,.md .hljs-template-string,.md .hljs-char.escape_,.md .hljs-subst{color:var(--hl-str)}
@@ -91,6 +107,8 @@
 .md .hljs-meta .hljs-string{color:var(--hl-str)}
 .md .hljs-addition{color:var(--hl-add);background:var(--hl-addbg);display:inline-block;width:100%}
 .md .hljs-deletion{color:var(--hl-del);background:var(--hl-delbg);display:inline-block;width:100%}
+/* En SQL, los tipos de dato van del color de las palabras clave */
+.md .md-code[data-lang$=sql]:not(.exec-reasoning-text *) .hljs-type{color:var(--hl-kw)}
 .md .hljs-emphasis{font-style:italic}.md .hljs-strong{font-weight:600}
 
 /* Tablas: fila de título, encabezado en negrita y solo líneas horizontales */
@@ -98,8 +116,8 @@
 .md .md-table-hd{display:flex;align-items:center;justify-content:space-between;min-height:34px;margin-bottom:2px;font-size:13px;color:var(--muted)}
 .md .md-table-hd .md-icon-btn{margin-right:-6px}
 .md .md-table-scroll{overflow-x:auto}
-.md table{border-collapse:collapse;width:max-content;min-width:100%;line-height:1.5}
-.md th,.md td{padding:10px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--md-rule)}
+.md table{border-collapse:collapse;width:max-content;min-width:100%;line-height:var(--md-cell-lh)}
+.md th,.md td{padding:var(--md-cell-y) 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--md-rule)}
 .md th:first-child,.md td:first-child{padding-left:0}.md th:last-child,.md td:last-child{padding-right:0}
 .md th{font-weight:600;white-space:nowrap;border-bottom-color:var(--md-head-rule)}
 .md tr:last-child td{border-bottom:0}
