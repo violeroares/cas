@@ -1,11 +1,31 @@
 import assert from 'node:assert/strict'
 import { activityItems, groupSegments, type ActivityItem, type ToolBlock } from '../src/tool-activity'
 import type { AssistantBlock, ChatMessage } from '../src/chat-contract'
+import { contentRows, diffRows, newContent, toolChange } from '../src/file-change'
+import { markRows } from '../src/word-diff'
 
 // Wording and grouping.
 const call = (id: string, name: string, extra: Partial<ToolBlock['tool']> = {}): ToolBlock => ({ kind: 'tool', index: 0, entry: 'e', tool: { id, name, status: 'done', ...extra } })
 const line = (...tools: ToolBlock[]) => groupSegments(tools.map(block => block.tool)).map(part => part.text).join(' ')
 assert.equal(line(call('1', 'write', { target: 'a/p.txt', created: true }), call('2', 'read', { target: 'a/p.txt' })), 'Creó y leyó p.txt')
+assert.equal(line(call('1', 'write', { target: 'a/p.txt', created: true, added: 1 })), 'Creado p.txt +1')
+assert.equal(line(call('1', 'edit', { target: 'p.txt', added: 2, removed: 1 })), 'Editó p.txt +2 −1')
+assert.equal(line(call('1', 'write', { target: 'p.txt', created: false, added: 1, removed: 0 })), 'Editó p.txt +1 −0')
+assert.equal(line(call('1', 'edit', { target: 'p.txt', added: 2, removed: 1, status: 'error' })), 'Editando p.txt', 'Lo que no se aplicó no cuenta líneas')
+
+// What one operation did, from the arguments and result details alone.
+assert.equal(newContent('write', { path: 'a', content: 'x\ny\n' }), 'x\ny\n')
+assert.equal(newContent('edit', { edits: [{ oldText: 'a', newText: 'uno' }, { oldText: 'b', newText: 'dos' }] }), 'uno\ndos')
+assert.equal(newContent('edit', { edits: JSON.stringify([{ oldText: 'a', newText: 'uno' }]) }), 'uno')
+assert.equal(newContent('edit', { oldText: 'a', newText: 'solo' }), 'solo')
+assert.deepEqual(toolChange('write', { content: 'a\nb\n' }, { created: true }), { added: 2 })
+assert.deepEqual(toolChange('write', { content: 'a' }, { created: false }), {}, 'Una sobrescritura sin diff guardado no inventa contadores')
+assert.deepEqual(toolChange('write', { content: 'a' }, undefined), {})
+assert.deepEqual(toolChange('edit', {}, { diff: ' 1 igual\n-2 antes\n+2 ahora\n+3 más\n    ...' }), { added: 2, removed: 1 })
+assert.equal(contentRows('x'.repeat(600)).truncated, true)
+const changed = markRows(diffRows('-1 Validación final de autorización manual\n+1 Validación de edición de archivo\n+2 Segunda línea').rows)
+assert.deepEqual(changed.map(row => row.parts?.filter(part => part.mark).map(part => part.text)), [['final', 'autorización manual'], ['edición de archivo'], undefined])
+assert.equal(changed[1]!.parts!.map(part => part.text).join(''), changed[1]!.text)
 assert.equal(line(call('1', 'edit', { target: 'a.ts' }), call('2', 'edit', { target: 'b.ts' }), call('3', 'write', { target: 'c.ts', created: true }), call('4', 'powershell'), call('5', 'powershell')),
   'Editó 2 archivos, creó c.ts, ejecutó 2 comandos')
 assert.equal(line(call('1', 'find'), call('2', 'ls')), 'Buscó archivos, listó archivos')

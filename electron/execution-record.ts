@@ -55,7 +55,7 @@ function walk(manager: SessionManager) {
   const runs: Array<RunRecord & { marked: boolean }> = []
   /** Calls whose state the journal or a denial already settled: a result does not overwrite it. */
   const settled = new Set<ToolRecord>()
-  const calls = new Map<string, ToolRecord>()
+  const calls = new Map<string, ToolRecord>(), inputs = new Map<ToolRecord, unknown>()
   let current: typeof runs[number] | undefined
   for (const entry of manager.getBranch()) {
     if (entry.type === 'custom' && entry.customType === runEntry) {
@@ -80,12 +80,13 @@ function walk(manager: SessionManager) {
         if (state) settled.add(tool)
         tools.push(tool)
         calls.set(block.id, tool)
+        inputs.set(tool, block.arguments)
         records.set(key, tool)
       }
       current.turns.push({ id: current.turns.length + 1, tools })
     } else if (entry.message.role === 'toolResult') {
       const tool = calls.get(entry.message.toolCallId)
-      if (tool && !entry.message.isError) Object.assign(tool, toolOutcome(entry.message.details))
+      if (tool && !entry.message.isError) Object.assign(tool, toolOutcome(entry.message.details, tool.name, inputs.get(tool)))
       if (tool && !settled.has(tool)) tool.status = entry.message.isError ? 'error' : 'done'
     }
   }

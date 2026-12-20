@@ -16,7 +16,7 @@ import { convMenu } from '../components/Shell'
 import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
-import { commandShown, StoppedCommand, ToolGroup, ToolLine } from '../components/ToolActivity'
+import { commandShown, PendingFile, StoppedCommand, ToolGroup, ToolLine } from '../components/ToolActivity'
 import { activityItems } from '../tool-activity'
 import { MessageAttachments } from '../components/Attachments'
 import { ApprovalCard, DeniedOperation } from '../components/ApprovalCard'
@@ -208,6 +208,7 @@ export function ConvView({ id }: { id: string }) {
             </>}
           </div>}
         </div>})}
+      {live && chat.approval && kind === 'code' && (chat.approval.tool === 'write' || chat.approval.tool === 'edit') && <PendingFile key={'line-' + chat.approval.token} approval={chat.approval} />}
       {live && chat.approval && cardApproval && <ApprovalCard key={chat.approval.token} approval={chat.approval} decide={answerApproval} />}
       {live && chat.approval && !cardApproval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => answerApproval({ accept })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}

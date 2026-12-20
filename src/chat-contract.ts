@@ -38,6 +38,8 @@ export interface FilePreview { path: string; rows: DiffRow[]; truncated?: boolea
 export interface ChatApproval { token: string; tool: string; scope: string;
   /** The call this asks about, so that the transcript does not show it a second time. */
   callId?: string; entry?: string; requestedPath?: string; requestedCommand?: string; preview?: FilePreview
+  /** Writes and edits: the new content, to copy it while the authorization is pending. */
+  copy?: string
   /** Command cards: what the model says the command is for. */
   description?: string
   /** What "Permitir siempre" would do, decided in Main: switch the session to Aceptar ediciones, or save this exact command for the project. Absent: not offered. */
@@ -72,7 +74,10 @@ export type ChatRequest =
   | ({ action: 'retry'; id: string; response: string; scope?: AgentScope } & InferenceSelection)
   | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: AgentScope } & InferenceSelection)
 
-export interface ToolResult { text: string; isError: boolean; truncated: boolean; images: number }
+export interface ToolResult { text: string; isError: boolean; truncated: boolean; images: number
+  /** What a write or an edit did, from the arguments and result Pi keeps of that call. */ preview?: FilePreview & FileCopy }
+/** What the copy button takes: the new content of one operation, and whether it had to be cut. */
+export interface FileCopy { copy?: string; copyCut?: boolean }
 export interface ChatReply {
   result?: ToolResult
   messages?: ChatMessage[]

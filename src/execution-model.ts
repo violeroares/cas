@@ -1,3 +1,5 @@
+import { toolChange } from './file-change'
+
 /**
  * E5.1.1. What happened in a run, with an identity for each level: session, run (one send or retry), turn (one answer of
  * the model) and tool call. Shared by Main and the interface, and by any future view (Duet, Projects, subagents).
@@ -14,7 +16,7 @@ export interface ToolRecord { id: string; name: string; target?: string; status:
   /** What `find` looked for. */
   pattern?: string
   /** `write`: whether the file was new. Unknown in calls from before this was recorded. */
-  created?: boolean
+  created?: boolean; /** Lines this one operation added and removed. */ added?: number; removed?: number
   /** A partial `read`: the first and last line actually returned. */
   range?: [number, number] }
 /** `id` counts the answers of the model inside its run; a call id is only unique inside its turn. */
@@ -44,10 +46,10 @@ export function toolInput(args: unknown): Pick<ToolRecord, 'target' | 'descripti
 }
 
 /** What CAS's own file tools recorded in the result: facts of the execution, not guesses. */
-export function toolOutcome(details: unknown): Pick<ToolRecord, 'created' | 'range'> {
+export function toolOutcome(details: unknown, name = '', args?: unknown): Pick<ToolRecord, 'created' | 'range' | 'added' | 'removed'> {
   const value = details as { created?: unknown; range?: unknown } | null | undefined
   const range = Array.isArray(value?.range) && value.range.length === 2 && value.range.every(Number.isInteger) ? value.range as [number, number] : undefined
-  return { ...(typeof value?.created === 'boolean' ? { created: value.created } : {}), ...(range ? { range } : {}) }
+  return { ...(typeof value?.created === 'boolean' ? { created: value.created } : {}), ...(range ? { range } : {}), ...toolChange(name, args, details) }
 }
 
 /** The live record of one run. An event of any other run, earlier or later, leaves it untouched. */

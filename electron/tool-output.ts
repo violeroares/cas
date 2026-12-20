@@ -3,7 +3,9 @@
  * the result is the one Pi keeps in its session, redacted again with the credentials known now.
  */
 import type { SessionManager } from '@earendil-works/pi-coding-agent'
+import path from 'node:path'
 import type { ToolResult } from '../src/chat-contract'
+import { contentRows, diffRows, MAX_COPY_CHARS, newContent } from '../src/file-change'
 import { redactText } from './execution-protection'
 
 const INTERVAL_MS = 500, PARTIAL_CHARS = 8_000, RESULT_CHARS = 100_000
@@ -45,6 +47,19 @@ export function partialOutputs(secrets: readonly string[], publish: (turn: numbe
   }
 }
 
+/** What a write or an edit did, from what Pi keeps of the call. Nothing when that is not enough: the file is never read. */
+function filePreview(tool: string, args: unknown, details: unknown, secrets: readonly string[]): ToolResult['preview'] {
+  const value = details as { created?: unknown; diff?: unknown; path?: unknown } | null | undefined
+  const content = newContent(tool, args)
+  const rows = tool === 'write' && value?.created === true && content !== undefined ? contentRows(redactText(content, secrets))
+    : (tool === 'write' || tool === 'edit') && typeof value?.diff === 'string' ? diffRows(redactText(value.diff, secrets)) : undefined
+  if (!rows) return undefined
+  const named = typeof value?.path === 'string' ? value.path : (args as { path?: unknown } | null)?.path
+  const copy = content === undefined ? undefined : redactText(content, secrets)
+  return { path: typeof named === 'string' ? path.normalize(named) : '', ...rows,
+    ...(copy === undefined ? {} : { copy: copy.slice(0, MAX_COPY_CHARS), ...(copy.length > MAX_COPY_CHARS ? { copyCut: true } : {}) }) }
+}
+
 /** The recorded result of a call of the branch on screen; nothing for a call of another branch or with no result. */
 export function toolResultOf(manager: SessionManager, entry: string, callId: string, secrets: readonly string[]): ToolResult | undefined {
   const branch = manager.getBranch()
@@ -58,7 +73,11 @@ export function toolResultOf(manager: SessionManager, entry: string, callId: str
     if (node.type !== 'message' || node.message.role !== 'toolResult' || node.message.toolCallId !== callId) continue
     const { content, isError } = node.message
     const text = redactText(content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'), secrets)
-    return { text: text.slice(0, RESULT_CHARS), isError, truncated: piTruncated(node.message.details) || text.length > RESULT_CHARS, images: content.filter(block => block.type === 'image').length }
+    const asked = branch[at]!
+    const call = asked.type === 'message' && asked.message.role === 'assistant'
+      ? asked.message.content.find(block => block.type === 'toolCall' && block.id === callId) : undefined
+    const preview = !isError && call?.type === 'toolCall' ? filePreview(call.name, call.arguments, node.message.details, secrets) : undefined
+    return { ...(preview ? { preview } : {}), text: text.slice(0, RESULT_CHARS), isError, truncated: piTruncated(node.message.details) || text.length > RESULT_CHARS, images: content.filter(block => block.type === 'image').length }
   }
   return undefined
 }

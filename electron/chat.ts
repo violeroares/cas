@@ -18,6 +18,8 @@ import { contextSnapshot, readContext, saveContext } from './context-record'
 import { toolInput, toolOutcome, type ToolStatus } from '../src/execution-model'
 import { askingEntry, beginRun, endRun, markCall, runRecords, saveTurn, thinkingDurations as savedThinking, toolRecords } from './execution-record'
 import { partialOutputs, piTruncated, toolResultOf } from './tool-output'
+import { redactText } from './execution-protection'
+import { MAX_COPY_CHARS, newContent } from '../src/file-change'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
 import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, worktreeNoticeEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
@@ -430,6 +432,8 @@ export function chatService(
             const commitBefore = requestedCommand ? await prepared!.commands.commitHead(requestedCommand, commitSignal) : { commit: false }
             if (commitBefore.commit && commitBefore.snapshot === undefined) return { block: true, reason: 'No se pudo verificar la rama ni el commit actuales del repositorio, así que no se pidió autorización para el commit. Revisá el estado con un comando de solo lectura.' }
             const preview = name === 'write' || name === 'edit' ? await prepared!.preview(name, context.args, commitSignal) : undefined
+            const written = preview ? newContent(name, context.args) : undefined
+            const copy = written === undefined ? undefined : await Promise.resolve(execution?.secrets?.() ?? []).then(secrets => redactText(written, secrets).slice(0, MAX_COPY_CHARS), () => undefined)
             // A commit authorization is bound to the HEAD it was asked on, so it is never saved.
             if (commitBefore.commit && always === 'project') always = undefined
             const described = name === 'powershell' && context.args && typeof context.args === 'object' && 'description' in context.args && typeof context.args.description === 'string'
@@ -469,7 +473,7 @@ export function chatService(
               run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
               signal?.addEventListener('abort', cancelApproval, { once: true })
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
-              else emit({ id: request.id, kind: 'approval', approval: { token, tool: name, callId: context.toolCall.id, entry: askingEntry(manager!, context.toolCall.id), scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(shown ? { description: shown } : {}), ...(always ? { always } : {}), automatic } })
+              else emit({ id: request.id, kind: 'approval', approval: { token, tool: name, callId: context.toolCall.id, entry: askingEntry(manager!, context.toolCall.id), scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(copy === undefined ? {} : { copy }), ...(shown ? { description: shown } : {}), ...(always ? { always } : {}), automatic } })
             })
             const blocked = (decision as { blocked?: string }).blocked
             if (blocked) return { block: true, reason: blocked }
@@ -602,7 +606,7 @@ export function chatService(
             ? operations(manager!).find(operation => operation.key === block.entry + ':' + id)?.state : undefined
           const status: ToolStatus = refusedCalls.has(id) || userDenied.has(id) ? 'denied' : ruled.has(id) ? 'blocked' : !event.isError ? 'done'
             : journal ?? (!run.controller.signal.aborted ? (prepared?.rejected?.(id) ? 'blocked' : 'error') : ran.has(id) ? 'cancelled' : 'not-run')
-          const tool = { id, name: event.toolName, ...toolInput(targets.get(id)), ...(event.isError ? {} : toolOutcome((event.result as { details?: unknown } | undefined)?.details)), status,
+          const tool = { id, name: event.toolName, ...toolInput(targets.get(id)), ...(event.isError ? {} : toolOutcome((event.result as { details?: unknown } | undefined)?.details, event.toolName, targets.get(id))), status,
             ...(durationMs !== undefined ? { durationMs } : {}) }
           outputs?.done(id)
           pending.delete(id)

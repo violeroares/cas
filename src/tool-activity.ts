@@ -9,7 +9,7 @@ export type ToolBlock = Extract<AssistantBlock, { kind: 'tool' }>
 export const callKey = (call: Pick<ToolBlock, 'entry' | 'tool'>) => call.entry + ':' + call.tool.id
 
 /** Plain text, or the file it is about, which the only call of a line shows highlighted. */
-export interface Segment { text: string; file?: boolean }
+export interface Segment { text: string; file?: boolean; /** A counter of added or removed lines. */ tone?: 'add' | 'del' }
 
 export const succeeded = (status: ToolStatus) => status === 'done' || status === 'running'
 
@@ -39,8 +39,9 @@ export function callSegments(tool: ToolRecord): Segment[] {
   if (tool.name === 'ls') return [{ text: done ? 'Listó archivos' : 'Listando archivos' }]
   const verb = verbOf(tool)
   if (!verb) return [{ text: tool.name }]
-  const word = !done ? DOING[tool.name]! : verb === 'read' ? 'Leído' : capital(PAST[verb])
-  return [{ text: word }, { text: fileName(tool), file: true }, ...(done && tool.range ? [{ text: '(' + tool.range[0] + '–' + tool.range[1] + ')' }] : [])]
+  const word = !done ? DOING[tool.name]! : verb === 'read' ? 'Leído' : verb === 'created' ? 'Creado' : capital(PAST[verb])
+  return [{ text: word }, { text: fileName(tool), file: true }, ...(done && tool.range ? [{ text: '(' + tool.range[0] + '–' + tool.range[1] + ')' }] : []),
+    ...(done && tool.added !== undefined ? [{ text: '+' + tool.added, tone: 'add' as const }, ...(verb === 'created' ? [] : [{ text: '−' + (tool.removed ?? 0), tone: 'del' as const }])] : [])]
 }
 
 const list = (words: string[]) => words.length < 3 ? words.join(' y ') : words.slice(0, -1).join(', ') + ' y ' + words.at(-1)

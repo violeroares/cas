@@ -330,7 +330,7 @@ async function main() {
     const factual = await service.code.request(send(facts, 'Automático'))
     assert.equal(factual.error, undefined)
     const wording = (messages: ChatMessage[]) => toolBlocks(messages).map(block => callSegments(block.tool).map(part => part.text).join(' '))
-    const worded = ['Creó nuevo.txt', 'Editó previo.txt', 'Leído cinco.txt (3–5)', 'Leído cinco.txt', 'Buscó archivos', 'Saluda']
+    const worded = ['Creado nuevo.txt +1', 'Editó previo.txt +1 −1', 'Leído cinco.txt (3–5)', 'Leído cinco.txt', 'Buscó archivos', 'Saluda']
     assert.deepEqual(wording(factual.messages!), worded)
     assert.equal(toolBlocks(factual.messages!)[4]!.tool.pattern, '*.txt')
     assert.deepEqual(wording((await open().code.request({ action: 'read', id: facts })).messages!), worded)
@@ -356,6 +356,38 @@ async function main() {
     const kept = ['blocked', 'blocked', 'blocked', 'error', 'error', 'error']
     assert.deepEqual(statuses((await service.code.request(send(refused, 'Automático'))).messages!), kept)
     assert.deepEqual(statuses((await open().code.request({ action: 'read', id: refused })).messages!), kept)
+
+    // Each write and edit keeps what it did, in Pi's session: not what the file holds later.
+    // The tools learn credentials as they would in use: here, from a sensitive variable of the environment.
+    process.env.CAS_FIXTURE_TOKEN = SECRET
+    const history = randomUUID()
+    const cards: ChatApproval[] = []
+    onDelta = delta => { if (delta.kind === 'approval' && delta.approval) cards.push(delta.approval) }
+    turns = [{ calls: [{ name: 'write', args: { path: 'historia.txt', content: `primera versión\nclave ${SECRET}\n` } }] },
+      { calls: [{ name: 'edit', args: { path: 'historia.txt', edits: [{ oldText: 'primera versión', newText: 'segunda versión\notra línea' }] } }] },
+      { calls: [{ name: 'write', args: { path: 'historia.txt', content: 'tercera versión\n' } }] }]
+    const wrote = await service.code.request(send(history, 'Manual'))
+    onDelta = () => {}
+    assert.deepEqual(cards.map(approval => approval.copy?.replace(SECRET, '<clave>')), [cards[0]!.copy, 'segunda versión\notra línea', 'tercera versión\n'])
+    assert(cards[0]!.copy!.startsWith('primera versión\nclave ') && !cards[0]!.copy!.includes(SECRET))
+    assert.equal(await readFile(path.join(folder, 'historia.txt'), 'utf8'), 'tercera versión\n', 'La sobrescritura escribe exactamente lo pedido')
+    await writeFile(path.join(folder, 'historia.txt'), 'cambiado por fuera\n')
+    const seen = async (messages: ChatMessage[]) => Promise.all(toolBlocks(messages).map(async block => {
+      const { preview } = (await service.code.request({ action: 'result', id: history, entry: block.entry, callId: block.tool.id })).result!
+      return { counts: [block.tool.added, block.tool.removed], preview: preview! }
+    }))
+    const first = await seen(wrote.messages!)
+    assert.deepEqual(first.map(item => item.counts), [[2, undefined], [2, 1], [1, 3]])
+    assert.deepEqual(first.map(item => item.preview.copy), [cards[0]!.copy, 'segunda versión\notra línea', 'tercera versión\n'])
+    assert.deepEqual(first[0]!.preview.rows.map(row => row.type + ' ' + row.line), ['add 1', 'add 2'])
+    assert(first[2]!.preview.rows.some(row => row.type === 'del' && row.text === 'segunda versión'), 'La sobrescritura compara con lo que había en ese momento')
+    assert(first.every(item => path.isAbsolute(item.preview.path) && !JSON.stringify(item.preview).includes(SECRET)))
+    service = open()
+    assert.deepEqual(await seen((await service.code.request({ action: 'read', id: history })).messages!), first, 'Igual al reabrir')
+    const stored = (await readdir(profile, { recursive: true })).filter(name => String(name).endsWith('.jsonl'))
+    const session = (await Promise.all(stored.map(name => readFile(path.join(profile, String(name)), 'utf8')))).find(text => text.includes('tercera versión'))!
+    assert(session.split('\n').filter(line => line.includes('"role":"toolResult"')).every(line => !line.includes(SECRET)), 'Lo que CAS agrega a los resultados va redactado')
+    delete process.env.CAS_FIXTURE_TOKEN
 
     console.log('E5.1.3 B: datos reales y autorización identificada OK')
     // Stopping a command that had printed: its output stays, redacted, as Pi's own result, and the call stays unknown.

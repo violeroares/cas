@@ -1,4 +1,5 @@
-import type { DiffRow, FilePreview } from '../src/chat-contract'
+import type { FilePreview } from '../src/chat-contract'
+import { diffRows } from '../src/file-change'
 import { closeSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, writeFileSync, type BigIntStats } from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -42,18 +43,6 @@ function inspectPath(scope: WorkspaceFolderScope, target: string, allowMissing =
 
 /** Main-only factory. No IPC endpoint or agent registration is added at this stage. */
 const maxPreviewBytes = 1_000_000
-const maxPreviewRows = 400
-/** Pi's display diff (`+12 text`, `-12 text`, ` 12 text`, ` ... `) as typed rows, bounded. */
-function diffRows(diff: string): { rows: DiffRow[]; truncated?: boolean } {
-  const lines = diff ? diff.split('\n') : []
-  const rows = lines.slice(0, maxPreviewRows).map((line): DiffRow => {
-    const found = /^([+\- ])\s*(\d*) (.*)$/.exec(line)
-    if (!found || !found[2]) return { type: 'gap', text: '…' }
-    return { type: found[1] === '+' ? 'add' : found[1] === '-' ? 'del' : 'ctx', line: Number(found[2]), text: found[3]!.slice(0, 500) }
-  })
-  return { rows, ...(lines.length > maxPreviewRows ? { truncated: true } : {}) }
-}
-
 /** The lines a partial read returned, counted on the file it read: never past its end, nor past what Pi cut. */
 function readRange(file: Buffer, args: { offset?: number; limit?: number }, details: unknown): [number, number] | undefined {
   const text = file.toString('utf8')
@@ -96,9 +85,9 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
       }])) as T
   }
 
-  async function protectedResult<T>(execute: () => Promise<T>): Promise<T> {
+  async function protectedResult<T>(execute: (secrets: readonly string[]) => Promise<T>): Promise<T> {
     const secrets = await protection.secrets().catch(() => { throw new Error('No se pudo preparar la protección de credenciales.') })
-    try { return redactToolResult(await execute(), secrets) }
+    try { return redactToolResult(await execute(secrets), secrets) }
     catch (error) { throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets)) }
   }
 
@@ -135,7 +124,8 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
         return bytes.subarray(0, offset)
       } finally { closeSync(fd) }
     }
-    const writeFile = async (input: string, content: string) => {
+    /** `replaced` receives what the file held, read from the very object that is about to be overwritten. */
+    const writeFile = async (input: string, content: string, replaced?: (before: Buffer) => void) => {
       const { scope, target, stats } = await check(input, true)
       if (shield.protectedForWrite(target)) throw readonlyEntry()
       if (stats && !stats.isFile()) throw wrongType()
@@ -147,6 +137,17 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
         await verify(scope)
         active()
         if (folderIdentity(inspectPath(scope, target)!) !== folderIdentity(opened) || fstatSync(fd, { bigint: true }).nlink !== 1n) throw unsafe()
+        if (stats && replaced && opened.size <= BigInt(maxPreviewBytes)) {
+          const before = Buffer.alloc(Number(opened.size))
+          let offset = 0
+          // Positioned reads: they leave the file position where the write expects it.
+          while (offset < before.length) {
+            const count = readSync(fd, before, offset, before.length - offset, offset)
+            if (!count) break
+            offset += count
+          }
+          replaced(before.subarray(0, offset))
+        }
         ftruncateSync(fd, 0)
         writeFileSync(fd, content, 'utf8')
       } finally { closeSync(fd) }
@@ -283,19 +284,25 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
       })
     } },
     { ...write, async execute(id: string, args: Parameters<typeof write.execute>[1], signal?: AbortSignal) {
-      return protectedResult(async () => {
+      return protectedResult(async secrets => {
         const ops = forCall(id, signal)
         const { target, stats } = await ops.check(args.path, true)
-        const result = await createWriteTool(cwd, { operations: ops.write }).execute(id, { ...args, path: target }, signal)
-        // Only here is it known whether the file was there before.
-        return { ...result, details: { created: !stats } as never }
+        let before: Buffer | undefined
+        const result = await createWriteTool(cwd, { operations: { ...ops.write, writeFile: (file: string, content: string) => ops.write.writeFile(file, content, bytes => before = bytes) } })
+          .execute(id, { ...args, path: target }, signal)
+        // Only here is it known whether the file was there before, and what it held: Pi keeps neither. Its session is
+        // where they stay, redacted before comparing, so that no credential is left in pieces across the lines.
+        const clean = (text: string) => redactText(text.replace(/\r\n/g, '\n'), secrets)
+        const diff = before && !before.includes(0) && args.content.length <= maxPreviewBytes ? generateDiffString(clean(before.toString('utf8')), clean(args.content)).diff : undefined
+        return { ...result, details: { created: !stats, path: target, ...(diff === undefined ? {} : { diff }) } as never }
       })
     } },
     { ...edit, async execute(id: string, args: Parameters<typeof edit.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
         const ops = forCall(id, signal)
         const { target } = await ops.check(args.path)
-        return createEditTool(cwd, { operations: ops.edit }).execute(id, { ...args, path: target }, signal)
+        const result = await createEditTool(cwd, { operations: ops.edit }).execute(id, { ...args, path: target }, signal)
+        return { ...result, details: { ...result.details!, path: target } }
       })
     } },
     { ...ls, async execute(id: string, args: Parameters<typeof ls.execute>[1], signal?: AbortSignal) {

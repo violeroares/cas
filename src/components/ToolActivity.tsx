@@ -1,18 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { ToolResult } from '../chat-contract'
+import type { ChatApproval, ToolResult } from '../chat-contract'
 import { loadToolResult } from '../chat-state'
 import { Icon } from '../icons'
 import { toast } from '../store'
 import { callKey, callSegments, groupSegments, STATE, succeeded, type Segment, type ToolBlock } from '../tool-activity'
 import { highlight } from './ApprovalCard'
+import { FilePanel } from './FilePanel'
 import './tool-activity.css'
 
 /** Where the results come from: the session on screen and what running commands have printed so far. */
 export interface ActivitySource { session: string; outputs?: Record<string, { text: string; truncated: boolean }> }
 
+/** The lines the user left open, so that the same operation stays open when its record takes another form. */
+const openCalls = new Set<string>()
+function useOpen(key: string | undefined): [boolean, () => void] {
+  const [open, setOpen] = useState(() => !!key && openCalls.has(key))
+  return [open, () => { if (key) { if (open) openCalls.delete(key); else openCalls.add(key) } setOpen(!open) }]
+}
+
 function Line({ segments, state, open, toggle }: { segments: Segment[]; state?: string; open: boolean; toggle: () => void }) {
   return <button className="ta-line" aria-expanded={open} onClick={toggle}>
-    {segments.map((part, i) => <span key={i} className={part.file ? 'ta-file' : undefined}>{part.text}</span>)}
+    {segments.map((part, i) => <span key={i} className={part.file ? 'ta-file' : part.tone ? 'ta-' + part.tone : undefined}>{part.text}</span>)}
     {state && <span>· {state}</span>}
     <Icon n={open ? 'chevD' : 'chevR'} s={11} />
   </button>
@@ -29,7 +37,7 @@ function useResult(source: ActivitySource, call: ToolBlock) {
     return () => { current = false }
   }, [source.session, call.entry, call.tool.id, running])
   const printed = running ? source.outputs?.[call.tool.id] : undefined
-  return { text: reply.result?.text ?? printed?.text, truncated: reply.result?.truncated ?? printed?.truncated ?? false, error: reply.error }
+  return { preview: reply.result?.preview, loaded: !!(reply.result || reply.error), text: reply.result?.text ?? printed?.text, truncated: reply.result?.truncated ?? printed?.truncated ?? false, error: reply.error }
 }
 
 function Copy({ label, text, note }: { label: string; text: string; note?: string }) {
@@ -81,28 +89,36 @@ function Plain({ source, call }: { source: ActivitySource; call: ToolBlock }) {
   </div>
 }
 
+/** A finished write or edit opens onto what it did, as Pi recorded it; without enough of a record, onto what there is. */
+function FileDetail({ source, call }: { source: ActivitySource; call: ToolBlock }) {
+  const { preview, loaded } = useResult(source, call)
+  if (preview) return <FilePanel {...preview} numbers />
+  return loaded ? <Plain source={source} call={call} /> : null
+}
+
 function Detail({ source, call, titled }: { source: ActivitySource; call: ToolBlock; titled: boolean }) {
-  return call.tool.name === 'powershell' && succeeded(call.tool.status)
-    ? <Command source={source} call={call} titled={titled} /> : <Plain source={source} call={call} />
+  const { name, status } = call.tool
+  if (name === 'powershell' && succeeded(status)) return <Command source={source} call={call} titled={titled} />
+  return (name === 'write' || name === 'edit') && status === 'done' ? <FileDetail source={source} call={call} /> : <Plain source={source} call={call} />
 }
 
 function Row({ source, call }: { source: ActivitySource; call: ToolBlock }) {
-  const [open, setOpen] = useState(false)
+  const [open, toggle] = useOpen(callKey(call))
   return <div className="ta-row">
-    <Line segments={callSegments(call.tool)} open={open} toggle={() => setOpen(!open)} />
+    <Line segments={callSegments(call.tool)} open={open} toggle={toggle} />
     {open && <Detail source={source} call={call} titled={false} />}
   </div>
 }
 
 /** One operation opens onto its detail; several, onto one row each. */
 export function ToolGroup({ source, calls }: { source: ActivitySource; calls: ToolBlock[] }) {
-  const [open, setOpen] = useState(false)
   const single = calls.length === 1 ? calls[0]! : undefined
+  const [open, toggle] = useOpen(single && callKey(single))
   let content: ReactNode
   if (open) content = !single ? <div className="ta-box">{calls.map(call => <Row key={callKey(call)} source={source} call={call} />)}</div>
     : single.tool.name === 'powershell' ? <div className="ta-box"><Detail source={source} call={single} titled /></div>
     : <Detail source={source} call={single} titled={false} />
-  return <div><Line segments={groupSegments(calls.map(call => call.tool))} open={open} toggle={() => setOpen(!open)} />{content}</div>
+  return <div><Line segments={groupSegments(calls.map(call => call.tool))} open={open} toggle={toggle} />{content}</div>
 }
 
 /** E5.1.3: a command interrupted after it started keeps its box, with what Pi's session recorded of it. */
@@ -111,11 +127,24 @@ export function StoppedCommand({ source, entry, callId, command }: { source: Act
   return <div className="ta-box"><Command source={source} call={call} titled /></div>
 }
 
+/** While a write or an edit waits for its authorization: the line above the card, opening onto what it would do. */
+export function PendingFile({ approval }: { approval: ChatApproval }) {
+  const [open, toggle] = useOpen(approval.callId ? approval.entry + ':' + approval.callId : undefined)
+  const path = approval.preview?.path ?? approval.requestedPath ?? ''
+  const rows = approval.preview?.rows ?? []
+  // Line numbers only for a file written from scratch: a change against what is there is shown without them.
+  const numbers = approval.tool === 'write' && rows.every(row => row.type === 'add')
+  return <div>
+    <Line segments={[{ text: approval.tool === 'edit' ? 'Editando' : 'Escribiendo' }, { text: path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1), file: true }]} open={open} toggle={toggle} />
+    {open && <FilePanel path={path} rows={rows} truncated={approval.preview?.truncated} numbers={numbers} copy={approval.copy} />}
+  </div>
+}
+
 export function ToolLine({ source, call }: { source: ActivitySource; call: ToolBlock }) {
-  const [open, setOpen] = useState(false)
+  const [open, toggle] = useOpen(callKey(call))
   const status = call.tool.status
   return <div>
-    <Line segments={callSegments(call.tool)} state={status === 'done' || status === 'running' ? undefined : STATE[status]} open={open} toggle={() => setOpen(!open)} />
+    <Line segments={callSegments(call.tool)} state={status === 'done' || status === 'running' ? undefined : STATE[status]} open={open} toggle={toggle} />
     {open && <Detail source={source} call={call} titled />}
   </div>
 }

@@ -19,3 +19,5 @@
 .ta-out[data-more=true]{mask-image:linear-gradient(to bottom,#000 calc(100% - 48px),transparent)}
 .ta-plain{margin-top:6px;max-height:400px;overflow:auto;overflow-wrap:anywhere}
 .ta-result{margin-top:8px}
+.ta-add{color:#23842e}.ta-del{color:var(--red)}[data-theme=dark] .ta-add{color:#3fa84b}[data-theme=dark] .ta-del{color:#d65555}
+.ta-add+.ta-del{margin-left:-3px}
