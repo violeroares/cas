@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Markdown } from '../src/components/markdown/Markdown'
 import { normalizeMath } from '../src/components/markdown/prepare'
+import { collapses, UserBody } from '../src/components/UserText'
 
 // Pruebas del renderizador de respuestas. Corren en Node, sin red ni inferencia.
 const html = (text: string, streaming = false) => renderToStaticMarkup(<Markdown text={text} streaming={streaming} />)
@@ -42,3 +43,30 @@ assert.match(html('```python\ndef f(', true), /class="md-lang">python</)
 assert.match(html('Ver [enlace](https://pi.d', true), /md-link-pending/)
 
 console.log('Renderizador de respuestas: pruebas correctas')
+
+// Mensajes del usuario: el subconjunto observado en Claude Desktop. Todo lo demás queda como se escribió.
+const user = (text: string) => renderToStaticMarkup(<UserBody text={text} />).replace(/^<div class="um-body">|<\/div>$/g, '').replace(/ data-edge="[^"]*"/g, '')
+for (const literal of ['# Título', '## Subtítulo', '### Tres', '~~tachado~~', '| a | b |\n|---|---|\n| 1 | 2 |', '- uno\n- dos', '+ uno', '1) uno',
+  '_cursiva_ y __init__', '[x](https://pi.dev) y https://pi.dev', 'Título\n===', '---', '    sangrado', '\\*sin cursiva\\*', 'a &amp; b', '```ts\nsin cerrar **x**'])
+  assert.equal(user(literal), renderToStaticMarkup(<>{literal}</>), 'Queda literal: ' + JSON.stringify(literal))
+assert.equal(user('uno\ndos\n\n\ntres'), 'uno\ndos\n\n\ntres', 'Saltos y líneas en blanco')
+assert.equal(user('a **negrita**, *cursiva* y `npm start`.'), 'a <strong>negrita</strong>, <em>cursiva</em> y <code>npm start</code>.')
+assert.equal(user('## Con **negrita**'), '## Con <strong>negrita</strong>')
+assert.equal(user('- ver **esto**'), '- ver <strong>esto</strong>')
+// Un bloque se separa con su margen: las líneas en blanco que lo rodean no se suman.
+assert.equal(user('antes\n\n1. uno\n2. dos\n\ndespués'), 'antes<ol><li value="1">uno</li><li value="2">dos</li></ol>después')
+assert.equal(user('1. a\n1. b'), '<ol><li value="1">a</li><li value="1">b</li></ol>', 'Los números son los escritos')
+assert.equal(user('* uno\n* con *énfasis*\n  y otra línea'), '<ul><li>uno</li><li>con <em>énfasis</em>\ny otra línea</li></ul>')
+assert.equal(user('> cita **fuerte**\n> segunda\n\nfin'), '<blockquote>cita <strong>fuerte</strong>\nsegunda</blockquote>fin')
+const cards = user('a\n\n```js\nconst a = 5\n```\n\n```diff\n- 1\n+ 2\n```\nfin')
+assert.match(cards, /^a<pre class="um-code"><code class="hljs language-js">/)
+assert.match(cards, /hljs-keyword">const</)
+assert.match(cards, /hljs-deletion">- 1<[\s\S]*hljs-addition">\+ 2</)
+assert.match(cards, /<\/pre>fin$/)
+assert.doesNotMatch(cards, /```|md-code|<button|md-lang/, 'Sin delimitadores, cabecera ni botón')
+assert.match(user('```\n**x** <b>y</b>\n```'), /\*\*x\*\* &lt;b&gt;y&lt;\/b&gt;/)
+assert.doesNotMatch(user('<script>alert(1)</script> **<img src=x onerror=alert(1)>** [y](javascript:alert(1))'), /<script|<img|<a /)
+// Umbral calibrado con líneas de 21 px: 14 se ven completas y 15 se contraen.
+assert.equal(collapses(14 * 21), false)
+assert.equal(collapses(15 * 21), true)
+console.log('Mensajes del usuario: subconjunto de Markdown, tarjetas y umbral OK')

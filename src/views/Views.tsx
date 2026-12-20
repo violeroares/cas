@@ -15,6 +15,7 @@ import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
 import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
+import { UserText } from '../components/UserText'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
 import { commandShown, PendingFile, StoppedCommand, ToolGroup, ToolLine } from '../components/ToolActivity'
 import { activityItems } from '../tool-activity'
@@ -76,6 +77,10 @@ function Home({ kind, ph }: { kind: 'chat' | 'code' | 'duet'; ph: string }) {
 export const ChatHome = () => <Home kind="chat" ph="¿Cómo puedo ayudarte hoy?" />
 export const CodeHome = () => <Home kind="code" ph="Describe una tarea o haz una pregunta" />
 export const DuetHome = () => <Home kind="duet" ph="Describe una tarea o elige una carpeta" />
+
+/** Copies what the user wrote, with its marks, not what the bubble shows. */
+const copyOriginal = (text: string) => <div className="acts um-acts"><button className="ib" data-tip="Copiar" aria-label="Copiar mensaje"
+  onClick={() => void navigator.clipboard?.writeText(text).then(() => toast('Copiado'), () => toast('No se pudo copiar.'))}><Icon n="copy" s={15} /></button></div>
 
 function BlockView({ b, cid, mid, streaming, idx, decide }: { b: Block; cid: string; mid: string; streaming: boolean; idx: number; decide?: (accept: boolean) => void }) {
   const [open, setOpen] = useState(false)
@@ -187,9 +192,9 @@ export function ConvView({ id }: { id: string }) {
         if (live && m.role === 'assistant' && !assistantBlocks.length && !items?.length) return null
         return m.role === 'user' ? response?.attachments?.length ? <div key={m.id} className="um-group">
           <MessageAttachments attachments={response.attachments} />
-          {response.text && <div className="um">{response.text}</div>}</div> : <div key={m.id} className="um">
+          {response.text && <><div className="um"><UserText text={response.text} /></div>{copyOriginal(response.text)}</>}</div> : <div key={m.id} className="um-wrap"><div className="um">
           {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
-          {response ? response.text : (m.blocks[0] as any).text}</div> :
+          <UserText text={response ? response.text : (m.blocks[0] as any).text} /></div>{copyOriginal(response ? response.text : (m.blocks[0] as any).text)}</div> :
         <div key={m.id} className="am">
           {live ? items ? items.map(item => item.kind === 'group' ? <ToolGroup key={item.key} source={source} calls={item.calls} />
               : item.kind === 'call' ? <ToolLine key={item.key} source={source} call={item.call} />

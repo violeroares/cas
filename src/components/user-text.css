@@ -1,0 +1,30 @@
+/* Mensajes del usuario. Medidas tomadas de Claude Desktop. */
+.um-wrap{align-self:flex-end;max-width:88%;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.um-wrap>.um{align-self:auto;max-width:100%}
+/* La fila de copiar ocupa su lugar siempre y se ve al pasar el mouse o con el teclado. */
+.um-acts{margin-top:0;opacity:0}
+.um-group>.um-acts{margin-top:-4px}
+.um-wrap:hover>.um-acts,.um-group:hover>.um-acts,.um-acts:focus-within{opacity:1}
+@media (hover:none){.um-acts{opacity:1}}
+
+/* Recorte: 7 líneas completas y desvanecimiento hasta la décima. El umbral que lo activa está en UserText. */
+.um-clip.on{max-height:210px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 147px,transparent 210px);mask-image:linear-gradient(#000 147px,transparent 210px)}
+.um-body{display:flow-root;overflow-wrap:anywhere}
+.um-more{display:block;margin:8px 0 0 -8px;padding:2px 8px;border-radius:6px;font-size:13px;color:var(--fg)}
+.um-more:focus-visible{outline:1px solid var(--blue)}
+
+.um-body strong{font-weight:600}
+.um-body code{font:13px Consolas,var(--mono);background:rgba(0,0,0,.06);border-radius:5px;padding:.12em .4em}
+[data-theme=dark] .um-body code{background:rgba(255,255,255,.08)}
+.um-body ol,.um-body ul{margin:5px 0;padding-left:20px}
+.um-body ol{list-style:decimal}.um-body ul{list-style:disc;padding-left:18px}
+.um-body ol>li+li{margin-top:8px}.um-body ul>li+li{margin-top:5px}
+.um-body blockquote{margin:5px 0 21px 8px;padding-left:18px;border-left:3px solid var(--pill);color:var(--muted)}
+.um-body .um-code{margin:6px 0;padding:5px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--main);color:var(--fg);font:13px/19px Consolas,var(--mono);font-variant-ligatures:none;tab-size:4;white-space:pre-wrap}
+.um-body .um-code code{font:inherit;background:none;padding:0}
+.um-body [data-edge~=top]{margin-top:0}.um-body [data-edge~=end]{margin-bottom:0}
+/* El diff va solo en color, sin fondos. */
+.um .um-code .hljs-addition,.um .um-code .hljs-deletion{background:none;display:inline;width:auto}
+.um .um-code .language-sql .hljs-type{color:var(--hl-kw)}
+/* En Claude los parámetros de PowerShell van sin color. */
+.um .um-code .language-powershell .hljs-literal{color:inherit}
