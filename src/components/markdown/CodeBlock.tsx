@@ -42,7 +42,7 @@ export function CopyButton({ text, label }: { text: string | (() => string); lab
 
 // Contenedor común de bloques de código y árboles: cabecera con el lenguaje y botón Copiar.
 export function CodeFrame({ lang, raw, tree, children }: { lang: string; raw: string; tree?: boolean; children: ReactNode }) {
-  return <div className={'md-code' + (tree ? ' md-tree' : '')}>
+  return <div className={'md-code' + (tree ? ' md-tree' : '')} data-lang={lang.toLowerCase() || undefined}>
     <div className="md-code-hd"><span className="md-lang">{tree ? 'Árbol de directorios' : lang ? languageLabel(lang) : 'Texto sin formato'}</span><CopyButton text={raw} label="Copiar código" /></div>
     <pre><code>{children}</code></pre>
   </div>

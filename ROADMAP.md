@@ -405,6 +405,12 @@ Sobre E16 aprobado. CAS integra el runtime y los datos de Pi en el empaquetado d
 ### Mejoras pendientes de UI/UX (solo registradas; no implementar sin indicación)
 
 - **Títulos automáticos de conversaciones, en Chat y Code.** Cortos, específicos, descriptivos y fáciles de identificar en la barra lateral y en Buscar, como los genera Claude Desktop. Ejemplos: «Archivo prueba-dialogo-oscuro.txt», «Git status check», «Commit sesión A», «Prueba de bandeja», «Recuperación de Worktree». Priorizar el objetivo principal y conservar los nombres relevantes de archivos, módulos o funcionalidades; evitar títulos extensos, genéricos o que describan todos los pasos de la solicitud. Aplicar PI FIRST al implementarlo y respetar el idioma y los títulos modificados manualmente.
+- **Tamaño de `###` sin referencia** (2026-12-20). Quedó en 15 px por coherencia de la jerarquía (no debe superar a `##`), no por una medida de Claude Desktop; revisarlo si aparece una referencia. `#` (17 px) y `##` (15 px) sí están medidos.
+- **Fundido del texto durante el streaming** (pendiente, 2026-12-20). Claude Desktop muestra el texto nuevo atenuado y lo va oscureciendo. Se probó una versión y se retiró porque no lo reproducía bien; retomarlo solo con una referencia que permita copiarlo fielmente, sin animaciones alternativas.
+- **Markdown en los mensajes del usuario** (candidata, 2026-12-20). Claude Desktop lo interpreta (listas, código en línea); CAS muestra texto plano.
+- **Mensajes largos del usuario contraídos** (candidata, 2026-12-20). Desvanecido y «Mostrar más», como en Claude Desktop.
+- **Resaltado de SQL como en Claude Desktop** (pendiente, 2026-12-20). La tarjeta de código ya se igualó (borde, ancho del código, sin etiqueta, copiar en la esquina). El resaltador actual deja sin color `TEXT`, `JSONB`, `STRICT`, `GENERATED ALWAYS`, `json_valid` y el nombre de la tabla en `CREATE TABLE`. El botón de ejecutar de Claude Desktop no se simula sin la función real.
+- **Fondo de la burbuja del usuario en tema oscuro** (candidata, 2026-12-20). En Claude Desktop se ve algo más oscuro (≈ `#252525` frente a `#2c2c2c`), con el margen de la compresión del video.
 
 ### Deuda técnica
 
