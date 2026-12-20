@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MAX_APPROVAL_NOTE_CHARS, type ApprovalDecision, type ChatApproval } from '../chat-contract'
 import { Icon } from '../icons'
 import { getState, setPref, useS } from '../store'
@@ -16,7 +16,7 @@ const KEYS: Record<Action, string[]> = { once: ['Ctrl'], always: ['Ctrl', 'Mayú
 const SHORTCUT: Record<Action, string> = { once: 'Ctrl+Enter', always: 'Ctrl+Mayús+Enter', auto: '' }
 
 /** PowerShell colouring for display only: command names and quoted strings. */
-function highlight(command: string) {
+export function highlight(command: string) {
   const parts = command.split(/("(?:[^"`]|`.)*"|'(?:[^']|'')*'|(?<![\w\\/.-])[A-Z][a-z]+-[A-Z][A-Za-z]+\b)/g)
   return parts.map((part, i) => i % 2 ? <span key={i} className={/^["']/.test(part) ? 'apc-str' : 'apc-cmd'}>{part}</span> : part)
 }
@@ -96,23 +96,14 @@ export function ApprovalCard({ approval, decide }: { approval: ChatApproval; dec
   </div>
 }
 
-/** What is waiting for authorization, above its card. A command without a description from the model shows no line: none is made up. */
-export function PendingActivity({ approval }: { approval: ChatApproval }) {
-  const [open, setOpen] = useState(false)
-  const command = approval.tool === 'powershell'
-  const target = command ? approval.requestedCommand ?? '' : approval.preview?.path ?? approval.requestedPath ?? ''
-  if (command && !approval.description) return null
-  return <div><button className="line apc-denied" aria-expanded={open} onClick={() => setOpen(!open)}>
-    {command ? <><span className="exec-mark" data-active aria-hidden />{approval.description}</> : <>{approval.tool === 'edit' ? 'Editando' : 'Escribiendo'}<span className="apc-f">{split(target).name}</span></>}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>
-    {open && <div className="lineb">{target}</div>}</div>
-}
-
 const INTERRUPTED = { 'not-run': 'Interrumpido · sin ejecutar', unconfirmed: 'Interrumpido · ejecución no confirmada', unknown: 'Interrumpido · resultado desconocido' }
 
 /** The record of a denied or interrupted operation in the transcript. */
-export function DeniedOperation({ tool, path, description, interrupted }: { tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; interrupted?: keyof typeof INTERRUPTED }) {
-  const [open, setOpen] = useState(false)
+export function DeniedOperation({ tool, path, description, interrupted, detail, initiallyOpen = false }: { tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; interrupted?: keyof typeof INTERRUPTED
+  /** What the line opens onto, when there is more to show than the target. */
+  detail?: ReactNode; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen)
   return <div><button className="line apc-denied" aria-expanded={open} onClick={() => setOpen(!open)}>
     {tool === 'powershell' ? <span className="apc-f">{description || 'Comando'}</span> : <>{tool === 'edit' ? 'Editando' : 'Escribiendo'}<span className="apc-f">{split(path).name}</span></>}{interrupted ? INTERRUPTED[interrupted] : 'Denegado'}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>
-    {open && <div className="lineb">{path}</div>}</div>
+    {open && (detail ?? <div className="lineb">{path}</div>)}</div>
 }

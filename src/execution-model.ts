@@ -8,7 +8,15 @@ export type ToolStatus = 'running' | 'done' | 'error' | 'denied' | 'not-run' | '
   /** No result was recorded and there is nothing else to say about it. */
   | 'unfinished'
 /** `target` is the file or the command, never the content written. */
-export interface ToolRecord { id: string; name: string; target?: string; status: ToolStatus; durationMs?: number }
+export interface ToolRecord { id: string; name: string; target?: string; status: ToolStatus; durationMs?: number
+  /** What the model says a command is for. */
+  description?: string
+  /** What `find` looked for. */
+  pattern?: string
+  /** `write`: whether the file was new. Unknown in calls from before this was recorded. */
+  created?: boolean
+  /** A partial `read`: the first and last line actually returned. */
+  range?: [number, number] }
 /** `id` counts the answers of the model inside its run; a call id is only unique inside its turn. */
 export interface TurnRecord { id: number; tools: ToolRecord[] }
 export type RunOutcome = 'completed' | 'cancelled' | 'error'
@@ -22,7 +30,24 @@ export type ExecutionEvent =
 export function toolTarget(args: unknown): string | undefined {
   const value = args as { path?: unknown; command?: unknown } | null | undefined
   const target = typeof value?.command === 'string' ? value.command : typeof value?.path === 'string' ? value.path : ''
-  return target ? target.slice(0, 500) : undefined
+  // A command is shown and copied whole; 20 000 characters is the most one can be and still be asked for.
+  return target ? target.slice(0, typeof value?.command === 'string' ? 20_000 : 500) : undefined
+}
+
+/** What the call itself says it does, from the arguments Pi keeps. */
+export function toolInput(args: unknown): Pick<ToolRecord, 'target' | 'description' | 'pattern'> {
+  const value = args as { command?: unknown; description?: unknown; pattern?: unknown } | null | undefined
+  const target = toolTarget(args)
+  const description = typeof value?.command === 'string' && typeof value.description === 'string' ? value.description.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+  const pattern = typeof value?.pattern === 'string' ? value.pattern.slice(0, 500) : ''
+  return { ...(target ? { target } : {}), ...(description ? { description } : {}), ...(pattern ? { pattern } : {}) }
+}
+
+/** What CAS's own file tools recorded in the result: facts of the execution, not guesses. */
+export function toolOutcome(details: unknown): Pick<ToolRecord, 'created' | 'range'> {
+  const value = details as { created?: unknown; range?: unknown } | null | undefined
+  const range = Array.isArray(value?.range) && value.range.length === 2 && value.range.every(Number.isInteger) ? value.range as [number, number] : undefined
+  return { ...(typeof value?.created === 'boolean' ? { created: value.created } : {}), ...(range ? { range } : {}) }
 }
 
 /** The live record of one run. An event of any other run, earlier or later, leaves it untouched. */

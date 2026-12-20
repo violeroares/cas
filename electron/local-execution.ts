@@ -82,7 +82,7 @@ export function localExecutionService(protection: ExecutionProtection, options: 
         if (!chat && git) await Promise.all(scopes.map(async scope => hooks.observe(await hookState(git, protection, scope.root.path))))
         stillActive()
         classifier.warm()
-        return { cwd: files.cwd, preview: files.preview, roots: scopes.map(scope => scope.root), tools, commands: {
+        return { cwd: files.cwd, preview: files.preview, rejected: files.rejected, roots: scopes.map(scope => scope.root), tools, commands: {
           /**
            * E4.4.6: what a command or a file operation touches, to recognize it if it is proposed again after an interruption: the files the classifier
            * proves, the Git operation, and the command as PowerShell parses it (spacing, quoting, comments and known aliases do not matter).

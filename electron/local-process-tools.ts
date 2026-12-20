@@ -112,7 +112,14 @@ export function localProcessSupervisor(protection: ExecutionProtection) {
           controller.signal.throwIfAborted()
           return result
         } catch (error) {
-          if (controller.signal.aborted) { interrupted.add(id); throw controller.signal.reason }
+          if (controller.signal.aborted) {
+            interrupted.add(id)
+            // Pi's error carries what the command had printed: it stays in Pi's session as the result of the call.
+            const printed = redactText(error instanceof Error ? error.message : '', secrets)
+            const reason = controller.signal.reason as Error
+            if (printed === 'Command aborted' || !printed.endsWith('Command aborted')) throw reason
+            throw new Error(reason.message === 'Command aborted' ? printed : printed + '\n\n' + reason.message)
+          }
           throw new Error(redactText(error instanceof Error ? error.message : String(error), secrets))
         } finally {
           clearInterval(timer)

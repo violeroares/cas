@@ -15,7 +15,7 @@ import { validChatRequest } from './chat-ipc'
 import { setTimeout as delay } from 'node:timers/promises'
 import { contextProgress } from './context-progress'
 import { contextSnapshot, readContext, saveContext } from './context-record'
-import { toolTarget, type ToolStatus } from '../src/execution-model'
+import { toolInput, toolOutcome, type ToolStatus } from '../src/execution-model'
 import { askingEntry, beginRun, endRun, markCall, runRecords, saveTurn, thinkingDurations as savedThinking, toolRecords } from './execution-record'
 import { partialOutputs, piTruncated, toolResultOf } from './tool-output'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
@@ -469,7 +469,7 @@ export function chatService(
               run.controller.signal.addEventListener('abort', cancelApproval, { once: true })
               signal?.addEventListener('abort', cancelApproval, { once: true })
               if (run.controller.signal.aborted || signal?.aborted) cancelApproval()
-              else emit({ id: request.id, kind: 'approval', approval: { token, tool: name, scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(shown ? { description: shown } : {}), ...(always ? { always } : {}), automatic } })
+              else emit({ id: request.id, kind: 'approval', approval: { token, tool: name, callId: context.toolCall.id, entry: askingEntry(manager!, context.toolCall.id), scope: prepared!.roots.map(root => root.path).join(' · '), requestedPath, requestedCommand, ...(preview ? { preview } : {}), ...(shown ? { description: shown } : {}), ...(always ? { always } : {}), automatic } })
             })
             const blocked = (decision as { blocked?: string }).blocked
             if (blocked) return { block: true, reason: blocked }
@@ -579,8 +579,7 @@ export function chatService(
         if (event.type === 'tool_execution_start') {
           toolStarts.set(event.toolCallId, performance.now())
           targets.set(event.toolCallId, event.args)
-          const target = toolTarget(event.args)
-          const tool = { id: event.toolCallId, name: event.toolName, ...(target ? { target } : {}), status: 'running' as const }
+          const tool = { id: event.toolCallId, name: event.toolName, ...toolInput(event.args), status: 'running' as const }
           emit({ id: request.id, kind: 'tool', turn, tool })
           const entry = askingEntry(manager!, event.toolCallId)
           const index = content.findIndex(block => block.type === 'toolCall' && block.id === event.toolCallId)
@@ -597,14 +596,14 @@ export function chatService(
           const start = toolStarts.get(event.toolCallId)
           const durationMs = start === undefined || blocked.has(event.toolCallId) ? undefined : Math.round(performance.now() - start)
           if (durationMs !== undefined) toolDurations.set(event.toolCallId, durationMs)
-          const target = toolTarget(targets.get(event.toolCallId))
           const id = event.toolCallId, block = callBlocks.get(id)
           // For what changes something, the interruption journal is what reopening will tell.
           const journal = event.isError && kind === 'code' && ran.has(id) && block
             ? operations(manager!).find(operation => operation.key === block.entry + ':' + id)?.state : undefined
           const status: ToolStatus = refusedCalls.has(id) || userDenied.has(id) ? 'denied' : ruled.has(id) ? 'blocked' : !event.isError ? 'done'
-            : journal ?? (!run.controller.signal.aborted ? 'error' : ran.has(id) ? 'cancelled' : 'not-run')
-          const tool = { id, name: event.toolName, ...(target ? { target } : {}), status, ...(durationMs !== undefined ? { durationMs } : {}) }
+            : journal ?? (!run.controller.signal.aborted ? (prepared?.rejected?.(id) ? 'blocked' : 'error') : ran.has(id) ? 'cancelled' : 'not-run')
+          const tool = { id, name: event.toolName, ...toolInput(targets.get(id)), ...(event.isError ? {} : toolOutcome((event.result as { details?: unknown } | undefined)?.details)), status,
+            ...(durationMs !== undefined ? { durationMs } : {}) }
           outputs?.done(id)
           pending.delete(id)
           // Pi only records an error: what kind it was is CAS's to remember. A denied write or command has its own record.

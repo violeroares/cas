@@ -8,10 +8,14 @@ import { scopedPathComponents } from './restricted-file-tools'
 import type { WorkspaceFolderScope } from './workspaces'
 import { fileShield, type FileShield } from './effective-scopes'
 import { redactText, redactToolResult, type ExecutionProtection } from './execution-protection'
+import { SecurityRejection } from './security-rejection'
 
-const unsafe = () => new Error('Ruta no admitida: enlace, identidad modificada o tipo de archivo no permitido.')
-const reserved = () => new Error('Ruta reservada por CAS.')
-const readonlyEntry = () => new Error('Este archivo es de solo lectura para las herramientas de archivos.')
+const notAdmitted = 'Ruta no admitida: enlace, identidad modificada o tipo de archivo no permitido.'
+const unsafe = () => new SecurityRejection(notAdmitted)
+/** A folder where a file was expected, or the reverse: the operation failed, nothing was restricted. */
+const wrongType = () => new Error(notAdmitted)
+const reserved = () => new SecurityRejection('Ruta reservada por CAS.')
+const readonlyEntry = () => new SecurityRejection('Este archivo es de solo lectura para las herramientas de archivos.')
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
 const maxReadBytes = 64 * 1024 * 1024
 const rewrittenSpaces = /[\u00a0\u2000-\u200a\u202f\u205f\u3000]/
@@ -50,6 +54,17 @@ function diffRows(diff: string): { rows: DiffRow[]; truncated?: boolean } {
   return { rows, ...(lines.length > maxPreviewRows ? { truncated: true } : {}) }
 }
 
+/** The lines a partial read returned, counted on the file it read: never past its end, nor past what Pi cut. */
+function readRange(file: Buffer, args: { offset?: number; limit?: number }, details: unknown): [number, number] | undefined {
+  const text = file.toString('utf8')
+  const total = text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
+  const from = Math.max(1, args.offset ?? 1)
+  const truncation = (details as { truncation?: { truncated?: boolean; outputLines?: number } } | undefined)?.truncation
+  const count = truncation?.truncated ? truncation.outputLines ?? 0 : args.limit ?? total
+  const to = Math.min(total, from + count - 1)
+  return to >= from ? [from, to] : undefined
+}
+
 export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], protection: ExecutionProtection, shield: FileShield = fileShield()) {
   if (!scopes.length) throw new Error('No hay carpetas autorizadas.')
   const cwd = scopes[0].root.path
@@ -61,13 +76,24 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     const absolute = path.isAbsolute(input) ? input : path.join(cwd, ...scopedPathComponents(cwd, input))
     const normalized = process.platform === 'win32' ? absolute.replace(/\//g, '\\') : absolute
     const scope = roots.find(({ root }) => normalized === root.path || normalized.startsWith(root.path.endsWith(path.sep) ? root.path : root.path + path.sep))
-    if (!scope) throw new Error('Ruta fuera de las carpetas autorizadas.')
+    if (!scope) throw new SecurityRejection('Ruta fuera de las carpetas autorizadas.')
     const target = path.join(scope.root.path, ...scopedPathComponents(scope.root.path, normalized))
     if (rewrittenSpaces.test(target)) throw unsafe()
     protection.assertPath(target)
     // `.cas/worktrees` holds other sessions' worktrees; only a session's own worktree is reachable (E4.4.3).
     if (shield.blocked(target)) throw reserved()
     return { scope, target }
+  }
+
+  // Which calls ended at a restriction. Noted where it happens: Pi may wrap the error in one of its own.
+  const rejections = new Set<string>()
+  const verify = (scope: WorkspaceFolderScope) => scope.verify().catch(error => { throw new SecurityRejection(error instanceof Error ? error.message : String(error)) })
+  function noting<T extends object>(call: string, operations: T): T {
+    return Object.fromEntries(Object.entries(operations).map(([name, value]) => [name, typeof value !== 'function' ? noting(call, value as object)
+      : async (...args: unknown[]) => {
+        try { return await (value as (...args: unknown[]) => unknown)(...args) }
+        catch (error) { if (error instanceof SecurityRejection) rejections.add(call); throw error }
+      }])) as T
   }
 
   async function protectedResult<T>(execute: () => Promise<T>): Promise<T> {
@@ -81,13 +107,13 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     const check = async (input: string, allowMissing = false) => {
       active()
       const { scope, target } = resolve(input)
-      await scope.verify()
+      await verify(scope)
       active()
       return { scope, target, stats: inspectPath(scope, target, allowMissing) }
     }
     const access = async (input: string) => {
       const { stats } = await check(input)
-      if (!stats?.isFile()) throw unsafe()
+      if (!stats?.isFile()) throw wrongType()
     }
     const readFile = async (input: string) => {
       const { scope, target, stats } = await check(input)
@@ -103,7 +129,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
           if (!count) break
           offset += count
         }
-        await scope.verify()
+        await verify(scope)
         active()
         if (folderIdentity(inspectPath(scope, target)!) !== folderIdentity(opened) || fstatSync(fd, { bigint: true }).nlink !== 1n) throw unsafe()
         return bytes.subarray(0, offset)
@@ -112,13 +138,13 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     const writeFile = async (input: string, content: string) => {
       const { scope, target, stats } = await check(input, true)
       if (shield.protectedForWrite(target)) throw readonlyEntry()
-      if (stats && !stats.isFile()) throw unsafe()
+      if (stats && !stats.isFile()) throw wrongType()
       // Never truncate before verifying the opened object's identity and link count.
       const fd = openSync(target, stats ? 'r+' : 'wx')
       try {
         const opened = fstatSync(fd, { bigint: true })
         if (!opened.isFile() || opened.nlink !== 1n || (stats && folderIdentity(stats) !== folderIdentity(opened))) throw unsafe()
-        await scope.verify()
+        await verify(scope)
         active()
         if (folderIdentity(inspectPath(scope, target)!) !== folderIdentity(opened) || fstatSync(fd, { bigint: true }).nlink !== 1n) throw unsafe()
         ftruncateSync(fd, 0)
@@ -133,21 +159,21 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
         current = path.join(current, part)
         const { stats } = await check(current, true)
         if (!stats) mkdirSync(current)
-        else if (!stats.isDirectory()) throw unsafe()
+        else if (!stats.isDirectory()) throw wrongType()
       }
     }
     const exists = async (input: string) => !!(await check(input, true)).stats
     const stat = async (input: string) => (await check(input)).stats!
     const readdir = async (input: string) => {
       const { target, stats } = await check(input)
-      if (!stats?.isDirectory()) throw unsafe()
+      if (!stats?.isDirectory()) throw wrongType()
       return readdirSync(target).filter(name => !protection.protectedPath(path.join(target, name)) && !shield.blocked(path.join(target, name)))
     }
     const detectImageMimeType = async (input: string) => {
       const { scope, target, stats } = await check(input)
-      if (!stats?.isFile()) throw unsafe()
+      if (!stats?.isFile()) throw wrongType()
       const mime = await detectSupportedImageMimeTypeFromFile(target)
-      await scope.verify()
+      await verify(scope)
       active()
       if (folderIdentity(inspectPath(scope, target)!) !== folderIdentity(stats)) throw unsafe()
       return mime
@@ -156,7 +182,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
       const normalized = pattern.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
       if (!normalized || normalized.length > 1024 || normalized.startsWith('/') || /[:\x00-\x1f]/.test(normalized) || normalized.split('/').includes('..')) throw unsafe()
       const { target, scope, stats } = await check(directory)
-      if (!stats?.isDirectory()) throw unsafe()
+      if (!stats?.isDirectory()) throw wrongType()
       const extend = async (dir: string, inherited: readonly IgnoreRules[], names: string[]) => {
         const rules = names.includes('.git') ? [] : [...inherited]
         if (names.includes('.gitignore')) {
@@ -239,34 +265,42 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     } catch { return undefined }
   }
 
-  return { cwd, preview, tools: [
+  /** The operations of one call of one tool. */
+  const forCall = (call: string, signal?: AbortSignal) => { rejections.delete(call); return noting(call, operations(signal)) }
+
+  return { cwd, preview, rejected: (call: string) => rejections.has(call), tools: [
     { ...read, async execute(id: string, args: Parameters<typeof read.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
-        const ops = operations(signal)
+        const ops = forCall(id, signal)
         const { target } = await ops.check(args.path)
         await ops.read.access(target)
-        const result = await createReadTool(cwd, { operations: ops.read }).execute(id, { ...args, path: target }, signal)
+        let read: Buffer | undefined
+        const result = await createReadTool(cwd, { operations: { ...ops.read, readFile: async (file: string) => read = await ops.read.readFile(file) } }).execute(id, { ...args, path: target }, signal)
         await ops.check(target)
-        return result
+        const range = read && (args.offset !== undefined || args.limit !== undefined) && !result.content.some(block => block.type === 'image')
+          ? readRange(read, args, result.details) : undefined
+        return range ? { ...result, details: { ...result.details, range } } : result
       })
     } },
     { ...write, async execute(id: string, args: Parameters<typeof write.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
-        const ops = operations(signal)
-        const { target } = await ops.check(args.path, true)
-        return createWriteTool(cwd, { operations: ops.write }).execute(id, { ...args, path: target }, signal)
+        const ops = forCall(id, signal)
+        const { target, stats } = await ops.check(args.path, true)
+        const result = await createWriteTool(cwd, { operations: ops.write }).execute(id, { ...args, path: target }, signal)
+        // Only here is it known whether the file was there before.
+        return { ...result, details: { created: !stats } as never }
       })
     } },
     { ...edit, async execute(id: string, args: Parameters<typeof edit.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
-        const ops = operations(signal)
+        const ops = forCall(id, signal)
         const { target } = await ops.check(args.path)
         return createEditTool(cwd, { operations: ops.edit }).execute(id, { ...args, path: target }, signal)
       })
     } },
     { ...ls, async execute(id: string, args: Parameters<typeof ls.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
-        const ops = operations(signal)
+        const ops = forCall(id, signal)
         const { target } = await ops.check(args.path ?? '.')
         const result = await createLsTool(cwd, { operations: ops.ls }).execute(id, { ...args, path: target }, signal)
         await ops.check(target)
@@ -275,7 +309,7 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
     } },
     { ...find, description: 'Search files by glob in the selected folder. Respects .gitignore; skips links, .git and node_modules.', async execute(id: string, args: Parameters<typeof find.execute>[1], signal?: AbortSignal) {
       return protectedResult(async () => {
-        const ops = operations(signal)
+        const ops = forCall(id, signal)
         const { target } = await ops.check(args.path ?? '.')
         const result = await createFindTool(cwd, { operations: ops.find }).execute(id, { ...args, path: target }, signal)
         await ops.check(target)

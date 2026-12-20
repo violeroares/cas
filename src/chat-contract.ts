@@ -11,7 +11,8 @@ export type AssistantBlock =
    *  denied or interrupted one is a `denied` block instead, so each call appears once. No view shows it yet. */
   | { index: number; kind: 'tool'; entry: string; tool: ToolRecord; text?: never }
   /** A file write or edit the user denied from its authorization card. It carries no `text`, so it never counts as part of the answer. */
-  | { index: number; kind: 'denied'; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; /** E4.4.6: set when it was interrupted instead of denied. */ interrupted?: 'not-run' | 'unconfirmed' | 'unknown'; text?: never }
+  | { index: number; kind: 'denied'; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; /** E4.4.6: set when it was interrupted instead of denied. */ interrupted?: 'not-run' | 'unconfirmed' | 'unknown'
+      /** Which call it was, when it was interrupted: what it had printed is read by these. */ entry?: string; callId?: string; text?: never }
 
 export interface ChatMessage {
   id?: string
@@ -34,7 +35,9 @@ export const codePermissionMode = (mode: unknown): CodePermissionMode => mode ==
 /** One line of the preview of a file change, as Pi's own diff produces it. */
 export interface DiffRow { type: 'add' | 'del' | 'ctx' | 'gap'; line?: number; text: string }
 export interface FilePreview { path: string; rows: DiffRow[]; truncated?: boolean }
-export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string; requestedCommand?: string; preview?: FilePreview
+export interface ChatApproval { token: string; tool: string; scope: string;
+  /** The call this asks about, so that the transcript does not show it a second time. */
+  callId?: string; entry?: string; requestedPath?: string; requestedCommand?: string; preview?: FilePreview
   /** Command cards: what the model says the command is for. */
   description?: string
   /** What "Permitir siempre" would do, decided in Main: switch the session to Aceptar ediciones, or save this exact command for the project. Absent: not offered. */

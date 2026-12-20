@@ -1,3 +1,4 @@
+import { activityItems, callSegments } from '../src/tool-activity'
 // E5.1.3 (phase A): the data of each tool call, live and reopened: order, one block per call, real states, partial
 // output and results on demand. The model is a local fixture: no inference and no real credentials.
 import assert from 'node:assert/strict'
@@ -19,7 +20,7 @@ import { localExecutionService } from '../electron/local-execution'
 import { localFolders } from '../electron/local-folders'
 import { repositories } from '../electron/repositories'
 import { workspaces } from '../electron/workspaces'
-import type { AssistantBlock, ChatDelta, ChatMessage, ChatReply, ChatRequest, CodePermissionMode } from '../src/chat-contract'
+import type { AssistantBlock, ChatApproval, ChatDelta, ChatMessage, ChatReply, ChatRequest, CodePermissionMode } from '../src/chat-contract'
 
 const SECRET = 'SECRETO-DE-PRUEBA-123'
 /** A credential CAS itself protects (an environment variable with a key's name), so both redactions know it. */
@@ -314,6 +315,68 @@ async function main() {
     // Nothing left out, nothing said to be.
     const short = await printed("'poco'; Start-Sleep -Milliseconds 900")
     assert.equal(short.partial.at(-1)!.truncated, false); assert.equal(short.result.truncated, false)
+    // E5.1.3 B: the facts the transcript words, live and after reopening.
+    await writeFile(path.join(folder, 'cinco.txt'), 'a\nb\nc\nd\ne\n')
+    await writeFile(path.join(folder, 'previo.txt'), 'antes')
+    const facts = randomUUID()
+    turns = [{ calls: [
+      { name: 'write', args: { path: 'nuevo.txt', content: 'uno' } },
+      { name: 'write', args: { path: 'previo.txt', content: 'después' } },
+      { name: 'read', args: { path: 'cinco.txt', offset: 3, limit: 40 } },
+      { name: 'read', args: { path: 'cinco.txt' } },
+      { name: 'find', args: { pattern: '*.txt' } },
+      { name: 'powershell', args: { command: "'hola'", description: 'Saluda' } },
+    ] }]
+    const factual = await service.code.request(send(facts, 'Automático'))
+    assert.equal(factual.error, undefined)
+    const wording = (messages: ChatMessage[]) => toolBlocks(messages).map(block => callSegments(block.tool).map(part => part.text).join(' '))
+    const worded = ['Creó nuevo.txt', 'Editó previo.txt', 'Leído cinco.txt (3–5)', 'Leído cinco.txt', 'Buscó archivos', 'Saluda']
+    assert.deepEqual(wording(factual.messages!), worded)
+    assert.equal(toolBlocks(factual.messages!)[4]!.tool.pattern, '*.txt')
+    assert.deepEqual(wording((await open().code.request({ action: 'read', id: facts })).messages!), worded)
+
+    // While a call waits for its authorization, it says which one it is: the card is the only thing that shows it.
+    const asking = randomUUID()
+    turns = [{ calls: [{ name: 'write', args: { path: 'pedido.txt', content: 'x' } }] }]
+    let asked: ChatApproval | undefined
+    onDelta = delta => { if (delta.kind === 'approval' && delta.approval) asked = delta.approval }
+    const approved = await service.code.request(send(asking, 'Manual'))
+    onDelta = () => {}
+    const waited = toolBlocks(approved.messages!)[0]!
+    assert.deepEqual([asked?.entry, asked?.callId], [waited.entry, waited.tool.id])
+    assert.deepEqual(activityItems(approved.messages!, waited.entry + ':' + waited.tool.id).flat().filter(item => item.kind !== 'block'), [])
+
+    // A restriction of CAS reads as blocked; an operation that failed while running stays an error. Both survive reopening.
+    const refused = randomUUID()
+    await writeFile(path.join(base, 'ajeno.txt'), 'ajeno')
+    await mkdir(path.join(folder, 'subcarpeta'))
+    turns = [{ calls: [{ name: 'read', args: { path: path.join(base, 'ajeno.txt') } }, { name: 'ls', args: { path: base } }, { name: 'read', args: { path: '../ajeno.txt' } },
+      { name: 'read', args: { path: 'no-existe.txt' } }, { name: 'read', args: { path: 'subcarpeta' } }, { name: 'edit', args: { path: 'base.txt', edits: [{ oldText: 'no-está', newText: 'x' }] } }] }]
+    const statuses = (messages: ChatMessage[]) => toolBlocks(messages).map(block => block.tool.status)
+    const kept = ['blocked', 'blocked', 'blocked', 'error', 'error', 'error']
+    assert.deepEqual(statuses((await service.code.request(send(refused, 'Automático'))).messages!), kept)
+    assert.deepEqual(statuses((await open().code.request({ action: 'read', id: refused })).messages!), kept)
+
+    console.log('E5.1.3 B: datos reales y autorización identificada OK')
+    // Stopping a command that had printed: its output stays, redacted, as Pi's own result, and the call stays unknown.
+    deltas.length = 0
+    const halted = randomUUID()
+    turns = [{ calls: [{ name: 'powershell', args: { command: "'antes-de-detener'; [Console]::Out.Write('CLAVE-PARTIDA-'); [Console]::Out.Flush(); Start-Sleep -Seconds 30" } }] }]
+    let asked_stop = false
+    onDelta = delta => { if (!asked_stop && delta.kind === 'tool-output' && delta.text.includes('antes-de-detener')) { asked_stop = true; setImmediate(() => void service.code.request({ action: 'stop', id: halted })) } }
+    const halted_reply = await service.code.request(send(halted, 'Automático'))
+    onDelta = () => {}
+    assert.equal(asked_stop, true)
+    const interruptedBlock = (messages: ChatMessage[]) => messages.flatMap(message => message.blocks ?? []).find(block => block.kind === 'denied')
+    const cutBlock = interruptedBlock(halted_reply.messages!) as Extract<AssistantBlock, { kind: 'denied' }>
+    assert.equal(cutBlock.interrupted, 'unknown', 'Sigue como resultado desconocido')
+    const left = (await service.code.request({ action: 'result', id: halted, entry: cutBlock.entry!, callId: cutBlock.callId! })).result!
+    assert(left.isError && left.text.includes('antes-de-detener') && left.text.endsWith('Command aborted'), left.text)
+    assert(!left.text.includes('CLAVE'), 'Ni siquiera el comienzo de una credencial cortada')
+    const reopened = open()
+    const reread = interruptedBlock((await reopened.code.request({ action: 'read', id: halted })).messages!) as typeof cutBlock
+    assert.equal(reread.interrupted, 'unknown')
+    assert.equal((await reopened.code.request({ action: 'result', id: halted, entry: reread.entry!, callId: reread.callId! })).result!.text, left.text)
     console.log('E5.1.3 A: orden, un bloque por llamada, estados reales, parciales, resultados bajo demanda y reapertura OK')
   } finally {
     await catalog.close()
