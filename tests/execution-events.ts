@@ -260,6 +260,17 @@ async function main() {
     assert.notEqual(retried.runs![0]!.id, first.runs![0]!.id)
     const back = await service.chat.request({ action: 'select', id: chatId, response: retried.messages!.at(-1)!.id!, target: first.messages!.at(-1)!.id! })
     assert.deepEqual(back.runs, first.runs)
+    // E5.1.4: Main says when a command really starts, after every check; a refused one never does.
+    if (process.platform === 'win32') {
+      const startedOf = async (mode: 'Automático' | 'Plan', command: string) => {
+        calls = [{ name: 'powershell', args: { command } }]
+        const from = deltas.length
+        await service.code.request({ action: 'send', id: randomUUID(), model, effort: 'high', text: 'listá', scope: { ...scope, mode } })
+        return deltas.slice(from).flatMap(delta => delta.kind === 'tool-started' ? ['started'] : delta.kind === 'tool' ? [delta.tool.status] : [])
+      }
+      assert.deepEqual(await startedOf('Automático', 'Get-ChildItem -Name'), ['running', 'started', 'done'])
+      assert.deepEqual(await startedOf('Plan', 'Set-Content -Path no.txt -Value no'), ['running', 'blocked'])
+    }
     console.log('E5.1.1: identidades, historial de herramientas, reapertura, cancelación, reintento y eventos tardíos OK')
   } finally {
     await catalog.close()

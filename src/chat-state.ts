@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ToolResult, ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
+import { pauseClock, type ActivityClock } from './activity-line'
 import { applyExecution, type RunRecord, type SessionStats } from './execution-model'
 import type { ContextSnapshot } from './context-usage'
 
@@ -14,7 +15,9 @@ interface ChatView {
   busy?: boolean
   navigating?: boolean
   error?: string
-  execution?: { startedAt: number; phase: ActiveExecutionPhase | ExecutionOutcome; finishedAt?: number; run?: string }
+  execution?: ActivityClock & { phase: ActiveExecutionPhase | ExecutionOutcome; finishedAt?: number; run?: string }
+  /** E5.1.4: when each command in progress started to run, by call id. */
+  started?: Record<string, number>
   /** E5.1.1: the runs Main recorded, and the one in progress as its events build it. No view shows them yet. */
   runs?: RunRecord[]
   live?: RunRecord
@@ -64,20 +67,21 @@ desktop?.onChatDelta(event => {
   }
   if (event.run && event.run !== state.execution.run) return
   if (event.kind === 'turn' || event.kind === 'tool') {
-    let { outputs } = state
-    if (event.kind === 'tool' && event.tool.status !== 'running' && outputs?.[event.tool.id]) {
-      const { [event.tool.id]: _, ...rest } = outputs
-      outputs = rest
+    let { outputs, started } = state
+    if (event.kind === 'tool' && event.tool.status !== 'running') {
+      if (outputs?.[event.tool.id]) { const { [event.tool.id]: _, ...rest } = outputs; outputs = rest }
+      if (started?.[event.tool.id] !== undefined) { const { [event.tool.id]: _, ...rest } = started; started = rest }
     }
-    update(id, { ...state, outputs, live: applyExecution(state.live, { ...event, run: event.run! }) })
+    update(id, { ...state, outputs, started, live: applyExecution(state.live, { ...event, run: event.run! }) })
     return
   }
   if (event.kind === 'tool-output') {
     update(id, { ...state, outputs: { ...state.outputs, [event.callId]: { text: event.text, truncated: event.truncated } } })
     return
   }
+  if (event.kind === 'tool-started') { update(id, { ...state, started: { ...state.started, [event.callId]: performance.now() } }); return }
   if (event.kind === 'context') { update(id, { ...state, context: event.context }); return }
-  if (event.kind === 'approval') { update(id, { ...state, approval: event.approval ?? undefined }); return }
+  if (event.kind === 'approval') { update(id, { ...state, approval: event.approval ?? undefined, execution: pauseClock(state.execution, !!event.approval, performance.now()) }); return }
   if (event.kind === 'phase') {
     update(id, { ...state, execution: { ...state.execution, phase: event.phase } })
     return

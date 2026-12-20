@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { activeElapsed, activityLabel, hostsActivity, pauseClock } from '../src/activity-line'
 import { activityItems, groupSegments, type ActivityItem, type ToolBlock } from '../src/tool-activity'
 import type { AssistantBlock, ChatMessage } from '../src/chat-contract'
 import { contentRows, diffRows, newContent, toolChange } from '../src/file-change'
@@ -13,6 +14,34 @@ assert.equal(line(call('1', 'write', { target: 'a/p.txt', created: true, added: 
 assert.equal(line(call('1', 'edit', { target: 'p.txt', added: 2, removed: 1 })), 'Editó p.txt +2 −1')
 assert.equal(line(call('1', 'write', { target: 'p.txt', created: false, added: 1, removed: 0 })), 'Editó p.txt +1 −0')
 assert.equal(line(call('1', 'edit', { target: 'p.txt', added: 2, removed: 1, status: 'error' })), 'Editando p.txt', 'Lo que no se aplicó no cuenta líneas')
+
+// E5.1.4: the activity line of Code only says what the run is really doing.
+const running = (name: string, extra: Partial<ToolBlock['tool']> = {}) => call('r', name, { status: 'running', ...extra }).tool
+assert.deepEqual((['preparing', 'initializing', 'connecting', 'waiting', 'reasoning', 'responding', 'tools'] as const).map(phase => activityLabel(phase, [], false)),
+  ['Preparando worktree', 'Inicializando', 'Conectando', 'Esperando resultados', 'Pensando', '', 'Ejecutando herramientas'])
+assert.equal(activityLabel('tools', [running('powershell', { description: 'Run the tests' })], false), 'Run the tests')
+assert.equal(activityLabel('tools', [running('powershell', { target: 'Get-Date' })], false), 'Ejecutando un comando', 'Nunca se interpreta la orden')
+assert.equal(activityLabel('tools', [running('read', { target: 'src/main.tsx' })], false), 'Leyendo src/main.tsx')
+assert.equal(activityLabel('tools', [running('read'), running('powershell')], false), 'Ejecutando herramientas')
+assert.equal(activityLabel('authorization', [running('powershell', { description: 'Borrar' })], false), 'Esperando autorización')
+assert.equal(activityLabel('tools', [running('powershell')], true), 'Esperando autorización', 'Con una tarjeta en pantalla, la orden todavía no corre')
+
+// The indicator lives in the header of the tool in progress; on its own only when there is none to open.
+assert.equal(hostsActivity([]), false)
+assert.equal(hostsActivity([running('powershell')]), true)
+assert.equal(hostsActivity([running('read'), running('powershell')]), true)
+
+// The clock of the line stops while the user is being asked; nothing else changes.
+let clock: { startedAt: number; paused?: number; pausedAt?: number } = { startedAt: 1000 }
+assert.equal(activeElapsed(clock, 3000), 2000)
+assert.equal(pauseClock(clock, false, 3000), clock, 'Sin espera no hay nada que anotar')
+clock = pauseClock(clock, true, 3000)
+assert.equal(pauseClock(clock, true, 8000), clock, 'Otra tarjeta durante la misma espera no reinicia la pausa')
+assert.equal(activeElapsed(clock, 60_000), 2000)
+clock = pauseClock(clock, false, 10_000)
+assert.equal(activeElapsed(clock, 11_000), 3000)
+clock = pauseClock(pauseClock(clock, true, 11_000), false, 15_000)
+assert.equal(activeElapsed(clock, 16_000), 4000, 'Las esperas se suman')
 
 // What one operation did, from the arguments and result details alone.
 assert.equal(newContent('write', { path: 'a', content: 'x\ny\n' }), 'x\ny\n')

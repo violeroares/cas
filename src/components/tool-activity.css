@@ -8,6 +8,7 @@
 .ta-command{display:flex;flex-direction:column;gap:10px;padding:12px 14px}
 .ta-row>.ta-command{padding:10px 0 4px}
 .ta-title{color:var(--muted);font-size:14px}
+.ta-running{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .ta-block{position:relative}
 /* Two classes: the icon button's own `position:relative` loads later in the build. The output keeps its scrollbar clear. */
 .ta-block>.ta-copy{position:absolute;top:4px;right:4px}
