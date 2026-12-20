@@ -62,6 +62,16 @@ async function main() {
   assert.deepEqual(store.useChat(id).outputs, { d: { text: 'parcial', truncated: false } })
   deliver({ id, run: 'b', kind: 'tool', turn: 9, tool: { id: 'd', name: 'powershell', status: 'done' } })
   assert.deepEqual(store.useChat(id).outputs, {})
+
+  // E5.1.4: the totals change when a run ends, and are kept while the next one works.
+  finish({ messages: [], stats: { activeMs: 5, tokens: 7 } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(store.useChat(id).stats, { activeMs: 5, tokens: 7 })
+  send()
+  assert.deepEqual(store.useChat(id).stats, { activeMs: 5, tokens: 7 })
+  finish({ messages: [], stats: { activeMs: 9, tokens: 8 } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(store.useChat(id).stats, { activeMs: 9, tokens: 8 })
   console.log('E5.1.1: el almacén de la interfaz ignora los eventos de otra ejecución OK')
 }
 

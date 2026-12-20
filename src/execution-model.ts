@@ -24,6 +24,23 @@ export interface TurnRecord { id: number; tools: ToolRecord[] }
 export type RunOutcome = 'completed' | 'cancelled' | 'error'
 export interface RunRecord { id: string; session: string; startedAt: number; durationMs?: number; outcome?: RunOutcome; turns: TurnRecord[] }
 
+/**
+ * E5.1.4: what a whole session consumed and took, every branch of it. A figure nobody reported is absent, never zero.
+ * `tokensPartial`, `activePartial`: some of it is missing from the records, so the real total is higher.
+ */
+export interface SessionStats { activeMs?: number; activePartial?: boolean; tokens?: number; tokensPartial?: boolean }
+
+export function formatTokens(tokens: number) {
+  if (tokens < 1000) return String(tokens)
+  const thousands = (tokens / 1000).toFixed(1)
+  return Number(thousands) < 1000 ? thousands + ' k' : (tokens / 1_000_000).toFixed(1) + ' M'
+}
+
+export function formatActiveTime(ms: number) {
+  const seconds = Math.floor(ms / 1000), minutes = Math.floor(seconds / 60)
+  return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'min' : minutes ? minutes + 'min ' + seconds % 60 + 's' : seconds + 's'
+}
+
 export type ExecutionEvent =
   | { kind: 'run'; run: string; session: string; startedAt: number }
   | { kind: 'turn'; run: string; turn: number }

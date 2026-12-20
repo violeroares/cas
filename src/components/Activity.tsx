@@ -4,7 +4,8 @@ import { hideMenuTip, showMenuTip, Toggle } from './ui'
 import { headLabel, useGit, useGithubUrl } from '../git'
 import { openWorktree, revealFolder, useWorktreeInfo, worktreeTooltip } from '../worktree'
 import { gitSelection } from '../git-target'
-import { useBusyChats, useChatPhase } from '../chat-state'
+import { useBusyChats, useChat, useChatPhase } from '../chat-state'
+import { formatActiveTime, formatTokens } from '../execution-model'
 import { folderMenuItems } from './CodeFoot'
 import { getState, isNarrow, openMenu, openModal, panelVisible, setPref, toast, togglePanel, useS } from '../store'
 
@@ -40,6 +41,7 @@ export function Activity({ cid }: { cid: string }) {
   const worktree = useWorktreeInfo(c?.id, open && c?.runtime === 'pi' && c.kind === 'code', busyNow + ':' + (useChatPhase(c?.id) === 'preparing'))
   const github = useGithubUrl(c?.runtime === 'pi' && c.kind === 'code' ? c : undefined)
   const envList = useS(s => (s.prefs.envs ?? []) as Array<{ id: string }>)
+  const stats = useChat(open && c?.runtime === 'pi' ? c.id : undefined, 'code').stats
   if (!open || !c) return null
   const show = (n: string) => !hidden.includes(n)
   const folder = c.env ?? 'proyecto'
@@ -82,7 +84,7 @@ export function Activity({ cid }: { cid: string }) {
       {live ? <><Bar label="Límite de 5 horas" sub={na} /><Bar label="Semanal · todos los modelos" sub={na} /></>
         : <><Bar label="Límite de 5 horas" pct={28} sub="Se restablece a las 4:50 a.m." /><Bar label="Semanal · todos los modelos" pct={97} hot sub="Se restablece el vie, 7:00 a.m." /></>}
       <div className="asub2">Esta sesión</div>
-      <div className="ar2"><span>Tokens</span><span>{live ? na : (c.msgs.length * 1.9 + 11.5).toFixed(1) + ' M'}</span></div><div className="ar2"><span>Acierto de caché</span><span>{live ? na : '99%'}</span></div><div className="ar2"><span>Tiempo activo</span><span>{live ? na : '13min'}</span></div>
+      <div className="ar2" {...rowTip(live && stats?.tokensPartial ? 'Total parcial\nAlgunas respuestas no informaron su consumo.' : undefined)}><span>Tokens</span><span>{!live ? (c.msgs.length * 1.9 + 11.5).toFixed(1) + ' M' : stats?.tokens === undefined ? na : (stats.tokensPartial ? '≥ ' : '') + formatTokens(stats.tokens)}</span></div><div className="ar2"><span>Acierto de caché</span><span>{live ? na : '99%'}</span></div><div className="ar2" {...rowTip(live && stats?.activePartial ? 'Total parcial\nAlgunas ejecuciones no tienen duración registrada.' : undefined)}><span>Tiempo activo</span><span>{!live ? '13min' : stats?.activeMs === undefined ? na : (stats.activePartial ? '≥ ' : '') + formatActiveTime(stats.activeMs)}</span></div>
     </Sec>}
     {show('Conectores') && <Sec id="Conectores" value={live ? na : 'Conectados: 1'}>{live ? <div className="actrow"><span className="t" style={{ color: 'var(--muted)' }}>{na}</span></div>
       : <div className="actrow"><span className="av2">M</span><span className="t">Melodya PostgreSQL Audit (read-only)</span></div>}</Sec>}
