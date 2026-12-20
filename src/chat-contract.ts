@@ -1,5 +1,5 @@
 import type { InferenceSelection } from './environment-contract'
-import type { RunRecord, ToolRecord } from './execution-model'
+import type { RunRecord, ToolRecord, SessionStats } from './execution-model'
 import type { ContextSnapshot } from './context-usage'
 
 export type AssistantBlock =
@@ -88,6 +88,8 @@ export interface ChatReply {
   runs?: RunRecord[]
   /** E5.1.8A: Code only. The occupancy of the context of the branch on screen. */
   context?: ContextSnapshot
+  /** E5.1.4: Code only. What the whole session consumed and took. */
+  stats?: SessionStats
 }
 export type ActiveExecutionPhase = 'preparing' | 'initializing' | 'connecting' | 'waiting' | 'authorization' | 'reasoning' | 'responding' | 'tools'
 export type ExecutionOutcome = 'completed' | 'cancelled' | 'error'

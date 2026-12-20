@@ -1,9 +1,10 @@
 /**
  * E5.1.1. The history of runs, read from Pi's own session. Pi already keeps the calls and their results; CAS adds only
- * what Pi does not: where a run starts and ends, and how long reasoning and tools took.
+ * what Pi does not: where a run starts and ends, and how long reasoning took. Pi times the tools; the times CAS saved
+ * for them before are still read.
  */
 import type { SessionManager } from '@earendil-works/pi-coding-agent'
-import { toolInput, toolOutcome, type RunOutcome, type RunRecord, type ToolRecord } from '../src/execution-model'
+import { toolInput, toolOutcome, type RunOutcome, type RunRecord, type SessionStats, type ToolRecord } from '../src/execution-model'
 import { deniedOperationEntry } from './chat-branches'
 import { operations } from './effect-journal'
 
@@ -25,7 +26,7 @@ interface Turn { entry: string; thinking: Array<[number, number]>; tools: Array<
 
 export const beginRun = (manager: SessionManager, run: string, startedAt: number) => { manager.appendCustomEntry(runEntry, { run, startedAt } satisfies Start) }
 export const endRun = (manager: SessionManager, run: string, outcome: RunOutcome, durationMs: number) => { manager.appendCustomEntry(endEntry, { run, outcome, durationMs } satisfies End) }
-export function saveTurn(manager: SessionManager, entry: string, thinking: ReadonlyMap<number, number>, tools: ReadonlyMap<string, number>) {
+export function saveTurn(manager: SessionManager, entry: string, thinking: ReadonlyMap<number, number>, tools: ReadonlyMap<string, number> = new Map()) {
   if (thinking.size || tools.size) manager.appendCustomEntry(turnEntry, { entry, thinking: [...thinking], tools: [...tools] } satisfies Turn)
 }
 
@@ -36,6 +37,41 @@ const turnData = (manager: SessionManager) => new Map(manager.getEntries().flatM
 
 /** Reasoning durations by assistant entry and content index, as the conversation shows them. */
 export const thinkingDurations = (manager: SessionManager) => new Map([...turnData(manager)].map(([entry, data]) => [entry, new Map(data.thinking)]))
+
+/**
+ * E5.1.4: the totals of the session. All of Pi's entries, not only the branch on screen: an answer that a retry replaced
+ * consumed and took time all the same, and Pi keeps it once. A run a crash cut short has no saved duration and adds none.
+ * The time is partial when something shows one is missing: a run that began and never ended, or a message saved outside
+ * any run, as in sessions from before these marks.
+ */
+export function sessionStats(manager: SessionManager): SessionStats {
+  const ended = new Map<string, number>(), begun = new Set<string>()
+  let open = false, unmarked = false, answers = 0, reported = 0, tokens = 0, incomplete = false
+  for (const entry of manager.getEntries()) {
+    if (entry.type === 'message' && !open && (entry.message.role === 'user' || entry.message.role === 'assistant')) unmarked = true
+    if (entry.type === 'custom' && entry.customType === runEntry) { begun.add((entry.data as Start).run); open = true }
+    else if (entry.type === 'custom' && entry.customType === endEntry) {
+      const data = entry.data as End | undefined
+      open = false
+      if (data && Number.isFinite(data.durationMs)) ended.set(data.run, data.durationMs)
+    } else if (entry.type === 'message' && entry.message.role === 'assistant') {
+      // Pi's input leaves out what was read from and written to the cache, so the four add up; reasoning is part of
+      // output. An answer whose usage is all zeros is one the provider never reported; one that was cut short may have
+      // reported only what it had by then.
+      const { usage, stopReason } = entry.message
+      const used = usage ? usage.input + usage.output + usage.cacheRead + usage.cacheWrite : 0
+      answers++
+      if (used > 0) { tokens += used; reported++ }
+      if (!(used > 0) || stopReason === 'aborted' || stopReason === 'error') incomplete = true
+    }
+  }
+  const activeMs = ended.size ? [...ended.values()].reduce((sum, ms) => sum + ms, 0) : begun.size || unmarked ? undefined : 0
+  const activePartial = ended.size > 0 && (unmarked || [...begun].some(run => !ended.has(run)))
+  return {
+    ...(activeMs === undefined ? {} : { activeMs, ...(activePartial ? { activePartial: true } : {}) }),
+    ...(answers && !reported ? {} : { tokens, ...(incomplete ? { tokensPartial: true } : {}) }),
+  }
+}
 
 /** The runs of the branch on screen. Sessions from before these marks get one run per user message, without durations or outcome. */
 export const runRecords = (manager: SessionManager): RunRecord[] => walk(manager).runs
@@ -86,6 +122,8 @@ function walk(manager: SessionManager) {
       current.turns.push({ id: current.turns.length + 1, tools })
     } else if (entry.message.role === 'toolResult') {
       const tool = calls.get(entry.message.toolCallId)
+      // Pi's own time of the call; only sessions from before it kept one rely on what CAS measured.
+      if (tool && entry.message.durationMs !== undefined) tool.durationMs = entry.message.durationMs
       if (tool && !entry.message.isError) Object.assign(tool, toolOutcome(entry.message.details, tool.name, inputs.get(tool)))
       if (tool && !settled.has(tool)) tool.status = entry.message.isError ? 'error' : 'done'
     }

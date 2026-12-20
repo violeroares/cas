@@ -16,7 +16,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { contextProgress } from './context-progress'
 import { contextSnapshot, readContext, saveContext } from './context-record'
 import { toolInput, toolOutcome, type ToolStatus } from '../src/execution-model'
-import { askingEntry, beginRun, endRun, markCall, runRecords, saveTurn, thinkingDurations as savedThinking, toolRecords } from './execution-record'
+import { askingEntry, beginRun, endRun, markCall, runRecords, saveTurn, sessionStats, thinkingDurations as savedThinking, toolRecords } from './execution-record'
 import { partialOutputs, piTruncated, toolResultOf } from './tool-output'
 import { redactText } from './execution-protection'
 import { MAX_COPY_CHARS, newContent } from '../src/file-change'
@@ -99,7 +99,9 @@ export function chatService(
   const historyFor = (manager: SessionManager) => {
     const runs = runRecords(manager)
     const context = kind === 'code' ? readContext(manager) : undefined
-    return { messages: messagesFor(manager), ...(runs.length ? { runs } : {}), ...(context ? { context } : {}) }
+    // The panel that shows these two is Code's.
+    const stats = kind === 'code' ? sessionStats(manager) : undefined
+    return { messages: messagesFor(manager), ...(runs.length ? { runs } : {}), ...(context ? { context } : {}), ...(stats ? { stats } : {}) }
   }
   let active: Run | undefined
   const held = new Set<string>()
@@ -172,12 +174,11 @@ export function chatService(
     let progress: ReturnType<typeof contextProgress> | undefined
     let capacityAsked = false
     let thinkingDurations = new Map<number, number>()
-    const toolStarts = new Map<string, number>(), toolDurations = new Map<string, number>()
     const saveTimings = () => {
-      if (!manager || !thinkingDurations.size && !toolDurations.size) return
+      if (!manager || !thinkingDurations.size) return
       const entry = [...manager.getBranch()].reverse().find(node => node.type === 'message' && node.message.role === 'assistant')
-      if (entry) saveTurn(manager, entry.id, thinkingDurations, toolDurations)
-      thinkingDurations = new Map(); toolDurations.clear()
+      if (entry) saveTurn(manager, entry.id, thinkingDurations)
+      thinkingDurations = new Map()
     }
     const closeRun = (outcome: 'completed' | 'cancelled' | 'error') => {
       progress?.close()
@@ -529,8 +530,6 @@ export function chatService(
           if (result?.block) { inFlight.delete(context.toolCall.id); if (!stopped) blocked.add(context.toolCall.id) }
           else if (operation && !stopped) { startOperation(manager!, context.toolCall.id, operation.targets, operation.readonly); started.add(context.toolCall.id) }
           else inFlight.delete(context.toolCall.id)
-          // The duration counts the tool itself, not the wait for an authorization.
-          if (!result?.block) toolStarts.set(context.toolCall.id, performance.now())
           return result
         }
       }
@@ -581,7 +580,6 @@ export function chatService(
         else watchdog.touch()
         if (event.type === 'message_start' && event.message.role === 'assistant') emit({ id: request.id, kind: 'turn', turn: ++turn })
         if (event.type === 'tool_execution_start') {
-          toolStarts.set(event.toolCallId, performance.now())
           targets.set(event.toolCallId, event.args)
           const tool = { id: event.toolCallId, name: event.toolName, ...toolInput(event.args), status: 'running' as const }
           emit({ id: request.id, kind: 'tool', turn, tool })
@@ -597,9 +595,8 @@ export function chatService(
           outputs?.update(turn, event.toolCallId, (partial?.content ?? []).flatMap(block => block.type === 'text' && block.text ? [block.text] : []).join(''), piTruncated(partial?.details))
         }
         if (event.type === 'tool_execution_end') {
-          const start = toolStarts.get(event.toolCallId)
-          const durationMs = start === undefined || blocked.has(event.toolCallId) ? undefined : Math.round(performance.now() - start)
-          if (durationMs !== undefined) toolDurations.set(event.toolCallId, durationMs)
+          // Pi times the tool itself, not the wait for an authorization.
+          const durationMs = blocked.has(event.toolCallId) ? undefined : event.durationMs
           const id = event.toolCallId, block = callBlocks.get(id)
           // For what changes something, the interruption journal is what reopening will tell.
           const journal = event.isError && kind === 'code' && ran.has(id) && block

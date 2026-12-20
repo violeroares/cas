@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ToolResult, ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
-import { applyExecution, type RunRecord } from './execution-model'
+import { applyExecution, type RunRecord, type SessionStats } from './execution-model'
 import type { ContextSnapshot } from './context-usage'
 
 const desktop = (window as Window & { desktop?: {
@@ -20,6 +20,8 @@ interface ChatView {
   live?: RunRecord
   /** E5.1.8A: occupancy of the context, Code only. */
   context?: ContextSnapshot
+  /** E5.1.4: totals of the session, Code only; they change when a run ends. */
+  stats?: SessionStats
   /** E5.1.3: what each running command has printed so far, by call id. */
   outputs?: Record<string, { text: string; truncated: boolean }>
 }
@@ -126,7 +128,7 @@ export function useChat(id?: string, kind: AgentKind = 'chat') {
     let mounted = true
     void bridge(kind)?.({ action: 'read', id }).then(reply => {
       if (reply.title) titleListener?.(id, reply.title)
-      if (mounted && !views.has(id)) update(id, { messages: reply.messages ?? [], runs: reply.runs, context: reply.context, error: reply.error })
+      if (mounted && !views.has(id)) update(id, { messages: reply.messages ?? [], runs: reply.runs, context: reply.context, stats: reply.stats, error: reply.error })
     }).catch(() => {
       if (mounted && !views.has(id)) update(id, { messages: [], error: 'No se pudo abrir la sesión de Chat.' })
     })
@@ -148,7 +150,7 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
     return navigating ? undefined : { phase, startedAt, finishedAt: performance.now() }
   }
   update(id, { messages: preview(previous), busy: !navigating, navigating,
-    execution: navigating ? undefined : { phase: 'initializing', startedAt }, runs: current.runs,
+    execution: navigating ? undefined : { phase: 'initializing', startedAt }, runs: current.runs, stats: current.stats,
     // A retry or another answer is another branch: its figure is not this one.
     context: request.action === 'send' ? current.context : undefined })
   void (async () => {
@@ -159,12 +161,13 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
         messages: reply?.messages ?? previous,
         runs: reply?.messages ? reply.runs : current.runs,
         context: reply?.messages ? reply.context : current.context,
+        stats: reply?.messages ? reply.stats : current.stats,
         error,
         execution: finished(error ? 'error' : reply?.cancelled ? 'cancelled' : 'completed'),
       })
       if (error) rejected?.()
     } catch {
-      update(id, { messages: previous, runs: current.runs, context: current.context, execution: finished('error'), error: 'Se interrumpió la comunicación con el servicio de Chat.' })
+      update(id, { messages: previous, runs: current.runs, context: current.context, stats: current.stats, execution: finished('error'), error: 'Se interrumpió la comunicación con el servicio de Chat.' })
       rejected?.()
     }
   })()
