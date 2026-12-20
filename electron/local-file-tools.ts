@@ -1,5 +1,6 @@
 import type { FilePreview } from '../src/chat-contract'
-import { diffRows } from '../src/file-change'
+import { diffCounts, diffRows, newContent } from '../src/file-change'
+import { diffSides, exposesSecret, holdsSecret, patchSides, textSides } from './secret-view'
 import { closeSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, writeFileSync, type BigIntStats } from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -245,13 +246,13 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
    */
   async function preview(tool: 'write' | 'edit', args: unknown, signal?: AbortSignal): Promise<FilePreview | undefined> {
     try {
-      return await protectedResult(async () => {
+      return await protectedResult(async secrets => {
         const input = args as { path: string; content?: unknown }
         const ops = operations(signal)
         const { target, stats } = await ops.check(input.path, tool === 'write')
         // Reserved data is never read for a preview: the write itself is refused.
         if (shield.protectedForWrite(target) || stats && stats.size > BigInt(maxPreviewBytes)) return undefined
-        let diff: string
+        let diff: string, patch = ''
         if (tool === 'write') {
           if (typeof input.content !== 'string' || input.content.length > maxPreviewBytes) return undefined
           const before = stats ? (await ops.read.readFile(target)).toString('utf8') : ''
@@ -260,8 +261,10 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
           const dry = createEditTool(cwd, { operations: { access: ops.edit.access, readFile: ops.edit.readFile, writeFile: async () => {} } })
           const result = await dry.execute('preview', { ...(args as Parameters<typeof edit.execute>[1]), path: target }, signal)
           diff = result.details?.diff ?? ''
+          patch = result.details?.patch ?? ''
         }
-        return { path: target, ...diffRows(diff) }
+        const shown = [...diffSides(diff), ...patchSides(patch), ...textSides(newContent(tool, args) ?? '')]
+        return exposesSecret(shown, secrets) ? { path: target, rows: [], omitted: true } : { path: target, ...diffRows(diff) }
       })
     } catch { return undefined }
   }
@@ -291,18 +294,25 @@ export function createLocalFileTools(scopes: readonly WorkspaceFolderScope[], pr
         const result = await createWriteTool(cwd, { operations: { ...ops.write, writeFile: (file: string, content: string) => ops.write.writeFile(file, content, bytes => before = bytes) } })
           .execute(id, { ...args, path: target }, signal)
         // Only here is it known whether the file was there before, and what it held: Pi keeps neither. Its session is
-        // where they stay, redacted before comparing, so that no credential is left in pieces across the lines.
-        const clean = (text: string) => redactText(text.replace(/\r\n/g, '\n'), secrets)
-        const diff = before && !before.includes(0) && args.content.length <= maxPreviewBytes ? generateDiffString(clean(before.toString('utf8')), clean(args.content)).diff : undefined
-        return { ...result, details: { created: !stats, path: target, ...(diff === undefined ? {} : { diff }) } as never }
+        // where they stay. Lines are counted on the real texts; what is kept is compared after redacting them.
+        const unix = (text: string) => text.replace(/\r\n/g, '\n'), clean = (text: string) => redactText(unix(text), secrets)
+        const held = before && !before.includes(0) && args.content.length <= maxPreviewBytes ? before.toString('utf8') : undefined
+        const real = held === undefined ? undefined : generateDiffString(unix(held), unix(args.content)).diff
+        const omitted = holdsSecret([...textSides(args.content), ...diffSides(real ?? '')], secrets)
+        return { ...result, details: { created: !stats, path: target, ...(real === undefined ? {} : diffCounts(real)),
+          ...(omitted ? { omitted } : held === undefined ? {} : { diff: generateDiffString(clean(held), clean(args.content)).diff }) } as never }
       })
     } },
     { ...edit, async execute(id: string, args: Parameters<typeof edit.execute>[1], signal?: AbortSignal) {
-      return protectedResult(async () => {
+      return protectedResult(async secrets => {
         const ops = forCall(id, signal)
         const { target } = await ops.check(args.path)
         const result = await createEditTool(cwd, { operations: ops.edit }).execute(id, { ...args, path: target }, signal)
-        return { ...result, details: { ...result.details!, path: target } }
+        // Pi has already made the change: only what would be kept of it is decided here.
+        const { diff, patch } = result.details!
+        const shown = [...diffSides(diff), ...patchSides(patch), ...textSides(newContent('edit', args) ?? '')]
+        if (!holdsSecret(shown, secrets)) return { ...result, details: { ...result.details!, path: target } }
+        return { ...result, details: { path: target, omitted: true, ...diffCounts(diff) } as never }
       })
     } },
     { ...ls, async execute(id: string, args: Parameters<typeof ls.execute>[1], signal?: AbortSignal) {

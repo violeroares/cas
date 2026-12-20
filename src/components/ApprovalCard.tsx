@@ -74,7 +74,7 @@ export function ApprovalCard({ approval, decide }: { approval: ChatApproval; dec
         {main === 'always' && approval.always === 'edits' && <div className="apc-desc">“Permitir siempre” cambia esta sesión al modo Aceptar ediciones: se deja de pedir permiso para crear y editar archivos, y para borrar un archivo o una carpeta vacía dentro del entorno.</div>}
         <div className="apc-path"><span>{(file.folder.match(/[^\\/]*[\\/]/g) ?? []).map((part, i) => <i key={i}>{part}</i>)}</span><b>{file.name}</b></div>
       </>}
-      {rows.length > 0 && <DiffView rows={rows} numbers truncated={approval.preview?.truncated} />}
+      {(rows.length > 0 || approval.preview?.omitted) && <DiffView rows={rows} numbers truncated={approval.preview?.truncated} omitted={approval.preview?.omitted} />}
       {noting ? <>
         <input className="apc-note" autoFocus value={note} maxLength={MAX_APPROVAL_NOTE_CHARS} placeholder="Dile a CAS qué hacer en su lugar" aria-label="Dile a CAS qué hacer en su lugar"
           onChange={event => setNote(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); send() } }} />

@@ -34,7 +34,7 @@ export type AgentKind = 'chat' | 'code'
 export const codePermissionMode = (mode: unknown): CodePermissionMode => mode === 'Aceptar ediciones' || mode === 'Plan' || mode === 'Manual' ? mode : 'Automático'
 /** One line of the preview of a file change, as Pi's own diff produces it. */
 export interface DiffRow { type: 'add' | 'del' | 'ctx' | 'gap'; line?: number; text: string }
-export interface FilePreview { path: string; rows: DiffRow[]; truncated?: boolean }
+export interface FilePreview { path: string; rows: DiffRow[]; truncated?: boolean; /** Not shown: it could not be redacted with certainty. */ omitted?: boolean }
 export interface ChatApproval { token: string; tool: string; scope: string;
   /** The call this asks about, so that the transcript does not show it a second time. */
   callId?: string; entry?: string; requestedPath?: string; requestedCommand?: string; preview?: FilePreview

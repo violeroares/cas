@@ -7,6 +7,7 @@ import path from 'node:path'
 import type { ToolResult } from '../src/chat-contract'
 import { contentRows, diffRows, MAX_COPY_CHARS, newContent } from '../src/file-change'
 import { redactText } from './execution-protection'
+import { diffSides, exposesSecret, patchSides, textSides } from './secret-view'
 
 const INTERVAL_MS = 500, PARTIAL_CHARS = 8_000, RESULT_CHARS = 100_000
 /** Pi says in `details.truncation` whether it already left something out, by lines or by size. */
@@ -49,14 +50,19 @@ export function partialOutputs(secrets: readonly string[], publish: (turn: numbe
 
 /** What a write or an edit did, from what Pi keeps of the call. Nothing when that is not enough: the file is never read. */
 function filePreview(tool: string, args: unknown, details: unknown, secrets: readonly string[]): ToolResult['preview'] {
-  const value = details as { created?: unknown; diff?: unknown; path?: unknown } | null | undefined
+  const value = details as { created?: unknown; diff?: unknown; patch?: unknown; path?: unknown; omitted?: unknown } | null | undefined
   const content = newContent(tool, args)
   const rows = tool === 'write' && value?.created === true && content !== undefined ? contentRows(redactText(content, secrets))
     : (tool === 'write' || tool === 'edit') && typeof value?.diff === 'string' ? diffRows(redactText(value.diff, secrets)) : undefined
-  if (!rows) return undefined
   const named = typeof value?.path === 'string' ? value.path : (args as { path?: unknown } | null)?.path
+  const shownPath = typeof named === 'string' ? path.normalize(named) : ''
+  // Left out when it was made, or recognized now in what an earlier version kept. The session file is not rewritten.
+  const sensitive = (tool === 'write' || tool === 'edit') && (value?.omitted === true || !!rows && exposesSecret([...textSides(content ?? ''),
+    ...diffSides(typeof value?.diff === 'string' ? value.diff : ''), ...patchSides(typeof value?.patch === 'string' ? value.patch : '')], secrets))
+  if (sensitive) return { path: shownPath, rows: [], omitted: true }
+  if (!rows) return undefined
   const copy = content === undefined ? undefined : redactText(content, secrets)
-  return { path: typeof named === 'string' ? path.normalize(named) : '', ...rows,
+  return { path: shownPath, ...rows,
     ...(copy === undefined ? {} : { copy: copy.slice(0, MAX_COPY_CHARS), ...(copy.length > MAX_COPY_CHARS ? { copyCut: true } : {}) }) }
 }
 

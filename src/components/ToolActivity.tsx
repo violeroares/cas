@@ -136,7 +136,7 @@ export function PendingFile({ approval }: { approval: ChatApproval }) {
   const numbers = approval.tool === 'write' && rows.every(row => row.type === 'add')
   return <div>
     <Line segments={[{ text: approval.tool === 'edit' ? 'Editando' : 'Escribiendo' }, { text: path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1), file: true }]} open={open} toggle={toggle} />
-    {open && <FilePanel path={path} rows={rows} truncated={approval.preview?.truncated} numbers={numbers} copy={approval.copy} />}
+    {open && <FilePanel path={path} rows={rows} truncated={approval.preview?.truncated} omitted={approval.preview?.omitted} numbers={numbers} copy={approval.copy} />}
   </div>
 }
 

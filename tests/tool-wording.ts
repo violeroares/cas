@@ -3,6 +3,7 @@ import { activityItems, groupSegments, type ActivityItem, type ToolBlock } from 
 import type { AssistantBlock, ChatMessage } from '../src/chat-contract'
 import { contentRows, diffRows, newContent, toolChange } from '../src/file-change'
 import { markRows } from '../src/word-diff'
+import { diffSides, exposesSecret, holdsSecret, patchSides, textSides } from '../electron/secret-view'
 
 // Wording and grouping.
 const call = (id: string, name: string, extra: Partial<ToolBlock['tool']> = {}): ToolBlock => ({ kind: 'tool', index: 0, entry: 'e', tool: { id, name, status: 'done', ...extra } })
@@ -46,4 +47,24 @@ for (const name of ['write', 'edit', 'powershell']) {
   assert.deepEqual(activityItems(messages).map(shape), [['grupo:1+2+3']], 'Resuelta la autorización, vuelve con su estado')
   assert.equal(JSON.stringify(messages), before, 'El historial no cambia')
 }
+// A credential of several lines is recognized however a diff or a change splits it. All of these are made up.
+const long = ['-----BEGIN FICTICIA-----', 'lineaUNOficticia0001', 'lineaDOSficticia0002', '-----END FICTICIA-----']
+const short = ['{', 'k1x', 'q9', 'z7w', '}']
+for (const lines of [long, short]) for (const secret of [lines.join('\n'), lines.join('\r\n')]) {
+  const shows = (diff: string) => exposesSecret(diffSides(diff), [secret])
+  assert(exposesSecret(textSides(lines.join('\r\n')), [secret]) && exposesSecret(textSides('x = 1\n' + lines.join('\n')), [secret]))
+  assert(shows(lines.map((text, i) => '+' + (i + 1) + ' ' + text).join('\n')), 'Creada')
+  assert(shows([' 1 ' + lines[0], ' 2 ' + lines[1], '-3 ' + lines[2], '+3 cambiada', ' 4 ' + lines[3]].join('\n')), 'Una línea modificada')
+  assert(shows([' 3 ' + lines.at(-2), ' 4 ' + lines.at(-1), '+5 nueva'].join('\n')), 'Contexto de un cambio vecino')
+}
+assert(exposesSecret(diffSides('-2 lineaUNOficticia0001\n+2 lineaUNOficticia9999'), [long.join('\n')]), 'Parcial: la línea original')
+assert(exposesSecret(textSides('clave = "lineaDOSficticia0002"'), [long.join('\n')]), 'Una línea dentro de otra')
+assert(exposesSecret(patchSides('--- f\n+++ f\n@@ -1,2 +1,2 @@\n k1x\n-q9\n+q8'), [short.join('\n')]))
+assert(!exposesSecret(diffSides(' 1 {\n 2 }\n-3 const a = 1\n+3 const a = 2\n   ...\n 9 }'), [short.join('\n'), long.join('\n')]), 'Un cambio corriente se muestra')
+assert(!exposesSecret(textSides('k1x\notra cosa\nq9'), [short.join('\n')]), 'Líneas sueltas y separadas no bastan')
+assert(!exposesSecret(textSides('una-sola-linea'), ['una-sola-linea']), 'Las de una línea se redactan como antes')
+assert(holdsSecret(textSides('clave = una-sola-linea;'), ['una-sola-linea']) && holdsSecret(diffSides('-1 una-sola-linea\n+1 otra'), ['una-sola-linea']), 'Al ejecutar, también las de una línea')
+assert(holdsSecret(textSides(long.join('\n')), [long.join('\n')]) && !holdsSecret(textSides('nada que ver'), ['una-sola-linea', long.join('\n'), '']))
+assert.deepEqual(toolChange('edit', {}, { omitted: true, added: 2, removed: 1 }), { added: 2, removed: 1 })
+
 console.log('E5.1.3 B: textos, grupos y cada llamada una sola vez OK')

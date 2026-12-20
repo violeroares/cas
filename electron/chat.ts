@@ -432,7 +432,7 @@ export function chatService(
             const commitBefore = requestedCommand ? await prepared!.commands.commitHead(requestedCommand, commitSignal) : { commit: false }
             if (commitBefore.commit && commitBefore.snapshot === undefined) return { block: true, reason: 'No se pudo verificar la rama ni el commit actuales del repositorio, así que no se pidió autorización para el commit. Revisá el estado con un comando de solo lectura.' }
             const preview = name === 'write' || name === 'edit' ? await prepared!.preview(name, context.args, commitSignal) : undefined
-            const written = preview ? newContent(name, context.args) : undefined
+            const written = preview && !preview.omitted ? newContent(name, context.args) : undefined
             const copy = written === undefined ? undefined : await Promise.resolve(execution?.secrets?.() ?? []).then(secrets => redactText(written, secrets).slice(0, MAX_COPY_CHARS), () => undefined)
             // A commit authorization is bound to the HEAD it was asked on, so it is never saved.
             if (commitBefore.commit && always === 'project') always = undefined

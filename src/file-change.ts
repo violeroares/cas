@@ -51,14 +51,21 @@ export function diffRows(diff: string) {
   }), all.length)
 }
 
+/** How many lines a display diff adds and removes. */
+export function diffCounts(diff: string) {
+  const all = diff.split('\n')
+  return { added: all.filter(line => /^\+\s*\d/.test(line)).length, removed: all.filter(line => /^-\s*\d/.test(line)).length }
+}
+
 /** The lines one operation added and removed. Nothing when the call does not say: an older overwrite stays without them. */
 export function toolChange(tool: string, args: unknown, details: unknown): { added?: number; removed?: number } {
-  const value = details as { created?: unknown; diff?: unknown } | null | undefined
+  const value = details as { created?: unknown; diff?: unknown; added?: unknown; removed?: unknown } | null | undefined
   if (tool === 'write' && value?.created === true) {
     const content = newContent(tool, args)
     return content === undefined ? {} : { added: lines(content).length }
   }
-  if ((tool !== 'write' && tool !== 'edit') || typeof value?.diff !== 'string') return {}
-  const all = value.diff.split('\n')
-  return { added: all.filter(line => /^\+\s*\d/.test(line)).length, removed: all.filter(line => /^-\s*\d/.test(line)).length }
+  if (tool !== 'write' && tool !== 'edit') return {}
+  // Counted before the diff was redacted or left out; older results only have the diff.
+  if (typeof value?.added === 'number' && typeof value.removed === 'number') return { added: value.added, removed: value.removed }
+  return typeof value?.diff === 'string' ? diffCounts(value.diff) : {}
 }
