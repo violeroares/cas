@@ -44,8 +44,10 @@ const urlTransform = (url: string) => {
 }
 
 const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }], [remarkMath, { singleDollarTextMath: false }], remarkHtmlAsText]
+// El mismo resaltado para las respuestas y para los bloques de código que escribe el usuario.
+export const highlight: NonNullable<Options['rehypePlugins']>[number] = [rehypeHighlight, { detect: false, languages: { ...common, dockerfile, powershell }, plainText: ['text', 'txt', 'plaintext', 'tree', 'console'] }]
 const rehypePlugins: Options['rehypePlugins'] = [
-  [rehypeHighlight, { detect: false, languages: { ...common, dockerfile, powershell }, plainText: ['text', 'txt', 'plaintext', 'tree', 'console'] }],
+  highlight,
   [rehypeKatex, { throwOnError: false, strict: 'ignore', trust: false, maxExpand: 300, maxSize: 20, errorColor: 'var(--muted)', output: 'htmlAndMathml' }],
 ]
 
