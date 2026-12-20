@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MAX_APPROVAL_NOTE_CHARS, type ApprovalDecision, type ChatApproval } from '../chat-contract'
 import { Icon } from '../icons'
 import { getState, setPref, useS } from '../store'
 import './approval-card.css'
+import { DiffView } from './FilePanel'
 import './execution-status.css'
 
 /** Splits an absolute path into the folder (with its separator) and the file name. */
 const split = (value: string) => { const at = Math.max(value.lastIndexOf('\\'), value.lastIndexOf('/')); return { folder: value.slice(0, at + 1), name: value.slice(at + 1) } }
-const SIGN = { add: '+', del: '-', ctx: ' ', gap: ' ' } as const
 
 type Action = 'once' | 'always' | 'auto'
 const LABEL: Record<Action, string> = { once: 'Permitir una vez', always: 'Permitir siempre', auto: 'Permitir y cambiar a Automático' }
@@ -16,7 +16,7 @@ const KEYS: Record<Action, string[]> = { once: ['Ctrl'], always: ['Ctrl', 'Mayú
 const SHORTCUT: Record<Action, string> = { once: 'Ctrl+Enter', always: 'Ctrl+Mayús+Enter', auto: '' }
 
 /** PowerShell colouring for display only: command names and quoted strings. */
-function highlight(command: string) {
+export function highlight(command: string) {
   const parts = command.split(/("(?:[^"`]|`.)*"|'(?:[^']|'')*'|(?<![\w\\/.-])[A-Z][a-z]+-[A-Z][A-Za-z]+\b)/g)
   return parts.map((part, i) => i % 2 ? <span key={i} className={/^["']/.test(part) ? 'apc-str' : 'apc-cmd'}>{part}</span> : part)
 }
@@ -44,8 +44,6 @@ export function ApprovalCard({ approval, decide }: { approval: ChatApproval; dec
     : action === 'auto' ? 'El modo automático revisa el resto de esta sesión.' : ''
   const file = split(approval.preview?.path ?? approval.requestedPath ?? '')
   const rows = approval.preview?.rows ?? []
-  // A diff with only additions (a new file) reads as in the reference: the line number and the text, without signs.
-  const signs = rows.some(row => row.type === 'del' || row.type === 'ctx')
   useEffect(() => {
     if (noting) return
     const keys = (event: KeyboardEvent) => {
@@ -71,10 +69,12 @@ export function ApprovalCard({ approval, decide }: { approval: ChatApproval; dec
       {command ? <>
         {approval.description && <div className="apc-desc">{approval.description}</div>}
         <div className="apc-code"><Icon n="chevR" s={11} /><code>{highlight(approval.requestedCommand ?? '')}</code></div>
-      </> : <div className="apc-path"><span>{file.folder}</span><b>{file.name}</b></div>}
-      {rows.length > 0 && <div className="apc-diff">{rows.map((row, i) => <div key={i} className={'apc-row apc-' + row.type}>
-        <span className="apc-n">{row.line ?? ''}</span>{signs && <span className="apc-s">{SIGN[row.type]}</span>}<span className="apc-t">{row.text}</span></div>)}
-        {approval.preview?.truncated && <div className="apc-row apc-gap"><span className="apc-n" /><span className="apc-t">La vista previa está recortada.</span></div>}</div>}
+      </> : <>
+        {/* What "Permitir siempre" does here, as CAS's own rules have it, when it is the button in front. */}
+        {main === 'always' && approval.always === 'edits' && <div className="apc-desc">“Permitir siempre” cambia esta sesión al modo Aceptar ediciones: se deja de pedir permiso para crear y editar archivos, y para borrar un archivo o una carpeta vacía dentro del entorno.</div>}
+        <div className="apc-path"><span>{(file.folder.match(/[^\\/]*[\\/]/g) ?? []).map((part, i) => <i key={i}>{part}</i>)}</span><b>{file.name}</b></div>
+      </>}
+      {(rows.length > 0 || approval.preview?.omitted) && <DiffView rows={rows} numbers truncated={approval.preview?.truncated} omitted={approval.preview?.omitted} />}
       {noting ? <>
         <input className="apc-note" autoFocus value={note} maxLength={MAX_APPROVAL_NOTE_CHARS} placeholder="Dile a CAS qué hacer en su lugar" aria-label="Dile a CAS qué hacer en su lugar"
           onChange={event => setNote(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); send() } }} />
@@ -96,23 +96,14 @@ export function ApprovalCard({ approval, decide }: { approval: ChatApproval; dec
   </div>
 }
 
-/** What is waiting for authorization, above its card. A command without a description from the model shows no line: none is made up. */
-export function PendingActivity({ approval }: { approval: ChatApproval }) {
-  const [open, setOpen] = useState(false)
-  const command = approval.tool === 'powershell'
-  const target = command ? approval.requestedCommand ?? '' : approval.preview?.path ?? approval.requestedPath ?? ''
-  if (command && !approval.description) return null
-  return <div><button className="line apc-denied" aria-expanded={open} onClick={() => setOpen(!open)}>
-    {command ? <><span className="exec-mark" data-active aria-hidden />{approval.description}</> : <>{approval.tool === 'edit' ? 'Editando' : 'Escribiendo'}<span className="apc-f">{split(target).name}</span></>}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>
-    {open && <div className="lineb">{target}</div>}</div>
-}
-
 const INTERRUPTED = { 'not-run': 'Interrumpido · sin ejecutar', unconfirmed: 'Interrumpido · ejecución no confirmada', unknown: 'Interrumpido · resultado desconocido' }
 
 /** The record of a denied or interrupted operation in the transcript. */
-export function DeniedOperation({ tool, path, description, interrupted }: { tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; interrupted?: keyof typeof INTERRUPTED }) {
-  const [open, setOpen] = useState(false)
+export function DeniedOperation({ tool, path, description, interrupted, detail, initiallyOpen = false }: { tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; interrupted?: keyof typeof INTERRUPTED
+  /** What the line opens onto, when there is more to show than the target. */
+  detail?: ReactNode; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen)
   return <div><button className="line apc-denied" aria-expanded={open} onClick={() => setOpen(!open)}>
     {tool === 'powershell' ? <span className="apc-f">{description || 'Comando'}</span> : <>{tool === 'edit' ? 'Editando' : 'Escribiendo'}<span className="apc-f">{split(path).name}</span></>}{interrupted ? INTERRUPTED[interrupted] : 'Denegado'}<Icon n={open ? 'chevD' : 'chevR'} s={11} /></button>
-    {open && <div className="lineb">{path}</div>}</div>
+    {open && (detail ?? <div className="lineb">{path}</div>)}</div>
 }

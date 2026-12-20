@@ -3,14 +3,13 @@
 .apc-head{background:var(--card);padding:13px 15px;border-bottom:1px solid var(--bd);border-radius:11px 11px 0 0;overflow-wrap:anywhere}
 .apc-body{padding:11px 15px 15px;display:flex;flex-direction:column;gap:15px}
 .apc-path{background:var(--card);border-radius:8px;padding:11px 14px;font-family:var(--mono);font-size:12px;line-height:18px;overflow-wrap:anywhere}
-.apc-path span{display:block;color:var(--muted)}.apc-path b{font-weight:400}
+.apc-path span{display:block;color:var(--muted)}.apc-path i{font-style:normal;display:inline-block;max-width:100%}.apc-path b{font-weight:400}
 .apc-diff{border:1px solid var(--bd2);border-radius:8px;padding:5px 0;max-height:240px;overflow:auto;font-family:var(--mono);font-size:12px;line-height:18px;font-variant-ligatures:none}
 .apc-row{display:flex;border-left:6px solid transparent;min-width:max-content}
 .apc-n{width:38px;padding-right:12px;text-align:right;color:var(--muted);flex:none;user-select:none}
-.apc-s{width:14px;flex:none;color:var(--muted);user-select:none}
 .apc-t{white-space:pre;padding-right:12px}
-.apc-row.apc-add{background:#e9f4ea;border-left-color:#23842e}.apc-row.apc-del{background:#fbeaea;border-left-color:#c93a3a}.apc-row.apc-gap{color:var(--muted)}
-[data-theme=dark] .apc-row.apc-add{background:#213622;border-left-color:#3fa84b}[data-theme=dark] .apc-row.apc-del{background:#3b2222;border-left-color:#d65555}
+.apc-row.apc-add{background:#e9f4ea;border-left-color:#23842e}.apc-row.apc-del{background:#fbeaea;border-left-color:transparent}.apc-row.apc-gap{color:var(--muted)}
+[data-theme=dark] .apc-row.apc-add{background:#213622;border-left-color:#3fa84b}[data-theme=dark] .apc-row.apc-del{background:#3b2222;border-left-color:transparent}
 .apc-acts{display:flex;justify-content:flex-end;align-items:center;gap:11px;flex-wrap:wrap}.apc-acts.apc-start{justify-content:flex-start}
 .apc-btn{height:28px;padding:0 10px;border-radius:8px;background:var(--hover);color:var(--fg);white-space:nowrap}
 .apc-btn:disabled{opacity:.45;cursor:default}
@@ -35,3 +34,15 @@
 .mode-chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 4px 0 8px;border-radius:6px;background:var(--card);white-space:nowrap;flex:none}
 .mode-chip.manual{color:#8a5a00}[data-theme=dark] .mode-chip.manual{color:#d6a04a}
 .mode-chip button{display:grid;place-items:center;width:18px;height:18px;border-radius:4px;color:var(--fg)}.mode-chip button:hover{background:var(--hover)}
+/* Removed lines carry a striped bar, and the words that changed stand out on both sides. */
+.apc-row.apc-del{position:relative}.apc-row.apc-del::before{content:'';position:absolute;top:0;bottom:0;left:-6px;width:6px;background:repeating-linear-gradient(135deg,#c93a3a 0 2px,transparent 2px 4px)}
+.apc-row.apc-add mark,.apc-row.apc-del mark{color:inherit;border-radius:2px}
+.apc-add mark{background:#c3e6c6}.apc-del mark{background:#f4cccc}
+[data-theme=dark] .apc-add mark{background:#34603a}[data-theme=dark] .apc-del mark{background:#6b3535}
+.apc-bare .apc-t{padding-left:12px}
+/* E5.1.3: the panel an activity line opens onto. */
+.fp{position:relative;margin-top:8px;border:1px solid var(--bd);border-radius:12px;padding:12px 11px 11px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.fp-head{padding-right:30px;overflow-wrap:anywhere}
+/* Two classes: the icon button's own `position:relative` loads later in the build. */
+.fp>.fp-copy{position:absolute;top:7px;right:8px;opacity:0}
+.fp:hover>.fp-copy,.fp>.fp-copy:focus-visible{opacity:1}

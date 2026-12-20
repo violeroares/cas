@@ -9,15 +9,17 @@ import { ContextMeter } from '../components/Context'
 import { ModeChip } from '../components/ModeChip'
 import { ChatModeSelector } from '../components/ChatModeSelector'
 import { CodeFoot } from '../components/CodeFoot'
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
 import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
 import { Toggle, ago } from '../components/ui'
 import { Markdown } from '../components/markdown/Markdown'
 import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
+import { commandShown, PendingFile, StoppedCommand, ToolGroup, ToolLine } from '../components/ToolActivity'
+import { activityItems } from '../tool-activity'
 import { MessageAttachments } from '../components/Attachments'
-import { ApprovalCard, DeniedOperation, PendingActivity } from '../components/ApprovalCard'
+import { ApprovalCard, DeniedOperation } from '../components/ApprovalCard'
 import { chatPermissionMode, codePermissionMode, looksLikeChatImage, type ApprovalDecision } from '../chat-contract'
 import { chatScope, createConv, getState, go, openMenu, openModal, send, sendPiMessage, set, stop, toast, setPref, togglePanel, updateConv, updateProject, useS } from '../store'
 import type { Block, Conv, Kind } from '../types'
@@ -149,6 +151,16 @@ export function ConvView({ id }: { id: string }) {
     retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c), kind)
   }
   const cardApproval = chat.approval?.tool === 'write' || chat.approval?.tool === 'edit' || chat.approval?.tool === 'powershell'
+  const activity = live && kind === 'code' ? activityItems(chat.messages,
+    chat.approval?.callId ? chat.approval.entry + ':' + chat.approval.callId : undefined) : undefined
+  const source = { session: id, outputs: chat.outputs }
+  const shown = (block: NonNullable<(typeof chat.messages)[number]['blocks']>[number], streaming: boolean) =>
+    block.kind === 'denied' ? <DeniedOperation key={block.kind + block.index} tool={block.tool} path={block.path} description={block.description} interrupted={block.interrupted}
+        {...(kind === 'code' && block.tool === 'powershell' && block.interrupted === 'unknown' && block.entry && block.callId ? {
+          initiallyOpen: commandShown(block.entry, block.callId), detail: <StoppedCommand source={source} entry={block.entry} callId={block.callId} command={block.path} /> } : {})} />
+      : block.kind === 'reasoning' ? <ReasoningBlock key={block.kind + block.index} text={block.text} durationMs={block.durationMs}
+          receiving={streaming && !!block.receiving && chat.execution?.phase === 'reasoning'} />
+      : block.kind === 'text' ? <Markdown key={block.kind + block.index} text={block.text} streaming={streaming} /> : null
   // A mode option of the card changes this session only; the selector below the composer reads it from the session.
   const answerApproval = (decision: ApprovalDecision) => void decideChatApproval(id, chat.approval!.token, decision, kind).then(ok => {
     if (!ok) toast('La aprobación ya no está vigente.')
@@ -161,6 +173,8 @@ export function ConvView({ id }: { id: string }) {
     } : undefined}><div className="convo">
       {messages.length === 0 && <div className="empty">Sesión vacía. Describe una tarea para empezar.</div>}
       {messages.map((m, mi) => {
+        // E5.1.3: only Code shows its tool calls.
+        const items = activity?.[mi]
         const response = live ? chat.messages[mi] : undefined
         const responseId = response?.id
         const alternatives = response?.alternatives ?? []
@@ -170,18 +184,17 @@ export function ConvView({ id }: { id: string }) {
         const notice = response?.blocks?.find(block => block.kind === 'notice')
         if (notice?.kind === 'notice') return <div key={m.id} className="wt-notice"><Markdown text={notice.notice} streaming={false} /></div>
         const onlyDenied = live && !!assistantBlocks.length && assistantBlocks.every(block => block.kind === 'denied')
-        if (live && m.role === 'assistant' && !assistantBlocks.length) return null
+        if (live && m.role === 'assistant' && !assistantBlocks.length && !items?.length) return null
         return m.role === 'user' ? response?.attachments?.length ? <div key={m.id} className="um-group">
           <MessageAttachments attachments={response.attachments} />
           {response.text && <div className="um">{response.text}</div>}</div> : <div key={m.id} className="um">
           {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
           {response ? response.text : (m.blocks[0] as any).text}</div> :
         <div key={m.id} className="am">
-          {live ? assistantBlocks.map(block => block.kind === 'denied' ? <DeniedOperation key={block.index} tool={block.tool} path={block.path} description={block.description} interrupted={block.interrupted} />
-            : block.kind === 'reasoning'
-            ? <ReasoningBlock key={block.index} text={block.text} durationMs={block.durationMs}
-                receiving={streaming && !!block.receiving && chat.execution?.phase === 'reasoning'} />
-            : <Markdown key={block.index} text={block.text ?? ''} streaming={streaming} />)
+          {live ? items ? items.map(item => item.kind === 'group' ? <ToolGroup key={item.key} source={source} calls={item.calls} />
+              : item.kind === 'call' ? <ToolLine key={item.key} source={source} call={item.call} />
+              : shown(item.block, streaming))
+            : assistantBlocks.map(block => shown(block, streaming))
             : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
           {!live && m.blocks.length === 0 && <span className="spinner" />}
           {(!live || m.blocks.length > 0) && !onlyDenied && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || !alternatives.length || response?.retryable === false || undefined : undefined} onClick={piChat
@@ -195,7 +208,8 @@ export function ConvView({ id }: { id: string }) {
             </>}
           </div>}
         </div>})}
-      {live && chat.approval && cardApproval && <Fragment key={chat.approval.token}><PendingActivity approval={chat.approval} /><ApprovalCard approval={chat.approval} decide={answerApproval} /></Fragment>}
+      {live && chat.approval && kind === 'code' && (chat.approval.tool === 'write' || chat.approval.tool === 'edit') && <PendingFile key={'line-' + chat.approval.token} approval={chat.approval} />}
+      {live && chat.approval && cardApproval && <ApprovalCard key={chat.approval.token} approval={chat.approval} decide={answerApproval} />}
       {live && chat.approval && !cardApproval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => answerApproval({ accept })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {live && chat.execution && <ExecutionStatus {...chat.execution} />}

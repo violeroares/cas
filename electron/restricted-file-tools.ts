@@ -2,30 +2,31 @@ import path from 'node:path'
 import type { createEditTool, createFindTool, createLsTool, createReadTool, createWriteTool } from '@earendil-works/pi-coding-agent'
 import type { Availability } from '../src/environment-contract'
 import type { WorkspaceFolderScope } from './workspaces'
+import { SecurityRejection } from './security-rejection'
 
 /** No production OS backend has been verified for handle-relative containment yet. */
 export const restrictedFileAvailability: Availability = Object.freeze({ status: 'unavailable', reason: 'not-verified' })
 
 /** Lexical filter only. Passing it does not demonstrate filesystem containment. */
 export function scopedPathComponents(root: string, input: string): string[] {
-  if (!input || input.length > 32767 || /[\x00-\x1f]/.test(input) || !path.isAbsolute(root)) throw new Error('Ruta de archivo inválida.')
+  if (!input || input.length > 32767 || /[\x00-\x1f]/.test(input) || !path.isAbsolute(root)) throw new SecurityRejection('Ruta de archivo inválida.')
   const windows = process.platform === 'win32'
   const normalizedRoot = windows ? root.replace(/\//g, '\\') : root
   const candidate = windows ? input.replace(/\//g, '\\') : input
-  if (windows && (!/^[A-Za-z]:\\/.test(normalizedRoot) || candidate.startsWith('\\\\')) || !windows && candidate.includes('\\')) throw new Error('Ruta de dispositivo o red no admitida.')
+  if (windows && (!/^[A-Za-z]:\\/.test(normalizedRoot) || candidate.startsWith('\\\\')) || !windows && candidate.includes('\\')) throw new SecurityRejection('Ruta de dispositivo o red no admitida.')
   let relative = candidate
   if (path.isAbsolute(candidate)) {
     const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep
     if (candidate === normalizedRoot) return []
     // Exact prefix rather than a case-folded comparison: Windows also supports case-sensitive directories.
-    if (!candidate.startsWith(prefix)) throw new Error('Ruta fuera de la carpeta autorizada.')
+    if (!candidate.startsWith(prefix)) throw new SecurityRejection('Ruta fuera de la carpeta autorizada.')
     relative = candidate.slice(prefix.length)
   }
   if (relative === '.' || relative === '') return []
   const components = relative.split(path.sep)
   for (const part of components) {
     const device = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])$/i.test(part.split('.')[0].trimEnd())
-    if (part === '..' || !part || /^[~@]/.test(part) || windows && (/[<>:"|?*]/.test(part) || /[. ]$/.test(part) && part !== '.' || device)) throw new Error('Ruta de archivo no admitida.')
+    if (part === '..' || !part || /^[~@]/.test(part) || windows && (/[<>:"|?*]/.test(part) || /[. ]$/.test(part) && part !== '.' || device)) throw new SecurityRejection('Ruta de archivo no admitida.')
   }
   return components.filter(part => part !== '.')
 }

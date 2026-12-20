@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
+import type { ToolResult, ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
 import { applyExecution, type RunRecord } from './execution-model'
 import type { ContextSnapshot } from './context-usage'
 
@@ -20,7 +20,7 @@ interface ChatView {
   live?: RunRecord
   /** E5.1.8A: occupancy of the context, Code only. */
   context?: ContextSnapshot
-  /** E5.1.3: what each running command has printed so far, by call id. No view shows it yet. */
+  /** E5.1.3: what each running command has printed so far, by call id. */
   outputs?: Record<string, { text: string; truncated: boolean }>
 }
 const bridge = (kind: AgentKind) => kind === 'code' ? desktop?.code : desktop?.chat
@@ -197,6 +197,14 @@ export function stopChat(id: string, kind: AgentKind = 'chat') {
 export function changeCodeMode(id: string, mode: CodePermissionMode) {
   void bridge('code')?.({ action: 'mode', id, mode }).catch(() => {})
 }
+/** E5.1.3: the result of one call of a Code session, when its line is opened. */
+export async function loadToolResult(id: string, entry: string, callId: string): Promise<{ result?: ToolResult; error?: string }> {
+  try {
+    const reply = await bridge('code')?.({ action: 'result', id, entry, callId })
+    return reply?.result ? { result: reply.result } : { error: reply?.error ?? 'No se pudo leer el resultado.' }
+  } catch { return { error: 'No se pudo leer el resultado.' } }
+}
+
 export async function decideChatApproval(id: string, token: string, decision: ApprovalDecision, kind: AgentKind = 'chat') {
   try { const reply = await bridge(kind)?.({ action: 'approve', id, token, ...decision }); return !!reply && !reply.error } catch { return false }
 }

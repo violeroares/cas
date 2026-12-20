@@ -1,0 +1,23 @@
+.ta-line{display:inline-flex;align-items:center;flex-wrap:wrap;column-gap:8px;max-width:100%;padding:0;border-radius:6px;color:var(--muted);text-align:left;font:inherit;overflow-wrap:anywhere}
+.ta-line:hover{color:var(--fg)}
+.ta-line>svg{flex:none}
+.ta-file{color:var(--fg)}
+.ta-box{margin-top:8px;border:1px solid var(--bd);border-radius:12px;overflow:hidden}
+.ta-row{padding:8px 14px;min-height:40px}
+.ta-row+.ta-row{border-top:1px solid var(--bd)}
+.ta-command{display:flex;flex-direction:column;gap:10px;padding:12px 14px}
+.ta-row>.ta-command{padding:10px 0 4px}
+.ta-title{color:var(--muted);font-size:14px}
+.ta-block{position:relative}
+/* Two classes: the icon button's own `position:relative` loads later in the build. The output keeps its scrollbar clear. */
+.ta-block>.ta-copy{position:absolute;top:4px;right:4px}
+.ta-block>.ta-out+.ta-copy{top:0;right:16px}
+.ta-code{display:flex;gap:8px;border:1px solid var(--bd);border-radius:8px;padding:9px 40px 9px 12px;max-height:240px;overflow:auto;font-family:var(--mono);font-size:13px;line-height:20px;font-variant-ligatures:none}
+.ta-code>span{flex:none;color:var(--muted)}
+.ta-code code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.ta-out{margin:0;padding:0 40px 0 0;max-height:400px;overflow:auto;font-family:var(--mono);font-size:13px;line-height:20px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;font-variant-ligatures:none}
+.ta-out[data-more=true]{mask-image:linear-gradient(to bottom,#000 calc(100% - 48px),transparent)}
+.ta-plain{margin-top:6px;max-height:400px;overflow:auto;overflow-wrap:anywhere}
+.ta-result{margin-top:8px}
+.ta-add{color:#23842e}.ta-del{color:var(--red)}[data-theme=dark] .ta-add{color:#3fa84b}[data-theme=dark] .ta-del{color:#d65555}
+.ta-add+.ta-del{margin-left:-3px}

@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import type { CredentialStore } from '@earendil-works/pi-ai'
+import { SecurityRejection } from './security-rejection'
 
 const sensitiveName = /(?:secret|token|password|passphrase|credential|api[_-]?key|access[_-]?key|private[_-]?key)/i
 const marker = Buffer.from('[REDACTADO]')
@@ -26,7 +27,7 @@ export function executionProtection(profile: string, credentialStore?: () => Cre
   return {
     protectedPath,
     assertPath(target: string) {
-      if (protectedPath(target)) throw new Error('Acceso a datos internos de CAS denegado.')
+      if (protectedPath(target)) throw new SecurityRejection('Acceso a datos internos de CAS denegado.')
     },
     async secrets(): Promise<string[]> {
       const values = new Set<string>()

@@ -11,7 +11,8 @@ export type AssistantBlock =
    *  denied or interrupted one is a `denied` block instead, so each call appears once. No view shows it yet. */
   | { index: number; kind: 'tool'; entry: string; tool: ToolRecord; text?: never }
   /** A file write or edit the user denied from its authorization card. It carries no `text`, so it never counts as part of the answer. */
-  | { index: number; kind: 'denied'; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; /** E4.4.6: set when it was interrupted instead of denied. */ interrupted?: 'not-run' | 'unconfirmed' | 'unknown'; text?: never }
+  | { index: number; kind: 'denied'; tool: 'write' | 'edit' | 'powershell'; path: string; description?: string; /** E4.4.6: set when it was interrupted instead of denied. */ interrupted?: 'not-run' | 'unconfirmed' | 'unknown'
+      /** Which call it was, when it was interrupted: what it had printed is read by these. */ entry?: string; callId?: string; text?: never }
 
 export interface ChatMessage {
   id?: string
@@ -33,8 +34,12 @@ export type AgentKind = 'chat' | 'code'
 export const codePermissionMode = (mode: unknown): CodePermissionMode => mode === 'Aceptar ediciones' || mode === 'Plan' || mode === 'Manual' ? mode : 'Automático'
 /** One line of the preview of a file change, as Pi's own diff produces it. */
 export interface DiffRow { type: 'add' | 'del' | 'ctx' | 'gap'; line?: number; text: string }
-export interface FilePreview { path: string; rows: DiffRow[]; truncated?: boolean }
-export interface ChatApproval { token: string; tool: string; scope: string; requestedPath?: string; requestedCommand?: string; preview?: FilePreview
+export interface FilePreview { path: string; rows: DiffRow[]; truncated?: boolean; /** Not shown: it could not be redacted with certainty. */ omitted?: boolean }
+export interface ChatApproval { token: string; tool: string; scope: string;
+  /** The call this asks about, so that the transcript does not show it a second time. */
+  callId?: string; entry?: string; requestedPath?: string; requestedCommand?: string; preview?: FilePreview
+  /** Writes and edits: the new content, to copy it while the authorization is pending. */
+  copy?: string
   /** Command cards: what the model says the command is for. */
   description?: string
   /** What "Permitir siempre" would do, decided in Main: switch the session to Aceptar ediciones, or save this exact command for the project. Absent: not offered. */
@@ -69,7 +74,10 @@ export type ChatRequest =
   | ({ action: 'retry'; id: string; response: string; scope?: AgentScope } & InferenceSelection)
   | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: AgentScope } & InferenceSelection)
 
-export interface ToolResult { text: string; isError: boolean; truncated: boolean; images: number }
+export interface ToolResult { text: string; isError: boolean; truncated: boolean; images: number
+  /** What a write or an edit did, from the arguments and result Pi keeps of that call. */ preview?: FilePreview & FileCopy }
+/** What the copy button takes: the new content of one operation, and whether it had to be cut. */
+export interface FileCopy { copy?: string; copyCut?: boolean }
 export interface ChatReply {
   result?: ToolResult
   messages?: ChatMessage[]

@@ -1,3 +1,4 @@
+import { activityItems, callSegments } from '../src/tool-activity'
 // E5.1.3 (phase A): the data of each tool call, live and reopened: order, one block per call, real states, partial
 // output and results on demand. The model is a local fixture: no inference and no real credentials.
 import assert from 'node:assert/strict'
@@ -19,7 +20,7 @@ import { localExecutionService } from '../electron/local-execution'
 import { localFolders } from '../electron/local-folders'
 import { repositories } from '../electron/repositories'
 import { workspaces } from '../electron/workspaces'
-import type { AssistantBlock, ChatDelta, ChatMessage, ChatReply, ChatRequest, CodePermissionMode } from '../src/chat-contract'
+import type { AssistantBlock, ChatApproval, ChatDelta, ChatMessage, ChatReply, ChatRequest, CodePermissionMode } from '../src/chat-contract'
 
 const SECRET = 'SECRETO-DE-PRUEBA-123'
 /** A credential CAS itself protects (an environment variable with a key's name), so both redactions know it. */
@@ -314,6 +315,225 @@ async function main() {
     // Nothing left out, nothing said to be.
     const short = await printed("'poco'; Start-Sleep -Milliseconds 900")
     assert.equal(short.partial.at(-1)!.truncated, false); assert.equal(short.result.truncated, false)
+    // E5.1.3 B: the facts the transcript words, live and after reopening.
+    await writeFile(path.join(folder, 'cinco.txt'), 'a\nb\nc\nd\ne\n')
+    await writeFile(path.join(folder, 'previo.txt'), 'antes')
+    const facts = randomUUID()
+    turns = [{ calls: [
+      { name: 'write', args: { path: 'nuevo.txt', content: 'uno' } },
+      { name: 'write', args: { path: 'previo.txt', content: 'después' } },
+      { name: 'read', args: { path: 'cinco.txt', offset: 3, limit: 40 } },
+      { name: 'read', args: { path: 'cinco.txt' } },
+      { name: 'find', args: { pattern: '*.txt' } },
+      { name: 'powershell', args: { command: "'hola'", description: 'Saluda' } },
+    ] }]
+    const factual = await service.code.request(send(facts, 'Automático'))
+    assert.equal(factual.error, undefined)
+    const wording = (messages: ChatMessage[]) => toolBlocks(messages).map(block => callSegments(block.tool).map(part => part.text).join(' '))
+    const worded = ['Creado nuevo.txt +1', 'Editó previo.txt +1 −1', 'Leído cinco.txt (3–5)', 'Leído cinco.txt', 'Buscó archivos', 'Saluda']
+    assert.deepEqual(wording(factual.messages!), worded)
+    assert.equal(toolBlocks(factual.messages!)[4]!.tool.pattern, '*.txt')
+    assert.deepEqual(wording((await open().code.request({ action: 'read', id: facts })).messages!), worded)
+
+    // While a call waits for its authorization, it says which one it is: the card is the only thing that shows it.
+    const asking = randomUUID()
+    turns = [{ calls: [{ name: 'write', args: { path: 'pedido.txt', content: 'x' } }] }]
+    let asked: ChatApproval | undefined
+    onDelta = delta => { if (delta.kind === 'approval' && delta.approval) asked = delta.approval }
+    const approved = await service.code.request(send(asking, 'Manual'))
+    onDelta = () => {}
+    const waited = toolBlocks(approved.messages!)[0]!
+    assert.deepEqual([asked?.entry, asked?.callId], [waited.entry, waited.tool.id])
+    assert.deepEqual(activityItems(approved.messages!, waited.entry + ':' + waited.tool.id).flat().filter(item => item.kind !== 'block'), [])
+
+    // A restriction of CAS reads as blocked; an operation that failed while running stays an error. Both survive reopening.
+    const refused = randomUUID()
+    await writeFile(path.join(base, 'ajeno.txt'), 'ajeno')
+    await mkdir(path.join(folder, 'subcarpeta'))
+    turns = [{ calls: [{ name: 'read', args: { path: path.join(base, 'ajeno.txt') } }, { name: 'ls', args: { path: base } }, { name: 'read', args: { path: '../ajeno.txt' } },
+      { name: 'read', args: { path: 'no-existe.txt' } }, { name: 'read', args: { path: 'subcarpeta' } }, { name: 'edit', args: { path: 'base.txt', edits: [{ oldText: 'no-está', newText: 'x' }] } }] }]
+    const statuses = (messages: ChatMessage[]) => toolBlocks(messages).map(block => block.tool.status)
+    const kept = ['blocked', 'blocked', 'blocked', 'error', 'error', 'error']
+    assert.deepEqual(statuses((await service.code.request(send(refused, 'Automático'))).messages!), kept)
+    assert.deepEqual(statuses((await open().code.request({ action: 'read', id: refused })).messages!), kept)
+
+    // Each write and edit keeps what it did, in Pi's session: not what the file holds later.
+    // The tools learn credentials as they would in use: here, from a sensitive variable of the environment.
+    process.env.CAS_FIXTURE_TOKEN = SECRET
+    const history = randomUUID()
+    const cards: ChatApproval[] = []
+    onDelta = delta => { if (delta.kind === 'approval' && delta.approval) cards.push(delta.approval) }
+    turns = [{ calls: [{ name: 'write', args: { path: 'historia.txt', content: 'primera versión\nsin claves\n' } }] },
+      { calls: [{ name: 'edit', args: { path: 'historia.txt', edits: [{ oldText: 'primera versión', newText: 'segunda versión\notra línea' }] } }] },
+      { calls: [{ name: 'write', args: { path: 'historia.txt', content: 'tercera versión\n' } }] }]
+    const wrote = await service.code.request(send(history, 'Manual'))
+    onDelta = () => {}
+    // A credential is known, and these operations do not hold it: they show and copy as always.
+    assert.deepEqual(cards.map(approval => approval.copy), ['primera versión\nsin claves\n', 'segunda versión\notra línea', 'tercera versión\n'])
+    assert.equal(await readFile(path.join(folder, 'historia.txt'), 'utf8'), 'tercera versión\n', 'La sobrescritura escribe exactamente lo pedido')
+    await writeFile(path.join(folder, 'historia.txt'), 'cambiado por fuera\n')
+    const seen = async (messages: ChatMessage[]) => Promise.all(toolBlocks(messages).map(async block => {
+      const { preview } = (await service.code.request({ action: 'result', id: history, entry: block.entry, callId: block.tool.id })).result!
+      return { counts: [block.tool.added, block.tool.removed], preview: preview! }
+    }))
+    const first = await seen(wrote.messages!)
+    assert.deepEqual(first.map(item => item.counts), [[2, undefined], [2, 1], [1, 3]])
+    assert.deepEqual(first.map(item => item.preview.copy), [cards[0]!.copy, 'segunda versión\notra línea', 'tercera versión\n'])
+    assert.deepEqual(first[0]!.preview.rows.map(row => row.type + ' ' + row.line), ['add 1', 'add 2'])
+    assert(first[2]!.preview.rows.some(row => row.type === 'del' && row.text === 'segunda versión'), 'La sobrescritura compara con lo que había en ese momento')
+    assert(first.every(item => path.isAbsolute(item.preview.path) && !item.preview.omitted))
+    service = open()
+    assert.deepEqual(await seen((await service.code.request({ action: 'read', id: history })).messages!), first, 'Igual al reabrir')
+    delete process.env.CAS_FIXTURE_TOKEN
+
+    // A credential of several lines: no preview, no copy and no diff kept, wherever a change would show part of it.
+    const keyLines = ['-----BEGIN FICTICIA-----', 'lineaUNOficticia0001', 'k1x', 'q9', '-----END FICTICIA-----']
+    const fragments = ['FICTICIA', 'lineaUNO', 'k1x', 'q9']
+    const clean = (value: unknown, label: string) => { for (const piece of fragments) assert(!JSON.stringify(value ?? null).includes(piece), label + ': ' + piece) }
+    const sessionResults = async (marker: string) => {
+      const files = (await readdir(profile, { recursive: true })).filter(name => String(name).endsWith('.jsonl'))
+      const text = (await Promise.all(files.map(name => readFile(path.join(profile, String(name)), 'utf8')))).find(value => value.includes(marker))!
+      return text.split('\n').filter(line => line.includes('"role":"toolResult"'))
+    }
+    // CRLF in the credential, LF in what the model writes.
+    process.env.CAS_FIXTURE_PRIVATE_KEY = keyLines.join('\r\n')
+    const keyed = randomUUID(), keyCards: ChatApproval[] = []
+    onDelta = delta => { if (delta.kind === 'approval' && delta.approval) keyCards.push(delta.approval) }
+    const file = 'material.txt'
+    turns = [{ calls: [{ name: 'write', args: { path: file, content: ['marca-material', ...keyLines, 'fin'].join('\n') + '\n' } }] },
+      // Part of the credential changes, then only its neighbour, then the whole file is overwritten.
+      { calls: [{ name: 'edit', args: { path: file, edits: [{ oldText: 'k1x', newText: 'k1y' }] } }] },
+      { calls: [{ name: 'edit', args: { path: file, edits: [{ oldText: 'fin', newText: 'final' }] } }] },
+      { calls: [{ name: 'write', args: { path: file, content: 'sin nada\n' } }] }]
+    const wrote_key = await service.code.request(send(keyed, 'Manual'))
+    onDelta = () => {}
+    assert.equal(await readFile(path.join(folder, file), 'utf8'), 'sin nada\n', 'En disco se escribe lo pedido')
+    assert.deepEqual(keyCards.map(card => [card.preview?.omitted, card.preview?.rows.length, card.copy]), Array(4).fill([true, 0, undefined]))
+    clean(keyCards.map(card => card.preview), 'Vista pendiente')
+    const hidden = async (messages: ChatMessage[]) => Promise.all(toolBlocks(messages).map(async block => {
+      const { result } = await service.code.request({ action: 'result', id: keyed, entry: block.entry, callId: block.tool.id })
+      clean(result, 'Resultado')
+      assert.deepEqual([result!.preview?.omitted, result!.preview?.rows.length, result!.preview?.copy], [true, 0, undefined])
+      return [block.tool.added, block.tool.removed]
+    }))
+    const counted = await hidden(wrote_key.messages!)
+    assert.deepEqual(counted, [[7, undefined], [1, 1], [1, 1], [1, 7]], 'Los contadores son los reales')
+    const storedResults = await sessionResults('marca-material')
+    clean(storedResults, 'Sesión de Pi')
+    assert(storedResults.every(line => !line.includes('"diff"') && !line.includes('"patch"')))
+    service = open()
+    assert.deepEqual(await hidden((await service.code.request({ action: 'read', id: keyed })).messages!), counted, 'Igual al reabrir')
+
+    // What an earlier version stored: recognized when read, and the session file is left as it was.
+    delete process.env.CAS_FIXTURE_PRIVATE_KEY
+    const older = randomUUID()
+    await writeFile(path.join(folder, 'antiguo.txt'), ['marca-antigua', ...keyLines, 'fin'].join('\n') + '\n')
+    turns = [{ calls: [{ name: 'edit', args: { path: 'antiguo.txt', edits: [{ oldText: 'k1x', newText: 'k1y' }] } }] }]
+    const earlier = await service.code.request(send(older, 'Automático'))
+    const edited = toolBlocks(earlier.messages!)[0]!
+    const resultNow = () => service.code.request({ action: 'result', id: older, entry: edited.entry, callId: edited.tool.id })
+    assert((await resultNow()).result!.preview!.rows.length > 0, 'Sin credencial conocida, el diff de Pi se muestra igual que siempre')
+    const untouched = await sessionResults('k1y')
+    process.env.CAS_FIXTURE_PRIVATE_KEY = keyLines.join('\n')
+    const later = (await resultNow()).result!
+    assert.deepEqual(later.preview, { path: path.join(folder, 'antiguo.txt'), rows: [], omitted: true })
+    clean(later, 'Historial anterior')
+    assert.deepEqual(await sessionResults('k1y'), untouched)
+    delete process.env.CAS_FIXTURE_PRIVATE_KEY
+
+    // A credential found while the operation ran stays hidden after it is rotated or removed, and after reopening.
+    const credentials = { una: ['credencial-ficticia-ALFA-123456'], varias: ['-----BEGIN FICTICIA-----', 'lineaBETAficticia0001', 'j7m', '-----END FICTICIA-----'] }
+    for (const [kind, lines] of Object.entries(credentials)) {
+      const pieces = kind === 'una' ? ['ALFA-123456'] : ['lineaBETA', 'j7m']
+      const hiddenFrom = (value: unknown) => { for (const piece of pieces) assert(!JSON.stringify(value ?? null).includes(piece), kind + ': ' + piece) }
+      process.env.CAS_FIXTURE_PRIVATE_KEY = lines.join('\n')
+      const session = randomUUID(), name = 'rotada-' + kind + '.txt', body = ['marca-' + kind, ...lines, 'fin'].join('\n') + '\n'
+      // Creation, an edit beside the credential, an overwrite that removes it, and one more that has nothing to do with it.
+      turns = [{ calls: [{ name: 'write', args: { path: name, content: body } }] },
+        { calls: [{ name: 'edit', args: { path: name, edits: [{ oldText: 'fin', newText: 'final' }] } }] },
+        { calls: [{ name: 'write', args: { path: name, content: 'limpio ' + kind + '\n' } }] },
+        { calls: [{ name: 'edit', args: { path: name, edits: [{ oldText: 'limpio', newText: 'corriente' }] } }] }]
+      const ran = await service.code.request(send(session, 'Automático'))
+      assert.equal(await readFile(path.join(folder, name), 'utf8'), 'corriente ' + kind + '\n')
+      const check = async (messages: ChatMessage[], when: string) => {
+        const views = await Promise.all(toolBlocks(messages).map(async block => {
+          const { result } = await service.code.request({ action: 'result', id: session, entry: block.entry, callId: block.tool.id })
+          hiddenFrom(result)
+          return { counts: [block.tool.added, block.tool.removed], omitted: !!result!.preview!.omitted, rows: result!.preview!.rows.length > 0, copy: result!.preview!.copy }
+        }))
+        const omitted = (counts: Array<number | undefined>) => ({ counts, omitted: true, rows: false, copy: undefined })
+        const size = lines.length + 2
+        assert.deepEqual(views, [omitted([size, undefined]), omitted([1, 1]), omitted([1, size]),
+          { counts: [1, 1], omitted: false, rows: true, copy: 'corriente' }], kind + ' ' + when)
+      }
+      await check(ran.messages!, 'al ejecutar')
+      const stored = async () => {
+        const files = (await readdir(profile, { recursive: true })).filter(file => String(file).endsWith('.jsonl'))
+        const text = (await Promise.all(files.map(file => readFile(path.join(profile, String(file)), 'utf8')))).find(value => value.includes('marca-' + kind))!
+        return text.split('\n').filter(line => line.includes('"role":"toolResult"'))
+      }
+      const results = await stored()
+      hiddenFrom(results)
+      assert.equal(results.filter(line => line.includes('"omitted":true')).length, 3)
+      for (const when of ['rotada', 'eliminada']) {
+        if (when === 'rotada') process.env.CAS_FIXTURE_PRIVATE_KEY = 'otra-credencial-ficticia-nueva'
+        else delete process.env.CAS_FIXTURE_PRIVATE_KEY
+        service = open()
+        await check((await service.code.request({ action: 'read', id: session })).messages!, when)
+      }
+      assert.deepEqual(await stored(), results, 'La sesión no se reescribe')
+    }
+
+    // A file whose lines end with a lone CR: its whole content is one line of the diff.
+    const crLines = ['lineaGAMMAficticia0001', 'lineaDELTAficticia0002']
+    const crClean = (value: unknown, label: string) => { for (const piece of ['GAMMA', 'DELTA']) assert(!JSON.stringify(value ?? null).includes(piece), label + ': ' + piece) }
+    process.env.CAS_FIXTURE_PRIVATE_KEY = crLines.join('\n')
+    const crSession = randomUUID(), crFile = path.join(folder, 'solo-cr.txt'), crNew = 'limpio\rsin claves\r'
+    await writeFile(crFile, ['marca', ...crLines, 'fin'].join('\r') + '\r')
+    const crCards: ChatApproval[] = []
+    onDelta = delta => { if (delta.kind === 'approval' && delta.approval) crCards.push(delta.approval) }
+    turns = [{ calls: [{ name: 'write', args: { path: 'solo-cr.txt', content: crNew } }] }]
+    const crRan = await service.code.request(send(crSession, 'Manual'))
+    onDelta = () => {}
+    assert.equal(await readFile(crFile, 'utf8'), crNew, 'En disco queda exactamente lo pedido')
+    assert.deepEqual(crCards.map(card => [card.preview?.omitted, card.preview?.rows.length, card.copy]), [[true, 0, undefined]])
+    crClean(crCards, 'Vista pendiente')
+    const crView = async (messages: ChatMessage[]) => {
+      const block = toolBlocks(messages)[0]!
+      const { result } = await service.code.request({ action: 'result', id: crSession, entry: block.entry, callId: block.tool.id })
+      crClean(result, 'Historial')
+      assert.deepEqual([result!.preview?.omitted, result!.preview?.rows.length, result!.preview?.copy], [true, 0, undefined])
+    }
+    await crView(crRan.messages!)
+    const crFiles = (await readdir(profile, { recursive: true })).filter(name => String(name).endsWith('.jsonl'))
+    const crStored = (await Promise.all(crFiles.map(name => readFile(path.join(profile, String(name)), 'utf8')))).find(text => text.includes('solo-cr.txt'))!
+    const crResults = crStored.split('\n').filter(line => line.includes('"role":"toolResult"'))
+    assert(crResults.length === 1 && crResults[0]!.includes('"omitted":true') && !crResults[0]!.includes('"diff"'))
+    crClean(crResults, 'Sesión de Pi')
+    delete process.env.CAS_FIXTURE_PRIVATE_KEY
+    service = open()
+    await crView((await service.code.request({ action: 'read', id: crSession })).messages!)
+
+    console.log('E5.1.3 B: datos reales y autorización identificada OK')
+    // Stopping a command that had printed: its output stays, redacted, as Pi's own result, and the call stays unknown.
+    deltas.length = 0
+    const halted = randomUUID()
+    turns = [{ calls: [{ name: 'powershell', args: { command: "'antes-de-detener'; [Console]::Out.Write('CLAVE-PARTIDA-'); [Console]::Out.Flush(); Start-Sleep -Seconds 30" } }] }]
+    let asked_stop = false
+    onDelta = delta => { if (!asked_stop && delta.kind === 'tool-output' && delta.text.includes('antes-de-detener')) { asked_stop = true; setImmediate(() => void service.code.request({ action: 'stop', id: halted })) } }
+    const halted_reply = await service.code.request(send(halted, 'Automático'))
+    onDelta = () => {}
+    assert.equal(asked_stop, true)
+    const interruptedBlock = (messages: ChatMessage[]) => messages.flatMap(message => message.blocks ?? []).find(block => block.kind === 'denied')
+    const cutBlock = interruptedBlock(halted_reply.messages!) as Extract<AssistantBlock, { kind: 'denied' }>
+    assert.equal(cutBlock.interrupted, 'unknown', 'Sigue como resultado desconocido')
+    const left = (await service.code.request({ action: 'result', id: halted, entry: cutBlock.entry!, callId: cutBlock.callId! })).result!
+    assert(left.isError && left.text.includes('antes-de-detener') && left.text.endsWith('Command aborted'), left.text)
+    assert(!left.text.includes('CLAVE'), 'Ni siquiera el comienzo de una credencial cortada')
+    const reopened = open()
+    const reread = interruptedBlock((await reopened.code.request({ action: 'read', id: halted })).messages!) as typeof cutBlock
+    assert.equal(reread.interrupted, 'unknown')
+    assert.equal((await reopened.code.request({ action: 'result', id: halted, entry: reread.entry!, callId: reread.callId! })).result!.text, left.text)
     console.log('E5.1.3 A: orden, un bloque por llamada, estados reales, parciales, resultados bajo demanda y reapertura OK')
   } finally {
     await catalog.close()

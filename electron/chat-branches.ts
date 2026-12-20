@@ -129,7 +129,7 @@ export function chatBranches(manager: SessionManager, durations?: ReadonlyMap<st
             return [{ kind: 'reasoning', index, text: block.thinking, durationMs: durations?.get(entry.id)?.get(index) }]
           }
           const cut = block.type === 'toolCall' ? interrupted.get(entry.id + ':' + block.id) : undefined
-          if (cut) return [{ kind: 'denied', index, tool: cut.tool, path: cut.path, interrupted: cut.state!, ...(cut.description ? { description: cut.description } : {}) }]
+          if (cut) return [{ kind: 'denied', index, tool: cut.tool, path: cut.path, interrupted: cut.state!, entry: entry.id, callId: cut.callId, ...(cut.description ? { description: cut.description } : {}) }]
           const refused = block.type === 'toolCall' ? denied.get(block.id) : undefined
           if (refused) return [{ kind: 'denied', index, tool: refused.tool, path: refused.path, ...(refused.description ? { description: refused.description } : {}) }]
           const tool = block.type === 'toolCall' ? records?.get(entry.id + ':' + block.id) : undefined
