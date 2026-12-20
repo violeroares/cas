@@ -14,10 +14,12 @@ export const textSides = (text: string): string[][] => [text.split(lineBreak)]
 export function diffSides(diff: string): string[][] {
   const before: string[] = [], after: string[] = []
   for (const line of diff.split('\n')) {
-    const found = /^([+\- ])\s*\d+ (.*)$/.exec(line)
+    // Only "\n" ends a line of the diff: what it holds may still have a lone CR or U+2028.
+    const found = /^([+\- ])\s*\d+ ([\s\S]*)$/.exec(line)
     if (!found) { before.push(BREAK); after.push(BREAK); continue }
-    if (found[1] !== '+') before.push(found[2]!)
-    if (found[1] !== '-') after.push(found[2]!)
+    const held = found[2]!.split(lineBreak)
+    if (found[1] !== '+') before.push(...held)
+    if (found[1] !== '-') after.push(...held)
   }
   return [before, after]
 }

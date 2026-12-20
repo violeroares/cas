@@ -484,6 +484,36 @@ async function main() {
       assert.deepEqual(await stored(), results, 'La sesión no se reescribe')
     }
 
+    // A file whose lines end with a lone CR: its whole content is one line of the diff.
+    const crLines = ['lineaGAMMAficticia0001', 'lineaDELTAficticia0002']
+    const crClean = (value: unknown, label: string) => { for (const piece of ['GAMMA', 'DELTA']) assert(!JSON.stringify(value ?? null).includes(piece), label + ': ' + piece) }
+    process.env.CAS_FIXTURE_PRIVATE_KEY = crLines.join('\n')
+    const crSession = randomUUID(), crFile = path.join(folder, 'solo-cr.txt'), crNew = 'limpio\rsin claves\r'
+    await writeFile(crFile, ['marca', ...crLines, 'fin'].join('\r') + '\r')
+    const crCards: ChatApproval[] = []
+    onDelta = delta => { if (delta.kind === 'approval' && delta.approval) crCards.push(delta.approval) }
+    turns = [{ calls: [{ name: 'write', args: { path: 'solo-cr.txt', content: crNew } }] }]
+    const crRan = await service.code.request(send(crSession, 'Manual'))
+    onDelta = () => {}
+    assert.equal(await readFile(crFile, 'utf8'), crNew, 'En disco queda exactamente lo pedido')
+    assert.deepEqual(crCards.map(card => [card.preview?.omitted, card.preview?.rows.length, card.copy]), [[true, 0, undefined]])
+    crClean(crCards, 'Vista pendiente')
+    const crView = async (messages: ChatMessage[]) => {
+      const block = toolBlocks(messages)[0]!
+      const { result } = await service.code.request({ action: 'result', id: crSession, entry: block.entry, callId: block.tool.id })
+      crClean(result, 'Historial')
+      assert.deepEqual([result!.preview?.omitted, result!.preview?.rows.length, result!.preview?.copy], [true, 0, undefined])
+    }
+    await crView(crRan.messages!)
+    const crFiles = (await readdir(profile, { recursive: true })).filter(name => String(name).endsWith('.jsonl'))
+    const crStored = (await Promise.all(crFiles.map(name => readFile(path.join(profile, String(name)), 'utf8')))).find(text => text.includes('solo-cr.txt'))!
+    const crResults = crStored.split('\n').filter(line => line.includes('"role":"toolResult"'))
+    assert(crResults.length === 1 && crResults[0]!.includes('"omitted":true') && !crResults[0]!.includes('"diff"'))
+    crClean(crResults, 'Sesión de Pi')
+    delete process.env.CAS_FIXTURE_PRIVATE_KEY
+    service = open()
+    await crView((await service.code.request({ action: 'read', id: crSession })).messages!)
+
     console.log('E5.1.3 B: datos reales y autorización identificada OK')
     // Stopping a command that had printed: its output stays, redacted, as Pi's own result, and the call stays unknown.
     deltas.length = 0

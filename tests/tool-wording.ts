@@ -65,6 +65,12 @@ assert(!exposesSecret(textSides('k1x\notra cosa\nq9'), [short.join('\n')]), 'Lí
 assert(!exposesSecret(textSides('una-sola-linea'), ['una-sola-linea']), 'Las de una línea se redactan como antes')
 assert(holdsSecret(textSides('clave = una-sola-linea;'), ['una-sola-linea']) && holdsSecret(diffSides('-1 una-sola-linea\n+1 otra'), ['una-sola-linea']), 'Al ejecutar, también las de una línea')
 assert(holdsSecret(textSides(long.join('\n')), [long.join('\n')]) && !holdsSecret(textSides('nada que ver'), ['una-sola-linea', long.join('\n'), '']))
+// A line of a diff may hold a lone CR or U+2028: it is read all the same, and "..." still separates.
+for (const end of ['\r', '\u2028']) {
+  assert(exposesSecret(diffSides('-1 antes' + end + 'lineaUNOficticia0001' + end + 'x'), [long.join('\n')]), 'No se descarta la línea')
+  assert(holdsSecret(diffSides('-1 antes' + end + 'una-sola-linea'), ['una-sola-linea']))
+}
+assert(exposesSecret(diffSides('-1 k1x\rq9'), [short.join('\n')]) && !exposesSecret(diffSides(' 1 k1x\n   ...\n 9 q9'), [short.join('\n')]))
 assert.deepEqual(toolChange('edit', {}, { omitted: true, added: 2, removed: 1 }), { added: 2, removed: 1 })
 
 console.log('E5.1.3 B: textos, grupos y cada llamada una sola vez OK')
