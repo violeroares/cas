@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatApproval, ToolResult } from '../chat-contract'
 import { loadToolResult } from '../chat-state'
+import { hostsActivity, type ActivityClock } from '../activity-line'
+import { ActivityLine } from './ActivityLine'
+import { formatActiveTime } from '../execution-model'
 import { Icon } from '../icons'
 import { toast } from '../store'
 import { callKey, callSegments, groupSegments, STATE, succeeded, type Segment, type ToolBlock } from '../tool-activity'
@@ -9,7 +12,7 @@ import { FilePanel } from './FilePanel'
 import './tool-activity.css'
 
 /** Where the results come from: the session on screen and what running commands have printed so far. */
-export interface ActivitySource { session: string; outputs?: Record<string, { text: string; truncated: boolean }> }
+export interface ActivitySource { session: string; outputs?: Record<string, { text: string; truncated: boolean }>; /** E5.1.4: when each command in progress started to run. */ started?: Record<string, number>; /** E5.1.4: the run's activity, shown as the header of the tool in progress. */ activity?: { label: string; phase: string; clock: ActivityClock } }
 
 /** The lines the user left open, so that the same operation stays open when its record takes another form. */
 const openCalls = new Set<string>()
@@ -18,7 +21,8 @@ function useOpen(key: string | undefined): [boolean, () => void] {
   return [open, () => { if (key) { if (open) openCalls.delete(key); else openCalls.add(key) } setOpen(!open) }]
 }
 
-function Line({ segments, state, open, toggle }: { segments: Segment[]; state?: string; open: boolean; toggle: () => void }) {
+function Line({ segments, state, open, toggle, live }: { segments: Segment[]; state?: string; open: boolean; toggle: () => void; live?: ActivitySource['activity'] }) {
+  if (live) return <ActivityLine {...live} open={open} toggle={toggle} />
   return <button className="ta-line" aria-expanded={open} onClick={toggle}>
     {segments.map((part, i) => <span key={i} className={part.file ? 'ta-file' : part.tone ? 'ta-' + part.tone : undefined}>{part.text}</span>)}
     {state && <span>· {state}</span>}
@@ -60,6 +64,16 @@ function Output({ text, follow }: { text: string; follow: boolean }) {
 const shown = new Set<string>()
 export const commandShown = (entry: string, callId: string) => shown.has(entry + ':' + callId)
 
+/** E5.1.4: how long a command has been running, counted from when it was let through. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(() => performance.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(performance.now()), 250)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <div className="ta-running">En ejecución · {formatActiveTime(Math.max(0, now - since))}</div>
+}
+
 function Command({ source, call, titled }: { source: ActivitySource; call: ToolBlock; titled: boolean }) {
   const { text, truncated, error } = useResult(source, call)
   const key = callKey(call)
@@ -77,6 +91,7 @@ function Command({ source, call, titled }: { source: ActivitySource; call: ToolB
       <Output text={text ?? error!} follow={call.tool.status === 'running'} />
       {text && <Copy label="Copiar resultado" text={text} note={partial ? 'Copiado: solo la salida disponible' : undefined} />}
     </div>}
+    {call.tool.status === 'running' && source.started?.[call.tool.id] !== undefined && <Elapsed since={source.started[call.tool.id]!} />}
   </div>
 }
 
@@ -118,7 +133,7 @@ export function ToolGroup({ source, calls }: { source: ActivitySource; calls: To
   if (open) content = !single ? <div className="ta-box">{calls.map(call => <Row key={callKey(call)} source={source} call={call} />)}</div>
     : single.tool.name === 'powershell' ? <div className="ta-box"><Detail source={source} call={single} titled /></div>
     : <Detail source={source} call={single} titled={false} />
-  return <div><Line segments={groupSegments(calls.map(call => call.tool))} open={open} toggle={toggle} />{content}</div>
+  return <div><Line segments={groupSegments(calls.map(call => call.tool))} open={open} toggle={toggle} live={hostsActivity(calls.map(call => call.tool).filter(tool => tool.status === 'running')) ? source.activity : undefined} />{content}</div>
 }
 
 /** E5.1.3: a command interrupted after it started keeps its box, with what Pi's session recorded of it. */
@@ -144,7 +159,7 @@ export function ToolLine({ source, call }: { source: ActivitySource; call: ToolB
   const [open, toggle] = useOpen(callKey(call))
   const status = call.tool.status
   return <div>
-    <Line segments={callSegments(call.tool)} state={status === 'done' || status === 'running' ? undefined : STATE[status]} open={open} toggle={toggle} />
+    <Line segments={callSegments(call.tool)} state={status === 'done' || status === 'running' ? undefined : STATE[status]} open={open} toggle={toggle} live={status === 'running' ? source.activity : undefined} />
     {open && <Detail source={source} call={call} titled />}
   </div>
 }

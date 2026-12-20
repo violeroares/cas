@@ -530,6 +530,8 @@ export function chatService(
           if (result?.block) { inFlight.delete(context.toolCall.id); if (!stopped) blocked.add(context.toolCall.id) }
           else if (operation && !stopped) { startOperation(manager!, context.toolCall.id, operation.targets, operation.readonly); started.add(context.toolCall.id) }
           else inFlight.delete(context.toolCall.id)
+          // E5.1.4: Pi announces a call before these checks; the time of a command counts from here.
+          if (!result?.block && !stopped && context.toolCall.name === 'powershell') emit({ id: request.id, kind: 'tool-started', turn, callId: context.toolCall.id })
           return result
         }
       }

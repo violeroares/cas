@@ -63,6 +63,21 @@ async function main() {
   deliver({ id, run: 'b', kind: 'tool', turn: 9, tool: { id: 'd', name: 'powershell', status: 'done' } })
   assert.deepEqual(store.useChat(id).outputs, {})
 
+  // E5.1.4: the clock of the line stops while an authorization is on screen, and a command starts when Main says it does.
+  const approval = { token: 't', tool: 'powershell', scope: '' }
+  deliver({ id, run: 'b', kind: 'approval', approval })
+  assert.equal(typeof store.useChat(id).execution!.pausedAt, 'number')
+  deliver({ id, run: 'b', kind: 'approval', approval: null })
+  assert.equal(store.useChat(id).execution!.pausedAt, undefined)
+  assert(store.useChat(id).execution!.paused! >= 0)
+  assert.equal(store.useChat(id).started?.d, undefined)
+  deliver({ id, run: 'b', kind: 'tool-started', turn: 9, callId: 'e' })
+  assert.equal(typeof store.useChat(id).started!.e, 'number')
+  deliver({ id, run: 'a', kind: 'tool-started', turn: 9, callId: 'ajena' })
+  assert.equal(store.useChat(id).started!.ajena, undefined)
+  deliver({ id, run: 'b', kind: 'tool', turn: 9, tool: { id: 'e', name: 'powershell', status: 'done' } })
+  assert.equal(store.useChat(id).started!.e, undefined)
+
   // E5.1.4: the totals change when a run ends, and are kept while the next one works.
   finish({ messages: [], stats: { activeMs: 5, tokens: 7 } })
   await new Promise(resolve => setImmediate(resolve))

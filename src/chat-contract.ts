@@ -101,6 +101,8 @@ export type ChatDelta = { id: string; run?: string } & (
   | { kind: 'tool'; turn: number; tool: ToolRecord }
   /** E5.1.3: what a running command has printed so far (the end of it). */
   | { kind: 'tool-output'; turn: number; callId: string; text: string; truncated: boolean }
+  /** E5.1.4: the call passed every check and authorization, and Pi is about to run it. */
+  | { kind: 'tool-started'; turn: number; callId: string }
   | { kind: 'phase'; phase: ActiveExecutionPhase }
   | ({ kind: 'title' } & ChatTitle)
   | { kind: 'assistant' }

@@ -1,0 +1,27 @@
+/* E5.1.4: the activity line of Code, with the measures and colours of the approved prototype
+   (docs/diseno/referencias-e5.1.4/animacion). */
+.act-line { display: flex; align-items: center; height: 32px; flex: none; min-width: 0; font-size: 15px; white-space: nowrap; color: #666;
+  --act-base: #666; --act-peak: #a5a5a5; }
+[data-theme=dark] .act-line { color: #9c9c9c; --act-base: #9c9c9c; --act-peak: #efefef; }
+.act-line { width: fit-content; max-width: 100%; }
+button.act-line { padding: 0; border: 0; background: none; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.act-line[data-open=true] .act-chevron { transform: rotate(135deg) translate(-1px, 1px); }
+.act-dots { flex: none; width: 16px; height: 16px; margin-right: 13px; }
+/* It only shrinks when the label does not fit; its width follows the label as it changes. */
+.act-slot { flex: 0 1 auto; min-width: 0; overflow: hidden; transition: width .13s ease-out; }
+/* The text is painted by its background, so the lighter band can cross it: as wide as the label, every three seconds. */
+.act-label { display: inline-block; vertical-align: top; --act-w: 0px; color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-color: var(--act-base); background-image: linear-gradient(90deg, var(--act-base), var(--act-peak), var(--act-base));
+  background-repeat: no-repeat; background-size: 100% 100%; background-position-x: calc(-1 * var(--act-w));
+  animation: act-shimmer 3s infinite; }
+@keyframes act-shimmer {
+  0% { background-position-x: calc(-1 * var(--act-w)); animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
+  70%, 100% { background-position-x: var(--act-w); }
+}
+.act-time { flex: none; margin-left: 8px; font-variant-numeric: tabular-nums; }
+.act-slot:has(.act-label:empty) + .act-time { margin-left: 0; }
+.act-chevron { flex: none; width: 7px; height: 7px; margin-left: 7px; border: solid currentColor; border-width: 1.4px 1.4px 0 0; transform: rotate(45deg) translate(-1px, 1px); }
+@media (prefers-reduced-motion: reduce) {
+  .act-slot { transition: none; }
+  .act-slot .act-label { animation: none; background-image: none; }
+}
