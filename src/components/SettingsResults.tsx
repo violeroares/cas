@@ -25,13 +25,17 @@ export function SettingsSearchIndex({ query, sections, onGroups }: { query: stri
 
 /** Options shown under each category before «+N más». */
 export const SHOWN_OPTIONS = 3
-export type MenuRow = { kind: 'category'; section: string } | { kind: 'option'; section: string; option: SearchOption } | { kind: 'more'; count: number }
-export const menuRows = (groups: SearchGroup[]): MenuRow[] => groups.flatMap((group): MenuRow[] => [
-  { kind: 'category', section: group.section },
-  ...group.options.slice(0, SHOWN_OPTIONS).map((option): MenuRow => ({ kind: 'option', section: group.section, option })),
-  ...(group.options.length > SHOWN_OPTIONS ? [{ kind: 'more', count: group.options.length - SHOWN_OPTIONS } as MenuRow] : []),
-])
-export const selectableRows = (groups: SearchGroup[]) => menuRows(groups).filter((row): row is Exclude<MenuRow, { kind: 'more' }> => row.kind !== 'more')
+export type MenuRow = { kind: 'category'; section: string } | { kind: 'option'; section: string; option: SearchOption } | { kind: 'more'; section: string; count: number }
+/** `expanded`: the categories whose «+N más» was pressed, which then show every setting found. */
+export const menuRows = (groups: SearchGroup[], expanded: ReadonlySet<string> = new Set()): MenuRow[] => groups.flatMap((group): MenuRow[] => {
+  const all = expanded.has(group.section)
+  return [
+    { kind: 'category', section: group.section },
+    ...group.options.slice(0, all ? undefined : SHOWN_OPTIONS).map((option): MenuRow => ({ kind: 'option', section: group.section, option })),
+    ...(!all && group.options.length > SHOWN_OPTIONS ? [{ kind: 'more', section: group.section, count: group.options.length - SHOWN_OPTIONS } as MenuRow] : []),
+  ]
+})
+export const selectableRows = (groups: SearchGroup[], expanded?: ReadonlySet<string>) => menuRows(groups, expanded).filter((row): row is Exclude<MenuRow, { kind: 'more' }> => row.kind !== 'more')
 
 function Marked({ text, query }: { text: string; query: string }) {
   const parts: ReactNode[] = []
@@ -41,9 +45,9 @@ function Marked({ text, query }: { text: string; query: string }) {
 }
 
 /** The results of searching Configuración, in a menu under the search field: by category, with the settings found under each. */
-export function SettingsSearchMenu({ anchor, query, groups, active, icons, onActive, onPick }: {
-  anchor: HTMLElement | null; query: string; groups: SearchGroup[]; active: number; icons: Record<string, string>
-  onActive: (index: number) => void; onPick: (section: string, option?: SearchOption) => void
+export function SettingsSearchMenu({ anchor, query, groups, expanded, active, icons, onActive, onPick, onExpand }: {
+  anchor: HTMLElement | null; query: string; groups: SearchGroup[]; expanded: ReadonlySet<string>; active: number; icons: Record<string, string>
+  onActive: (index: number) => void; onPick: (section: string, option?: SearchOption) => void; onExpand: (section: string) => void
 }) {
   const [box, setBox] = useState<{ left: number; top: number; width: number }>()
   useLayoutEffect(() => {
@@ -54,12 +58,12 @@ export function SettingsSearchMenu({ anchor, query, groups, active, icons, onAct
     return () => removeEventListener('resize', place)
   }, [anchor])
   if (!box) return null
-  const rows = menuRows(groups)
+  const rows = menuRows(groups, expanded)
   let position = -1
   return createPortal(<div className="sres-menu" role="listbox" aria-label="Resultados de la búsqueda" style={box} onMouseDown={event => event.preventDefault()}>
     {rows.length === 0 && <div className="sres-none">No hay configuraciones coincidentes</div>}
     {rows.map((row, key) => {
-      if (row.kind === 'more') return <span key={key} className="sres-more">+{row.count} más</span>
+      if (row.kind === 'more') return <button key={key} type="button" className="sres-more" onClick={() => onExpand(row.section)}>+{row.count} más</button>
       const index = ++position
       const on = index === active
       return row.kind === 'category'

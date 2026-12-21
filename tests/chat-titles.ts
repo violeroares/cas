@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { cleanGeneratedTitle, titlePrompt } from '../electron/title-text'
+import { provisionalChatTitle } from '../src/chat-contract'
 
 const message = 'Necesito que revises cómo está implementada la autenticación con Google en el backend y me digas si falta algo'
 const clean = (raw: string, source = message) => cleanGeneratedTitle(raw, source)
@@ -21,4 +22,13 @@ assert.equal(clean('Necesito que revises cómo está implementada la autenticaci
 assert.equal(clean('Crear archivo de prueba', 'Crear archivo de prueba'), 'Crear archivo de prueba')
 assert.equal(clean('   '), undefined)
 assert.equal(clean('"" ...'), undefined)
+// The provisional title: one line, no Markdown or list marks, whole words, about 45 characters; short messages stay as they are.
+assert.equal(provisionalChatTitle('Una pregunta en castellano'), 'Una pregunta en castellano')
+assert.equal(provisionalChatTitle('Necesito que revises cómo está implementada la autenticación con Google en el backend'), 'Necesito que revises cómo está implementada')
+assert.equal(provisionalChatTitle('## **Corregir** los \`estilos\` del [sidebar](https://x.y)\nsegunda línea'), 'Corregir los estilos del sidebar')
+assert.equal(provisionalChatTitle('1. Crear un archivo de prueba\n2. Leerlo'), 'Crear un archivo de prueba')
+assert.equal(provisionalChatTitle('```ts\nconst a = 1\n```'), 'const a = 1')
+assert.equal(provisionalChatTitle('https://ejemplo.com/una/ruta/muy/larga/que/no/tiene/espacios/ni/cortes'), 'https://ejemplo.com/una/ruta/muy/larga/que/no/tiene/espacios/ni/cortes')
+assert.equal(provisionalChatTitle('   \n  '), 'Chat con adjuntos')
+assert(provisionalChatTitle('Hola, ¿podés explicarme detalladamente cómo funciona el sistema de permisos?').length <= 45)
 console.log('Títulos generados: limpieza, límites y copia literal OK')

@@ -155,7 +155,7 @@ function CapabilitySettings() {
 }
 
 export function SettingsModal({ section }: { section: string }) {
-  const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState(''); const [groups, setGroups] = useState<SearchGroup[]>([]); const [act, setAct] = useState(0); const [menu, setMenu] = useState(true); const field = useRef<HTMLLabelElement>(null)
+  const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState(''); const [groups, setGroups] = useState<SearchGroup[]>([]); const [act, setAct] = useState(0); const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set()); const [menu, setMenu] = useState(true); const field = useRef<HTMLLabelElement>(null)
   const T = ({ k, t, d }: { k: string; t: ReactNode; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
   const body: Record<string, ReactNode> = {
     Perfil: <><h3>Perfil</h3>
@@ -202,7 +202,7 @@ export function SettingsModal({ section }: { section: string }) {
     // The section is shown first; then the chosen setting is scrolled to and marked for a moment.
     setTimeout(() => { if (!revealSetting(document, option)) setTimeout(() => revealSetting(document, option), 250) }, 80)
   }
-  const rows = selectableRows(groups)
+  const rows = selectableRows(groups, expanded)
   const key = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!searching) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setMenu(true); if (rows.length) setAct(a => (a + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length) }
@@ -211,10 +211,10 @@ export function SettingsModal({ section }: { section: string }) {
   }
   return <Overlay><div className="modal setm" role="dialog" aria-label="Configuración">
     <div className="hd"><span>Configuración</span><button className="ib" aria-label="Cerrar" onClick={closeModal}><Icon n="x" s={16} /></button></div>
-    <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch" ref={field}><Icon n="search" s={15} /><input placeholder="Buscar" autoFocus value={q} onChange={e => { setQ(e.target.value); setMenu(true); setAct(0) }} onKeyDown={key} onFocus={() => setMenu(true)} onBlur={() => setMenu(false)} /></label>
+    <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch" ref={field}><Icon n="search" s={15} /><input placeholder="Buscar" autoFocus value={q} onChange={e => { setQ(e.target.value); setMenu(true); setAct(0); setExpanded(new Set()) }} onKeyDown={key} onFocus={() => setMenu(true)} onBlur={() => setMenu(false)} /></label>
       {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => open(n as string)}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
       </nav>
-      <div className="scont">{body[cur]}</div></div>{searching && <SettingsSearchIndex query={q} sections={names.map(name => ({ name, content: body[name === 'Modelos' ? 'Proveedores' : name] }))} onGroups={next => setGroups(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next)} />}{searching && menu && <SettingsSearchMenu anchor={field.current} query={q} groups={groups} active={act} icons={icons} onActive={setAct} onPick={pick} />}</div></Overlay>
+      <div className="scont">{body[cur]}</div></div>{searching && <SettingsSearchIndex query={q} sections={names.map(name => ({ name, content: body[name === 'Modelos' ? 'Proveedores' : name] }))} onGroups={next => setGroups(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next)} />}{searching && menu && <SettingsSearchMenu anchor={field.current} query={q} groups={groups} expanded={expanded} active={act} icons={icons} onActive={setAct} onPick={pick} onExpand={section => setExpanded(prev => new Set(prev).add(section))} />}</div></Overlay>
 }
 
 function Form({ title, fields, ok, onOk, children }: { title: string; fields: { l: string; opt?: boolean; ph: string; area?: boolean; v?: string }[]; ok: string; onOk: (v: string[]) => void; children?: ReactNode }) {

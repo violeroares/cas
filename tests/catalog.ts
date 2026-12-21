@@ -238,6 +238,18 @@ async function main() {
         if (!labels().some(text => text.startsWith('Desplazarse al final'))) throw new Error('Search by description failed: ' + labels().join(' | '))
         await type('e')
         if (![...menu().querySelectorAll('.sres-more')].some(item => item.innerText.trim().startsWith('+') && item.innerText.trim().endsWith(' más'))) throw new Error('A category with more results must say how many are left')
+        {
+          const rowsBefore = menu().querySelectorAll('.sres-row').length, more = menu().querySelector('.sres-more'), left = Number(more.innerText.trim().slice(1).split(' ')[0])
+          const heightBefore = menu().scrollHeight
+          more.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); more.click()
+          await new Promise(resolve => setTimeout(resolve, 150))
+          if (menu().querySelectorAll('.sres-row').length !== rowsBefore + left) throw new Error('«+N más» must show every remaining result of its category')
+          if (more.isConnected && more.innerText.trim() === '+' + left + ' más') throw new Error('The counter must disappear once expanded')
+          if (menu().scrollHeight < heightBefore) throw new Error('The menu must fit what was expanded')
+          if (field.value !== 'e' || document.activeElement !== field) throw new Error('Expanding must keep the text and the focus of the field')
+          if (!menu() || box.querySelector('.scont').innerText !== content) throw new Error('Expanding must neither close the menu nor navigate')
+          if (menu().innerText.includes('Mostrar menos')) throw new Error('No «Mostrar menos» in the references')
+        }
         for (const query of ['x', 'cronologia']) {
           await type(query)
           const rows = [...menu().querySelectorAll('.sres-row')]

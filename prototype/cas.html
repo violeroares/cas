@@ -883,7 +883,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .sres-menu .sres-row.opt{padding-left:36px}
 .sres-menu .sres-row .sres-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sres-menu .sres-row mark{background:none;color:var(--blue)}
-.sres-menu .sres-more{display:block;min-height:34px;line-height:34px;padding:0 10px 0 36px;color:var(--muted);font-size:14px}
+.sres-menu .sres-more{display:block;width:100%;min-height:34px;line-height:34px;padding:0 10px 0 36px;color:var(--muted);font-size:14px;text-align:left;cursor:pointer}
 .sres-menu .sres-none{display:grid;place-items:center;min-height:132px;padding:0 16px;color:var(--fg);font-size:15px;font-weight:600;text-align:center}
 .scont .sres-flash{background:#fff3cf;border-radius:8px;box-shadow:0 0 0 6px #fff3cf}
 [data-theme=dark] .scont .sres-flash{background:rgba(255,196,0,.2);box-shadow:0 0 0 6px rgba(255,196,0,.2)}
@@ -2606,7 +2606,23 @@ function requestApproval(c, run, a, then) {
   refreshRun(run, { force: true })
 }
 // Título provisional: igual que provisionalChatTitle (src/chat-contract.ts); Pi lo reemplaza luego por uno generado, que aquí no existe.
-const provisionalTitle = text => { const n = text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim(); return n.length > 80 ? n.slice(0, 77).trimEnd() + '…' : n || 'Chat con adjuntos' }
+const PROVISIONAL_TITLE_CHARS = 45
+/**
+ * The title a conversation has until Pi writes the real one (or for good if that never happens, as in a response that was stopped): the start of the
+ * message in one line, with no Markdown or list marks, cut between words at about 45 characters. It asks nothing of any model.
+ */
+function provisionalTitle(text) {
+  const line = text.replace(/```[^\n]*/g, '\n').split(/\r?\n/).map(part => part.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).find(part => /[\p{L}\p{N}]/u.test(part)) ?? ''
+  const plain = line
+    .replace(/^(?:[#>]+|[-*+•]|\d+[.)])\s+/u, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ').trim().replace(/[\s.:;,\-–—]+$/u, '')
+  if (!plain) return 'Chat con adjuntos'
+  if (plain.length <= PROVISIONAL_TITLE_CHARS) return plain
+  const cut = plain.slice(0, PROVISIONAL_TITLE_CHARS + 1)
+  const end = cut.lastIndexOf(' ')
+  // A first word longer than the limit stays whole: a word is never cut.
+  return (end > 0 ? cut.slice(0, end) : plain.split(' ')[0]).replace(/[\s.:;,\-–—]+$/u, '')
+}
 function sendUserText(c, text, attachments) {
   const run0 = RUNS.get(c.id); if (run0?.active) return false
   if (!text.trim() && !attachments?.length) return false
@@ -3879,8 +3895,9 @@ function placeSettingsSearch() {
   let html = ''
   for (const g of groups) {
     selectable.push({ section: g.section }); html += `<button type="button" class="sres-row${selectable.length - 1 === st.act ? ' on' : ''}" data-act="sres-pick" data-s="${esc(g.section)}" data-k="${selectable.length - 1}">${ic(icons[g.section] ?? 'cog', 16)}<span class="sres-t">${markedText(g.section, st.q)}</span></button>`
-    for (const o of g.options.slice(0, SHOWN_OPTIONS)) { selectable.push({ section: g.section, index: o.index }); html += `<button type="button" class="sres-row opt${selectable.length - 1 === st.act ? ' on' : ''}" data-act="sres-pick" data-s="${esc(g.section)}" data-i="${o.index}" data-k="${selectable.length - 1}"><span class="sres-t">${markedText(o.label, st.q)}</span></button>`}
-    if (g.options.length > SHOWN_OPTIONS) html += `<span class="sres-more">+${g.options.length - SHOWN_OPTIONS} más</span>`
+    const all = !!st.more?.[g.section]
+    for (const o of g.options.slice(0, all ? undefined : SHOWN_OPTIONS)) { selectable.push({ section: g.section, index: o.index }); html += `<button type="button" class="sres-row opt${selectable.length - 1 === st.act ? ' on' : ''}" data-act="sres-pick" data-s="${esc(g.section)}" data-i="${o.index}" data-k="${selectable.length - 1}"><span class="sres-t">${markedText(o.label, st.q)}</span></button>`}
+    if (!all && g.options.length > SHOWN_OPTIONS) html += `<button type="button" class="sres-more" data-act="sres-more" data-s="${esc(g.section)}">+${g.options.length - SHOWN_OPTIONS} más</button>`
   }
   st.rows = selectable
   menu.innerHTML = html || '<div class="sres-none">No hay configuraciones coincidentes</div>'
@@ -4563,6 +4580,7 @@ Object.assign(actions, {
   asec: el => { const id = el.dataset.id, c = actArr('actCollapsed'); S.prefs.actCollapsed = c.includes(id) ? c.filter(x => x !== id) : [...c, id]; render() },
   actremote: () => { S.prefs.actRemote = !S.prefs.actRemote; render() },
   /* ---------- Configuración ---------- */
+  'sres-more': el => { const st = S.modal.st; st.more = { ...st.more, [el.dataset.s]: true }; placeSettingsSearch(); $('[data-setq]')?.focus() },
   'sres-pick': el => pickSetting(el.dataset.s, el.dataset.i === undefined ? undefined : +el.dataset.i),
   setsec: el => { S.modal.s = el.dataset.s; Object.assign(S.modal.st, { page: { type: 'list' }, tab: 'General', pq: '', confirm: false, auth: null, exp: null }); paintOverlay(); const sc = $('.setm .scont'); if (sc) sc.scrollTop = 0 },
   'setsec-open': el => openModal({ k: 'settings', s: el.dataset.s }),
@@ -4653,7 +4671,7 @@ document.addEventListener('input', e => {
   else if (d.purl !== undefined) S.url = t.value
   else if (d.term !== undefined) S.term.v = t.value
   else if (d.pref !== undefined) { S.prefs[d.pref] = t.value; if (d.pref === 'fullName' || d.pref === 'callMe') { const av = $('.setm .av'); if (av) av.innerHTML = profAvatar(24); render() } }
-  else if (d.setq !== undefined) { const st = mst(); st.q = t.value; st.act = 0; st.hide = false; paintOverlay() }
+  else if (d.setq !== undefined) { const st = mst(); st.q = t.value; st.act = 0; st.hide = false; st.more = {}; paintOverlay() }
   else if (d.provq !== undefined) { mst().pq = t.value; paintOverlay() }
   else if (d.provmq !== undefined) { mst().mq = t.value; paintOverlay() }
   else if (d.pjf !== undefined && S.modal?.k === 'projectEdit') { projOf(S.modal.id)[d.pjf] = t.value; renderKeep() }
