@@ -44,7 +44,7 @@ export function SearchModal({ tab }: { tab: string }) {
   </div></Overlay>
 }
 
-const NAV: (string | [string, string])[][] = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Bienestar', 'heart']], [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
+const NAV: (string | [string, string])[][] = [[['General', 'cog'], ['Perfil', 'user'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield']], [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]] as any
 const Row = ({ t, d, children, sub }: { t: ReactNode; d?: ReactNode; children?: ReactNode; sub?: boolean }) => <div className={'setrow' + (sub ? ' cs-sub' : '')}><div className="tx">{t}{d && <small>{d}</small>}</div>{children}</div>
 const Dd = ({ value, opts, on }: { value: string; opts: string[]; on: (v: string) => void }) => <button className="dd" onClick={e => openMenu(e.currentTarget, opts.map(o => ({ label: o, checked: o === value, onClick: () => on(o) })), 230)}>{value}<Icon n="chevD" s={12} /></button>
 
@@ -72,7 +72,7 @@ function CodeSettings() {
     <Row t="Tema y fuente de código"><button className="btn" onClick={() => openModal({ k: 'settings', s: 'Apariencia' })}>Abrir Apariencia</button></Row>
     <Row t="Importar desde otro editor"><Soon label="Importar desde otro editor">Abrir</Soon></Row>
     <Row t="Memoria" d="Administra lo que CAS recuerda."><button className="btn" onClick={() => openModal({ k: 'settings', s: 'Tu CAS' })}>Abrir configuración de memoria</button></Row>
-    <Row t="Inicios de sesión de Code"><button className="btn" onClick={() => openModal({ k: 'settings', s: 'Cuenta' })}>Abrir Cuenta</button></Row>
+    <Row t="Inicios de sesión de Code"><button className="btn" onClick={() => openModal({ k: 'settings', s: 'Perfil' })}>Abrir Perfil</button></Row>
     <Row t={<>Flujos de trabajo dinámicos<Badge>Solo local</Badge></>} d="Permite que CAS ejecute varios agentes a la vez en tareas complejas. Consume tu uso más rápido."><Off label="Flujos de trabajo dinámicos" /></Row>
     <Row t={<>Sugerencias de prompts<Badge>Solo local</Badge></>} d="Aumenta un poco tu uso."><Off label="Sugerencias de prompts" /></Row>
     <Row t={<>Resumen y próximos pasos<Badge>Solo local</Badge></>}><Off label="Resumen y próximos pasos" /></Row>
@@ -101,17 +101,66 @@ function CodeSettings() {
   </div>
 }
 
+// Configuración → Capacidades: reproducción de las cuatro capturas de Claude Desktop. Etapa B: toda la
+// pantalla queda visible, pero ningún control tiene servicio en CAS todavía; no guardan preferencias.
+const Dis = ({ value, label, dim }: { value: string; label: string; dim?: boolean }) => <button type="button" className="cs-dd" style={dim ? { color: 'var(--muted)' } : undefined} disabled aria-label={label + ': ' + value + ' (todavía no disponible)'}>{value}<Icon n="chevD" s={12} /></button>
+const Lnk = ({ children, label, block }: { children: ReactNode; label: string; block?: boolean }) => <button type="button" className={'cs-link' + (block ? ' blk' : '')} disabled aria-label={label + ' (todavía no disponible)'}>{children}</button>
+
+function CapabilitySettings() {
+  return <div className="cs">
+    <h3>Capacidades</h3>
+    <Row t="Gráficos y diagramas en el chat"><Off label="Gráficos y diagramas en el chat" /></Row>
+    <Row t="Crear y editar archivos" d="Si está desactivado, CAS igual puede hacerlo en las sesiones."><Off label="Crear y editar archivos" /></Row>
+    <Row sub t="Usar internet al crear archivos" d={<>Conectarse a internet implica <Lnk label="Riesgos de seguridad">riesgos de seguridad</Lnk>.</>}><Off label="Usar internet al crear archivos" /></Row>
+    <Row sub t="Sitios web permitidos" d="Solo sitios de descarga estándar"><Soon label="Administrar sitios web permitidos">Administrar</Soon></Row>
+    <Row t="Credenciales" d="Guarda las credenciales que necesita cada sitio. Anthropic las almacena de forma segura y solo las agrega a las solicitudes que tus plugins tienen permitido hacer a ese sitio en nombre de CAS."><Soon label="Administrar credenciales">Administrar</Soon></Row>
+    <Row t="Sistemas de diseño"><Soon label="Administrar sistemas de diseño">Administrar</Soon></Row>
+    <h3 className="sec2">Sandboxes en la nube</h3>
+    <Row t={<>Permitir claves de API e inicios de sesión de cualquier organización<Badge>No recomendado</Badge></>} d="Un código malicioso podría enviar datos a la cuenta de otra persona."><Off label="Permitir claves de API e inicios de sesión de cualquier organización" /></Row>
+    <h3 className="sec2">Voz</h3>
+    <Row t="Micrófono"><Dis value="Igual que el sistema" label="Micrófono" /></Row>
+    <Row t="Altavoces"><Dis value="Igual que el sistema" label="Altavoces" /></Row>
+    <Row t="Idioma hablado"><Dis value="Español" label="Idioma hablado" /></Row>
+    <Row t="Idioma de dictado"><Dis value="Automático" label="Idioma de dictado" /></Row>
+    <Row t={<>Mantén presionado para grabar<Hint /></>}><Off label="Mantén presionado para grabar" /></Row>
+    <Row t="Estilo"><Dis value="Seleccionar" label="Estilo" dim /></Row>
+    <Row t="Velocidad"><Dis value="Normal" label="Velocidad" /></Row>
+    <h3 className="sec2">Uso de la computadora<Hint /></h3>
+    <Row t="Habilitar uso de computadora" d={<>CAS puede ver y controlar las apps que permitas. <Lnk label="Más información">Más información</Lnk></>}><Off label="Habilitar uso de computadora" /></Row>
+    <Row sub t="Mostrar aplicaciones cuando CAS termine"><Off label="Mostrar aplicaciones cuando CAS termine" /></Row>
+    <Row sub t="Cómo usa CAS las aplicaciones que permites" d="CAS puede seguir viendo las apps mientras tu computadora está bloqueada."><div className="cs-seg" role="radiogroup" aria-label="Cómo usa CAS las aplicaciones que permites (todavía no disponible)">{['Segundo plano', 'Control total'].map(v => <button key={v} type="button" role="radio" aria-checked={v === 'Segundo plano'} className={v === 'Segundo plano' ? 'on' : ''} disabled>{v}</button>)}</div></Row>
+    <Row sub t="Apps denegadas" d="CAS aún podría afectarlas a través de las aplicaciones que permitas."><Sel value="Agregar aplicación" label="Apps denegadas" /></Row>
+    <h3 className="sec2">Dónde trabaja CAS</h3>
+    <Row t="Navegador preferido"><Sel value="Navegador integrado" label="Navegador preferido" /></Row>
+    <h3 className="sec2">Avanzado</h3>
+    <Row t="Conectores en chats nuevos"><Dis value="Solo cuando un chat los necesite" label="Conectores en chats nuevos" /></Row>
+    <Row t="Sugerir conectores cuando sean útiles"><Off label="Sugerir conectores cuando sean útiles" /></Row>
+    <Row t={<>Cambiar de modelo cuando se marque un mensaje<Hint /></>} d="Si está desactivado, la sesión se pausa."><Off label="Cambiar de modelo cuando se marque un mensaje" /></Row>
+    <Row t="Cambiar de modelo en Code en esta computadora" d="Cuando se marca un mensaje, CAS cambia de modelo sin preguntar. Si está desactivado, CAS pregunta primero o se detiene si no puede preguntar."><Off label="Cambiar de modelo en Code en esta computadora" /></Row>
+    <div className="setrow" style={{ marginTop: 28 }}><div className="tx">Claude Science<Badge>Beta</Badge><small>Un banco de trabajo de IA para la investigación científica y el análisis de datos complejos.</small></div><Soon label="Activar Claude Science">Activar</Soon></div>
+    <h3 className="sec2">Proyectos</h3>
+    <Row t="Modelo predeterminado del coordinador"><Sel value="Seleccionar modelo" label="Modelo predeterminado del coordinador" /></Row>
+    <Row t="Modelo predeterminado para hilos"><Sel value="Seleccionar modelo" label="Modelo predeterminado para hilos" /></Row>
+    <Lnk block label="Restablecer los hilos activos al modelo predeterminado">Restablecer los hilos activos al modelo predeterminado</Lnk><Hint />
+    <h3 className="sec2">Permisos de sitios</h3>
+    <p className="cs-desc">Se aplican a Claude in Chrome y al navegador integrado. No se aplica al navegador en la nube.</p>
+    <Row t="Predeterminado para todos los sitios"><button type="button" className="cs-sel wide" disabled aria-label="Predeterminado para todos los sitios: Seleccionar política predeterminada (todavía no disponible)" style={{ color: 'var(--muted)' }}>Seleccionar política predeterminada<Icon n="chevD" s={12} /></button></Row>
+    <div className="cs-note"><Icon n="info" s={18} />CAS no puede acceder a algunos sitios, aunque los permitas. Tu configuración no puede cambiar esto.</div>
+    <h3 className="sec2">CAS en otras aplicaciones</h3>
+    <Row t="Claude in Chrome"><Off label="Claude in Chrome" /></Row>
+  </div>
+}
+
 export function SettingsModal({ section }: { section: string }) {
   const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState('')
   const T = ({ k, t, d }: { k: string; t: ReactNode; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
   const body: Record<string, ReactNode> = {
-    Cuenta: <><h3>Perfil</h3>
+    Perfil: <><h3>Perfil</h3>
       <Row t="Foto de perfil"><ProfileAvatar large editable /></Row>
       <Row t="Nombre completo"><input className="input" style={{ width: 260 }} aria-label="Nombre completo" maxLength={120} value={p.fullName} onChange={e => setPref('fullName', e.target.value)} /></Row>
       <Row t="¿Cómo quieres que CAS te llame?"><input className="input" style={{ width: 260 }} aria-label="Nombre preferido" maxLength={60} value={p.callMe} onChange={e => setPref('callMe', e.target.value)} /></Row>
-      <T k="greet" t="Saludarte por tu nombre en esta aplicación" /><Row t="¿Qué describe mejor tu trabajo?"><Dd value={p.work} opts={['Seleccionar', 'Desarrollo', 'Diseño', 'Investigación', 'Otro']} on={v => setPref('work', v)} /></Row>
+      <T k="greet" t="Saludarte por tu nombre en esta aplicación" />
       </>,
-    Facturación: <><h3>Plan</h3><Row t="Claude Pro" d="20 USD / mes · se renueva el 5 de enero"><button className="btn" onClick={() => openModal({ k: 'upgrade' })}>Mejorar plan</button></Row><Row t="Método de pago" d="Visa terminada en 4242"><button className="btn" onClick={() => toast('Simulado')}>Actualizar</button></Row><Row t="Créditos de uso" d="Se usan cuando alcanzas tu límite"><button className="btn" onClick={() => toast('Simulado')}>Comprar</button></Row><Row t="Facturas"><button className="btn" onClick={() => toast('Descarga simulada')}>Ver historial</button></Row></>,
     Uso: <><div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}><h3>Tu uso</h3><span style={{ color: 'var(--muted)' }}>Pro</span></div><b>Atención. A este ritmo, alcanzarás tu límite esta noche, antes del restablecimiento del viernes.</b>
       <div style={{ display: 'flex', gap: 8, margin: '14px 0 18px' }}><button className="btn dark" style={{ height: 40 }} onClick={() => openModal({ k: 'upgrade' })}>Mejorar plan</button><button className="btn" style={{ height: 40 }} onClick={() => toast('Simulado')}>Comprar créditos de uso</button></div>
       {[['Sesión actual', 'Comienza con tu primer mensaje', 0, false], ['Esta semana', 'Se restablece el viernes, 7:00 a.m.', 93, false]].map(([a, b, v]) => <div key={a as string} className="setrow" style={{ borderTop: '1px solid var(--bd2)' }}><div className="tx" style={{ maxWidth: 230 }}>{a}<small>{b}</small></div><div className="bar"><i style={{ width: v + '%' }} /></div><span style={{ width: 40, textAlign: 'right', color: (v as number) > 80 ? 'var(--red)' : undefined }}>{v}%</span></div>)}
@@ -130,13 +179,11 @@ export function SettingsModal({ section }: { section: string }) {
       <T k="virtual" t="Conversaciones dinámicas (virtualización)" d="Los lectores de pantalla no pueden acceder a los mensajes que no están cargados. Para acceder al esquema completo de cualquier conversación, presiona Ctrl K y escribe “Esquema de la conversación”." />
       <T k="scrollSend" t="Desplazarse al final al enviar" d="Desactiva esta opción para quedarte en la parte que estás leyendo." /><T k="hotkeys" t="Atajos de una sola tecla" d="Empieza a escribir en cualquier lugar para redactar un mensaje y presiona / para buscar en una lista." /></>,
     'Tu CAS': <><h3>Tu CAS</h3><Row t="Instrucciones personales" d="Preferencias para tus chats"><span /></Row><textarea className="input" placeholder="Ej.: responde de forma concisa y con ejemplos…" value={p.instr} onChange={e => setPref('instr', e.target.value)} /><T k="memory" t="Memoria" d="Recordar detalles de tus chats" /><Row t="Borrar memoria"><button className="btn danger" onClick={() => toast('Memoria borrada')}>Borrar</button></Row></>,
-    Capacidades: <><h3>Capacidades</h3><T k="webSearch" t="Búsqueda web" /><T k="artifacts" t="Artefactos" d="Crea contenido interactivo junto al chat" /><T k="thinking" t="Pensamiento extendido" />
-    </>,
+    Capacidades: <CapabilitySettings />,
     Proveedores: <ProvidersSettings />,
     General: <><h3>General</h3><DefaultModelSetting /></>,
     Notificaciones: <><h3>Notificaciones</h3><T k="notif" t="Notificaciones de escritorio" d="Avisar cuando una respuesta termine" /><T k="sound" t="Sonidos" /><Row t="Probar notificación"><button className="btn" onClick={() => (window as any).desktop?.notify('CAS', 'Notificación de prueba')}>Enviar prueba</button></Row></>,
     Privacidad: <><h3>Privacidad</h3><T k="trainData" t="Ayudar a mejorar Chris Agent Studio" d="Permitir el uso de tus chats para entrenamiento" /><T k="location" t="Metadatos de ubicación" /><Row t="Exportar datos"><button className="btn" onClick={() => toast('Exportación solicitada')}>Exportar</button></Row><Row t="Eliminar todos los chats"><button className="btn danger" onClick={() => { set(s => ({ convs: s.convs.filter(c => c.kind !== 'chat') })); toast('Chats eliminados') }}>Eliminar</button></Row></>,
-    Bienestar: <><h3>Bienestar</h3><T k="breaks" t="Recordatorios de descanso" d="Sugerir pausas durante sesiones largas" /></>,
     Plugins: <><h3>Plugins</h3>{plugins.map(x => <Row key={x.id} t={x.name} d={x.desc}><Toggle on={x.on} onChange={v => set(s => ({ plugins: s.plugins.map(y => y.id === x.id ? { ...y, on: v } : y) }))} /></Row>)}</>,
     Code: <CodeSettings />,
     'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Mantener CAS en ejecución en la bandeja del sistema" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row><TrustedFolders /></>,
@@ -147,7 +194,7 @@ export function SettingsModal({ section }: { section: string }) {
     <div className="hd"><span>Configuración</span><button className="ib" aria-label="Cerrar" onClick={closeModal}><Icon n="x" s={16} /></button></div>
     <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch"><Icon n="search" s={15} /><input placeholder="Buscar" value={q} onChange={e => setQ(e.target.value)} /></label>
       {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => filt(n as string) && <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => openModal({ k: 'settings', s: n as string })}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
-      <button className="api" onClick={() => openModal({ k: 'settings', s: 'Proveedores' })}><span>Claves de API</span><Icon n="chevR" s={14} /></button></nav>
+      </nav>
       <div className="scont">{body[cur]}</div></div></div></Overlay>
 }
 

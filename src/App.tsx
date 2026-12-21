@@ -23,7 +23,7 @@ export default function App() {
     const k = (e: KeyboardEvent) => {
       const c = e.ctrlKey || e.metaKey; const key = e.key.toLowerCase()
       if (c && key === 'k') { e.preventDefault(); openModal({ k: 'search', tab: 'Todo' }) } else if (c && !e.shiftKey && key === 'b') { e.preventDefault(); toggleSidebar() }
-      else if (c && key === '.') { e.preventDefault(); togglePanel() } else if (c && key === ',') { e.preventDefault(); openModal({ k: 'settings', s: 'Cuenta' }) }
+      else if (c && key === '.') { e.preventDefault(); togglePanel() } else if (c && key === ',') { e.preventDefault(); openModal({ k: 'settings', s: 'Perfil' }) }
       else if (c && key === 'n') { e.preventDefault(); go({ n: 'home' }) } else if (c && key === '/') { e.preventDefault(); openModal({ k: 'shortcuts' }) }
       else if (c && e.shiftKey && key === 'd') { e.preventDefault(); togglePanel('changes') } else if (c && e.shiftKey && key === 'b') { e.preventDefault(); togglePanel('browser') }
       else if (c && e.shiftKey && key === 'f') { e.preventDefault(); togglePanel('files') } else if (c && (key === '|' || key === '\\')) { e.preventDefault(); togglePanel('terminal') }

@@ -386,6 +386,12 @@
 .cs-prow .tx{min-width:0}.cs-prow code{font-family:var(--mono);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .cs-prow time{color:var(--muted);font-size:12px;white-space:nowrap}
 
+/* Capacidades (etapa B): selectores sin caja, aviso informativo y descripción de grupo. */
+.cs-dd{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:8px;color:var(--fg);flex:none}.cs-dd svg{color:var(--muted)}.cs-dd:disabled{opacity:.6;cursor:default}
+.cs-desc{color:var(--muted);font-size:13px;line-height:1.4;margin:0 0 6px}
+.cs-note{display:flex;align-items:center;gap:10px;border:1px solid var(--bd2);border-radius:12px;padding:14px 16px;margin:18px 0;color:var(--fg2)}.cs-note svg{flex:none;color:var(--muted)}
+.cs-sel.wide{width:270px}.cs-link.blk{display:inline-flex;align-items:center;margin:10px 0 4px}
+
 /* ---------------- src/components/close-session.css ---------------- */
 /* E4.4.7: confirmation to delete or archive a session, the archived bar and the worktree notice. */
 .close-session p{color:var(--muted)}
@@ -864,7 +870,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .slist{padding:8px;max-height:min(55vh,470px);overflow:auto}.slist h4{font-weight:400;font-size:12.5px;color:var(--muted);padding:10px 12px 6px}.sr{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:8px;width:100%;text-align:left}.sr.on{background:var(--hover)}.sr .h{color:var(--muted)}.sr .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.ent{width:28px;height:24px;border-radius:6px;background:#141414;color:#fff;display:grid;place-items:center}
 .shint{display:flex;gap:18px;padding:12px 20px;border-top:1px solid var(--bd2);font-size:12.5px;color:var(--muted);align-items:center}.shint kbd{font-family:inherit;border:1px solid var(--bd);border-radius:4px;padding:0 5px;margin-left:5px;font-size:11.5px}.shint .r{margin-left:auto}
 .setm{width:min(1023px,100%);height:min(799px,100%);display:flex;flex-direction:column;overflow:hidden}.setm .hd{height:51px;flex:none;display:flex;align-items:center;padding:0 12px 0 20px;font-weight:600;font-size:15px}.setm .hd span{flex:1}.setm .bd{flex:1;display:flex;min-height:0;border-top:1px solid var(--bd2)}
-.snav{width:237px;flex:none;border-right:1px solid var(--bd2);display:flex;flex-direction:column;padding:12px 10px;overflow:auto}.snav .srch{display:flex;align-items:center;gap:8px;height:34px;background:var(--input);border-radius:8px;padding:0 10px;margin-bottom:8px;color:var(--muted)}.snav .srch input{flex:1;color:var(--fg)}.snav hr{border:0;border-top:1px solid var(--bd2);margin:8px 6px}.snav .row{height:34px;font-size:14px;gap:10px}.snav .api{margin-top:auto;display:flex;justify-content:space-between;padding:12px 8px 2px;color:var(--muted);font-size:13px}
+.snav{width:237px;flex:none;border-right:1px solid var(--bd2);display:flex;flex-direction:column;padding:12px 10px;overflow:auto}.snav .srch{display:flex;align-items:center;gap:8px;height:34px;background:var(--input);border-radius:8px;padding:0 10px;margin-bottom:8px;color:var(--muted)}.snav .srch input{flex:1;color:var(--fg)}.snav hr{border:0;border-top:1px solid var(--bd2);margin:8px 6px}.snav .row{height:34px;font-size:14px;gap:10px}
 .scont{flex:1;overflow:auto;padding:20px 22px 24px}.scont h3{font-size:15px;font-weight:600;margin:0 0 6px}.scont h3.sec2{margin-top:34px}.setrow{display:flex;align-items:center;gap:16px;min-height:50px;border-bottom:1px solid var(--bd2);padding:10px 0}.setrow .tx{flex:1;min-width:0}.setrow .tx small{display:block;color:var(--muted);font-size:13px;margin-top:2px;line-height:1.4}.setrow:last-child{border-bottom:0}
 .dd{display:flex;align-items:center;gap:6px;color:var(--muted);height:32px;padding:0 8px;border-radius:8px}.dd:hover{background:var(--hover);color:var(--fg)}.tg{width:42px;height:24px;border-radius:999px;background:#c8c8c8;position:relative;flex:none;transition:background .15s}.tg.on{background:var(--toggle)}.tg::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}.tg.on::after{transform:translateX(18px)}
 .seg3{display:inline-flex;background:var(--track);border-radius:9px;padding:2px}.seg3 button{width:34px;height:28px;display:grid;place-items:center;border-radius:7px}.seg3 button.on{background:var(--comp);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.08)}[data-theme=dark] .seg3 button.on{background:#4a4a4a}
@@ -901,7 +907,7 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .term{background:#141414;color:#ddd;font-family:var(--mono);font-size:12.5px;height:100%;padding:12px;display:flex;flex-direction:column}.term .o{flex:1;overflow:auto;white-space:pre-wrap}.term .l{display:flex;gap:8px}.term input{flex:1;color:inherit}
 .dl{display:flex;white-space:pre;font-family:var(--mono);font-size:12.5px;padding:0 12px}.dl.a{background:rgba(15,157,120,.13)}.dl.d{background:rgba(201,58,58,.12)}.dl.h{color:var(--muted);background:var(--card)}
 .empty{color:var(--muted);text-align:center;padding:40px 0}.hide{display:none!important}.sp{flex:1}
-@media (max-width:860px){.artgrid{grid-template-columns:repeat(2,1fr)}.snav{width:56px}.snav .row span,.snav .srch input,.snav .api{display:none}}
+@media (max-width:860px){.artgrid{grid-template-columns:repeat(2,1fr)}.snav{width:56px}.snav .row span,.snav .srch input{display:none}}
 .sidebar,.mode,.mode *{-webkit-app-region:no-drag}
 .chatp .lst{width:360px}.chatp .cap{color:var(--muted);font-size:12.5px;padding:0 8px 8px}.chatp .g2{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}.chatp .sq{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--fg);flex:none}[data-theme=dark] .chatp .sq{background:#3a3a3a!important}
 .foot{white-space:nowrap;gap:12px}.foot>span:first-child{overflow:hidden;text-overflow:ellipsis}
@@ -3478,10 +3484,10 @@ const projAddChat = (id, m) => { const p = projOf(id); p.chat = [...p.chat, { id
    ============================================================================================ */
 Object.assign(S.prefs, Object.fromEntries(Object.entries({ uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
   virtual: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
-  startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', work: 'Seleccionar', twoStep: false, breaks: true }).filter(([k]) => S.prefs[k] === undefined)))
-const DDOPTS = { work: ['Seleccionar', 'Desarrollo', 'Diseño', 'Investigación', 'Otro'], uiFont: ['Predeterminada · Sistema', 'Serif', 'Monoespaciada'], respFont: ['Coincidir con la interfaz', 'Serif', 'Sans'], width: ['Estrecho', 'Mediano', 'Ancho'],
+  startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', twoStep: false }).filter(([k]) => S.prefs[k] === undefined)))
+const DDOPTS = { uiFont: ['Predeterminada · Sistema', 'Serif', 'Monoespaciada'], respFont: ['Coincidir con la interfaz', 'Serif', 'Sans'], width: ['Estrecho', 'Mediano', 'Ancho'],
   zoom: ['90%', '100%', '110%', '125%'], motion: ['Sistema', 'Reducido', 'Completo'], contrast: ['Sistema', 'Normal', 'Alto'], toasts: ['Cerrar automáticamente', 'Mantener abiertos'] }
-const SNAV = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Bienestar', 'heart']],
+const SNAV = [[['General', 'cog'], ['Perfil', 'user'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield']],
   [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]]
 const SRow = (t, d, ctl = '', sub = false) => `<div class="setrow${sub ? ' cs-sub' : ''}"><div class="tx">${t}${d ? `<small>${d}</small>` : ''}</div>${ctl}</div>`
 const STg = (k, t, d) => SRow(t, d, tgl(!!S.prefs[k], 'preft', `data-k="${k}"`))
@@ -3492,6 +3498,20 @@ const hintI = () => `<span class="cs-hint" aria-hidden="true">${ic('help', 13)}<
 const SOff = label => `<button role="switch" class="tg" disabled aria-checked="false" aria-label="${esc(label)} (todavía no disponible)"></button>`
 const SSel = (value, label) => `<button type="button" class="cs-sel" disabled aria-label="${esc(label)}: ${esc(value)} (todavía no disponible)">${esc(value)}${ic('chevD', 12)}</button>`
 const SSoon = (label, text) => `<button type="button" class="btn" disabled aria-label="${esc(label)} (todavía no disponible)">${text}</button>`
+const SDis = (value, label, dim) => `<button type="button" class="cs-dd"${dim ? ' style="color:var(--muted)"' : ''} disabled aria-label="${esc(label)}: ${esc(value)} (todavía no disponible)">${esc(value)}${ic('chevD', 12)}</button>`
+const SLnk = (text, label, blk) => `<button type="button" class="cs-link${blk ? ' blk' : ''}" disabled aria-label="${esc(label)} (todavía no disponible)">${text}</button>`
+const SOffRow = (t, d, sub) => SRow(t, d, SOff(t.replace(/<[^>]*>/g, '')), sub)
+const capsHTML = () => `<div class="cs"><h3>Capacidades</h3>${SOffRow('Gráficos y diagramas en el chat')}${SOffRow('Crear y editar archivos', 'Si está desactivado, CAS igual puede hacerlo en las sesiones.')}${SRow('Usar internet al crear archivos', 'Conectarse a internet implica ' + SLnk('riesgos de seguridad', 'Riesgos de seguridad') + '.', SOff('Usar internet al crear archivos'), true)}${SRow('Sitios web permitidos', 'Solo sitios de descarga estándar', SSoon('Administrar sitios web permitidos', 'Administrar'), true)}${SRow('Credenciales', 'Guarda las credenciales que necesita cada sitio. Anthropic las almacena de forma segura y solo las agrega a las solicitudes que tus plugins tienen permitido hacer a ese sitio en nombre de CAS.', SSoon('Administrar credenciales', 'Administrar'))}${SRow('Sistemas de diseño', '', SSoon('Administrar sistemas de diseño', 'Administrar'))}
+  <h3 class="sec2">Sandboxes en la nube</h3>${SRow('Permitir claves de API e inicios de sesión de cualquier organización' + SBadge('No recomendado'), 'Un código malicioso podría enviar datos a la cuenta de otra persona.', SOff('Permitir claves de API e inicios de sesión de cualquier organización'))}
+  <h3 class="sec2">Voz</h3>${SRow('Micrófono', '', SDis('Igual que el sistema', 'Micrófono'))}${SRow('Altavoces', '', SDis('Igual que el sistema', 'Altavoces'))}${SRow('Idioma hablado', '', SDis('Español', 'Idioma hablado'))}${SRow('Idioma de dictado', '', SDis('Automático', 'Idioma de dictado'))}${SRow('Mantén presionado para grabar' + hintI(), '', SOff('Mantén presionado para grabar'))}${SRow('Estilo', '', SDis('Seleccionar', 'Estilo', true))}${SRow('Velocidad', '', SDis('Normal', 'Velocidad'))}
+  <h3 class="sec2">Uso de la computadora${hintI()}</h3>${SRow('Habilitar uso de computadora', 'CAS puede ver y controlar las apps que permitas. ' + SLnk('Más información', 'Más información'), SOff('Habilitar uso de computadora'))}${SRow('Mostrar aplicaciones cuando CAS termine', '', SOff('Mostrar aplicaciones cuando CAS termine'), true)}${SRow('Cómo usa CAS las aplicaciones que permites', 'CAS puede seguir viendo las apps mientras tu computadora está bloqueada.', `<div class="cs-seg" role="radiogroup" aria-label="Cómo usa CAS las aplicaciones que permites (todavía no disponible)">${['Segundo plano', 'Control total'].map(v => `<button type="button" role="radio" aria-checked="${v === 'Segundo plano'}" class="${v === 'Segundo plano' ? 'on' : ''}" disabled>${v}</button>`).join('')}</div>`, true)}${SRow('Apps denegadas', 'CAS aún podría afectarlas a través de las aplicaciones que permitas.', SSel('Agregar aplicación', 'Apps denegadas'), true)}
+  <h3 class="sec2">Dónde trabaja CAS</h3>${SRow('Navegador preferido', '', SSel('Navegador integrado', 'Navegador preferido'))}
+  <h3 class="sec2">Avanzado</h3>${SRow('Conectores en chats nuevos', '', SDis('Solo cuando un chat los necesite', 'Conectores en chats nuevos'))}${SOffRow('Sugerir conectores cuando sean útiles')}${SRow('Cambiar de modelo cuando se marque un mensaje' + hintI(), 'Si está desactivado, la sesión se pausa.', SOff('Cambiar de modelo cuando se marque un mensaje'))}${SRow('Cambiar de modelo en Code en esta computadora', 'Cuando se marca un mensaje, CAS cambia de modelo sin preguntar. Si está desactivado, CAS pregunta primero o se detiene si no puede preguntar.', SOff('Cambiar de modelo en Code en esta computadora'))}
+  <div class="setrow" style="margin-top:28px"><div class="tx">Claude Science${SBadge('Beta')}<small>Un banco de trabajo de IA para la investigación científica y el análisis de datos complejos.</small></div>${SSoon('Activar Claude Science', 'Activar')}</div>
+  <h3 class="sec2">Proyectos</h3>${SRow('Modelo predeterminado del coordinador', '', SSel('Seleccionar modelo', 'Modelo predeterminado del coordinador'))}${SRow('Modelo predeterminado para hilos', '', SSel('Seleccionar modelo', 'Modelo predeterminado para hilos'))}${SLnk('Restablecer los hilos activos al modelo predeterminado', 'Restablecer los hilos activos al modelo predeterminado', true)}${hintI()}
+  <h3 class="sec2">Permisos de sitios</h3><p class="cs-desc">Se aplican a Claude in Chrome y al navegador integrado. No se aplica al navegador en la nube.</p>${SRow('Predeterminado para todos los sitios', '', `<button type="button" class="cs-sel wide" disabled aria-label="Predeterminado para todos los sitios: Seleccionar política predeterminada (todavía no disponible)" style="color:var(--muted)">Seleccionar política predeterminada${ic('chevD', 12)}</button>`)}
+  <div class="cs-note">${ic('info', 18)}CAS no puede acceder a algunos sitios, aunque los permitas. Tu configuración no puede cambiar esto.</div>
+  <h3 class="sec2">CAS en otras aplicaciones</h3>${SOffRow('Claude in Chrome')}</div>`
 
 /* ---------- Carpetas (registro simulado) ---------- */
 const FOLD_LISTED = 5
@@ -3600,7 +3620,7 @@ function codeSettingsHTML() {
     <h3 class="sec2">Code</h3>${SRow('Prefijo de rama', '', SIn('branchPrefix', 'Prefijo de rama', 220))}${SRow('Etiquetar sesiones por estado', 'Aumenta un poco tu uso.', SOff('Etiquetar sesiones por estado'))}
     ${SRow('Vista de transcripción predeterminada', '', `<div class="cs-seg" role="radiogroup" aria-label="Vista de transcripción predeterminada (todavía no disponible)">${VIEWS.map(v => `<button type="button" role="radio" aria-checked="${v === 'Normal'}" class="${v === 'Normal' ? 'on' : ''}" disabled>${v}</button>`).join('')}</div>`)}
     ${SRow('Tema y fuente de código', '', '<button class="btn" data-act="setsec" data-s="Apariencia">Abrir Apariencia</button>')}${SRow('Importar desde otro editor', '', SSoon('Importar desde otro editor', 'Abrir'))}
-    ${SRow('Memoria', 'Administra lo que CAS recuerda.', '<button class="btn" data-act="setsec" data-s="Tu CAS">Abrir configuración de memoria</button>')}${SRow('Inicios de sesión de Code', '', '<button class="btn" data-act="setsec" data-s="Cuenta">Abrir Cuenta</button>')}
+    ${SRow('Memoria', 'Administra lo que CAS recuerda.', '<button class="btn" data-act="setsec" data-s="Tu CAS">Abrir configuración de memoria</button>')}${SRow('Inicios de sesión de Code', '', '<button class="btn" data-act="setsec" data-s="Perfil">Abrir Perfil</button>')}
     ${SRow('Flujos de trabajo dinámicos' + SBadge('Solo local'), 'Permite que CAS ejecute varios agentes a la vez en tareas complejas. Consume tu uso más rápido.', SOff('Flujos de trabajo dinámicos'))}${SRow('Sugerencias de prompts' + SBadge('Solo local'), 'Aumenta un poco tu uso.', SOff('Sugerencias de prompts'))}
     ${SRow('Resumen y próximos pasos' + SBadge('Solo local'), '', SOff('Resumen y próximos pasos'))}${SRow('Cuando pides una tarea no relacionada' + SBadge('Solo local'), '', SSel('Pregúntame', 'Cuando pides una tarea no relacionada'))}${STg('keepAwake', 'Mantener el equipo activo durante tareas')}
     <h3 class="sec2">Pull requests</h3>${SRow('Abrir pull requests automáticamente' + SBadge('Solo en la nube'), '', SSel('Desactivado', 'Abrir pull requests automáticamente'))}
@@ -3617,9 +3637,8 @@ function settingsBody(cur) {
   const P = S.prefs, theme = S.theme
   const bars = (rows, cls = '') => rows.map(([a, b, v, c]) => `<div class="setrow"${cls ? '' : ' style="border-top:1px solid var(--bd2)"'}><div class="tx" style="max-width:230px">${a}<small>${b}</small></div><div class="bar${cls}"><i style="width:${v}%"></i></div><span style="${c ? 'width:150px;text-align:right;color:var(--muted)' : `width:40px;text-align:right;${v > 80 ? 'color:var(--red)' : ''}`}">${c ?? v + '%'}</span></div>`).join('')
   const body = {
-    Cuenta: `<h3>Perfil</h3>${SRow('Foto de perfil', '', `<button type="button" class="av" data-act="avatar" style="width:46px;height:46px;font-size:14px" aria-label="Editar foto de perfil" title="Editar foto de perfil">${profAvatar(24)}</button>`)}
-      ${SRow('Nombre completo', '', SIn('fullName', 'Nombre completo', 260, 120))}${SRow('¿Cómo quieres que CAS te llame?', '', SIn('callMe', 'Nombre preferido', 260, 60))}${STg('greet', 'Saludarte por tu nombre en esta aplicación')}${SRow('¿Qué describe mejor tu trabajo?', '', SDd('work'))}`,
-    Facturación: `<h3>Plan</h3>${SRow('Claude Pro', '20 USD / mes · se renueva el 5 de enero', '<button class="btn" data-act="upgrade">Mejorar plan</button>')}${SRow('Método de pago', 'Visa terminada en 4242', '<button class="btn" data-act="simtoast" data-t="Simulado">Actualizar</button>')}${SRow('Créditos de uso', 'Se usan cuando alcanzas tu límite', '<button class="btn" data-act="simtoast" data-t="Simulado">Comprar</button>')}${SRow('Facturas', '', '<button class="btn" data-act="simtoast" data-t="Descarga simulada">Ver historial</button>')}`,
+    Perfil: `<h3>Perfil</h3>${SRow('Foto de perfil', '', `<button type="button" class="av" data-act="avatar" style="width:46px;height:46px;font-size:14px" aria-label="Editar foto de perfil" title="Editar foto de perfil">${profAvatar(24)}</button>`)}
+      ${SRow('Nombre completo', '', SIn('fullName', 'Nombre completo', 260, 120))}${SRow('¿Cómo quieres que CAS te llame?', '', SIn('callMe', 'Nombre preferido', 260, 60))}${STg('greet', 'Saludarte por tu nombre en esta aplicación')}`,
     Uso: `<div style="display:flex;gap:10px;align-items:baseline"><h3>Tu uso</h3><span style="color:var(--muted)">Pro</span></div><b>Atención. A este ritmo, alcanzarás tu límite esta noche, antes del restablecimiento del viernes.</b>
       <div style="display:flex;gap:8px;margin:14px 0 18px"><button class="btn dark" style="height:40px" data-act="upgrade">Mejorar plan</button><button class="btn" style="height:40px" data-act="simtoast" data-t="Simulado">Comprar créditos de uso</button></div>
       ${bars([['Sesión actual', 'Comienza con tu primer mensaje', 0], ['Esta semana', 'Se restablece el viernes, 7:00 a.m.', 93]])}
@@ -3632,12 +3651,11 @@ function settingsBody(cur) {
       ${STg('virtual', 'Conversaciones dinámicas (virtualización)', 'Los lectores de pantalla no pueden acceder a los mensajes que no están cargados. Para acceder al esquema completo de cualquier conversación, presiona Ctrl K y escribe “Esquema de la conversación”.')}
       ${STg('scrollSend', 'Desplazarse al final al enviar', 'Desactiva esta opción para quedarte en la parte que estás leyendo.')}${STg('hotkeys', 'Atajos de una sola tecla', 'Empieza a escribir en cualquier lugar para redactar un mensaje y presiona / para buscar en una lista.')}`,
     'Tu CAS': `<h3>Tu CAS</h3>${SRow('Instrucciones personales', 'Preferencias para tus chats', '<span></span>')}<textarea class="input" data-pref="instr" data-fid="pf-instr" placeholder="Ej.: responde de forma concisa y con ejemplos…">${esc(P.instr)}</textarea>${STg('memory', 'Memoria', 'Recordar detalles de tus chats')}${SRow('Borrar memoria', '', '<button class="btn danger" data-act="simtoast" data-t="Memoria borrada">Borrar</button>')}`,
-    Capacidades: `<h3>Capacidades</h3>${STg('webSearch', 'Búsqueda web')}${STg('artifacts', 'Artefactos', 'Crea contenido interactivo junto al chat')}${STg('thinking', 'Pensamiento extendido')}`,
+    Capacidades: capsHTML(),
     Proveedores: providersHTML(),
     General: `<h3>General</h3>${SRow('Modelo predeterminado', '', modelSelectHTML('default', 'dd model-select'))}`,
     Notificaciones: `<h3>Notificaciones</h3>${STg('notif', 'Notificaciones de escritorio', 'Avisar cuando una respuesta termine')}${STg('sound', 'Sonidos')}${SRow('Probar notificación', '', '<button class="btn" data-act="simtoast" data-t="Notificación de prueba">Enviar prueba</button>')}`,
     Privacidad: `<h3>Privacidad</h3>${STg('trainData', 'Ayudar a mejorar Chris Agent Studio', 'Permitir el uso de tus chats para entrenamiento')}${STg('location', 'Metadatos de ubicación')}${SRow('Exportar datos', '', '<button class="btn" data-act="simtoast" data-t="Exportación solicitada">Exportar</button>')}${SRow('Eliminar todos los chats', '', '<button class="btn danger" data-act="delchats">Eliminar</button>')}`,
-    Bienestar: `<h3>Bienestar</h3>${STg('breaks', 'Recordatorios de descanso', 'Sugerir pausas durante sesiones largas')}`,
     Plugins: `<h3>Plugins</h3>${S.plugins.map(x => SRow(esc(x.name), esc(x.desc), tgl(x.on, 'plugtoggle', `data-id="${x.id}"`))).join('')}`,
     Code: codeSettingsHTML(),
     'Aplicación de escritorio': `<h3>Aplicación de escritorio</h3>${STg('startup', 'Iniciar con el sistema')}${STg('tray', 'Mantener CAS en ejecución en la bandeja del sistema')}${STg('quick', 'Entrada rápida', 'Atajo: Ctrl+Alt+Espacio')}${STg('autoUpdate', 'Actualizaciones automáticas')}
@@ -3649,7 +3667,7 @@ function settingsHTML(m) {
   const st = m.st, cur = m.s === 'Modelos' ? 'Proveedores' : m.s === 'desktop' ? 'Aplicación de escritorio' : m.s, filt = n => !st.q || n.toLowerCase().includes(st.q.toLowerCase())
   return ovl(`<div class="modal setm" role="dialog" aria-label="Configuración"><div class="hd"><span>Configuración</span>${xBtn}</div><div class="bd"><nav class="snav" aria-label="Secciones"><label class="srch">${ic('search', 15)}<input placeholder="Buscar" data-fid="setq" data-setq value="${esc(st.q)}"></label>
     ${SNAV.map((g, i) => `<div>${i > 0 ? '<hr>' : ''}${g.map(([n, i2]) => filt(n) ? `<button class="row${n === cur ? ' on' : ''}" data-act="setsec" data-s="${n}">${ic(i2, 16)}<span>${n}</span></button>` : '').join('')}</div>`).join('')}
-    <button class="api" data-act="setsec" data-s="Proveedores"><span>Claves de API</span>${ic('chevR', 14)}</button></nav><div class="scont">${settingsBody(cur)}</div></div></div>${S.tfOpen ? trustedDialogHTML() : ''}`)
+    </nav><div class="scont">${settingsBody(cur)}</div></div></div>${S.tfOpen ? trustedDialogHTML() : ''}`)
 }
 
 /* ============================================================================================
@@ -3931,11 +3949,11 @@ const themeItems = () => [
   { label: 'Alternar barra lateral', kbd: 'Ctrl+B', onClick: toggleSidebar }, { label: 'Alternar panel lateral', kbd: 'Ctrl+.', onClick: () => togglePanel() },
   { label: 'Tema claro', onClick: () => set({ theme: 'light' }) }, { label: 'Tema oscuro', onClick: () => set({ theme: 'dark' }) }, { label: 'Tema del sistema', onClick: () => set({ theme: 'system' }) }]
 const appMenu = el => openMenu(el, [
-  { label: 'Nueva sesión', kbd: 'Ctrl+N', onClick: () => go({ n: 'home' }) }, { label: 'Buscar', kbd: 'Ctrl+K', onClick: () => openModal({ k: 'search', tab: 'Todo' }) }, { label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Cuenta' }) }, { sep: true },
+  { label: 'Nueva sesión', kbd: 'Ctrl+N', onClick: () => go({ n: 'home' }) }, { label: 'Buscar', kbd: 'Ctrl+K', onClick: () => openModal({ k: 'search', tab: 'Todo' }) }, { label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Perfil' }) }, { sep: true },
   { label: 'Ver', items: themeItems() }, { label: 'Ayuda', items: [{ label: 'Atajos de teclado', kbd: 'Ctrl+/', onClick: () => openModal({ k: 'shortcuts' }) }, { label: 'Novedades', onClick: () => openModal({ k: 'whatsnew' }) }] }, { sep: true },
   { label: 'Salir', onClick: () => window.close() }], 240)
 const userMenu = el => openMenu(el, [
-  { header: profName() || 'Usuario' }, { icon: 'gear2', label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Cuenta' }) }, { icon: 'gauge', label: 'Uso', onClick: () => openModal({ k: 'settings', s: 'Uso' }) },
+  { header: profName() || 'Usuario' }, { icon: 'gear2', label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Perfil' }) }, { icon: 'gauge', label: 'Uso', onClick: () => openModal({ k: 'settings', s: 'Uso' }) },
   { icon: 'globe', label: 'Idioma', onClick: () => toast('Idioma: Español') },
   { icon: 'help', label: 'Ayuda', items: [{ label: 'Atajos de teclado', kbd: 'Ctrl+/', onClick: () => openModal({ k: 'shortcuts' }) }, { label: 'Novedades', onClick: () => openModal({ k: 'whatsnew' }) }, { label: 'Enviar comentarios', onClick: () => openModal({ k: 'feedback' }) }] },
   { icon: 'chat', label: 'Enviar comentarios', onClick: () => toast('Comentarios (simulado)') }, { sep: true },
@@ -4423,7 +4441,7 @@ document.addEventListener('contextmenu', e => { const h = e.target.closest?.('.a
 document.addEventListener('keydown', e => {
   const t = e.target, c = e.ctrlKey || e.metaKey, key = e.key.toLowerCase()
   if (e.key === 'Escape' && S.tfOpen) { e.stopPropagation(); return }
-  if (c && key === ',') { e.preventDefault(); openModal({ k: 'settings', s: 'Cuenta' }); return }
+  if (c && key === ',') { e.preventDefault(); openModal({ k: 'settings', s: 'Perfil' }); return }
   if (c && !e.shiftKey && key === 'f' && S.view.n === 'library') { e.preventDefault(); $('#libq')?.focus(); return }
   if (t.dataset?.term !== undefined && e.key === 'Enter') { termRun(t.value); renderKeep(); return }
   if (t.dataset?.pvd !== undefined && e.key === 'Enter') { e.preventDefault(); psend(); return }

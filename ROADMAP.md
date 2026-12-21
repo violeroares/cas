@@ -304,12 +304,22 @@ Los requisitos de E5.1 y E5.2 anteriores se conservan; esta división los ordena
   - Verificaciones: lógica pura y reglas de Chat en `tool-wording`; regresión en `chat` y `tool-activity` (siete aserciones de `chat` actualizadas al indicador nuevo); typecheck y build; ventana real con las secuencias breve, larga, rápida, cancelar y terminar en plena transición.
   - Medición con Ollama real (modelo cargado, `high`): `connecting` duró 610 ms en una ejecución y ~2,1 s en otra; ~75 ms son de CAS, y el resto es Ollama, que envía cabeceras y primer fragmento juntos al producir el primer token. Pi y CAS emiten los estados igual que antes de E5.1.4; el indicador los sigue con ~70 ms de la salida de 66 ms.
   - Limitaciones conocidas: (1) «Conectando» cubre desde `turn_start` hasta las cabeceras de la respuesta, es decir conectar, cargar el modelo y procesar el prompt hasta el primer token; con los eventos de Pi no se distinguen. Mostrar «Cargando modelo» requeriría consultar Ollama (`/api/ps`) o precargarlo, y no se hace; (2) en una ejecución se vieron ~1,5 s adicionales antes de que Ollama recibiera la petición, sin causa identificada ni reproducida; (3) el umbral de 5 s del cronómetro de Chat es provisional; (4) en Chat con herramientas el rótulo de actividad y el encabezado de la herramienta siguen separados; (5) en Code, al pasar entre línea independiente y encabezado de herramienta, la animación se reinicia.
-- Fase 5 (configuración de la cronología, inspirada en OpenCode): **registrada, sin implementar. Antes de implementar se presentan la auditoría, el alcance detallado y un prototipo visual interactivo para aprobación; no empieza hasta finalizar y aprobar la fase 4.** Reemplaza el alcance anterior (un solo interruptor «Mostrar razonamiento del modelo»), que pasa a ser una categoría de esta sección.
+- Fase 5 (configuración de la cronología, inspirada en OpenCode): **auditoría aprobada con precisiones (ver abajo); sin implementar. Antes de tocar CAS se presenta un prototipo visual interactivo en `prototype/cas.html` (sección EXPERIMENTOS) para aprobación.** Reemplaza el alcance anterior (un solo interruptor «Mostrar razonamiento del modelo»), que pasa a ser una categoría de esta sección.
   - Referencias de diseño: cinco capturas de OpenCode (un nivel cada una) en `docs/diseno/referencias-e5.1.4/opencode/` (fuera de Git).
   - Sección propia en Configuración → Cronología. Selector de cinco niveles: Solo texto, Discreto, Compacto, Detallado y Todo; cada nivel fija una combinación predefinida de las opciones avanzadas, como muestran las capturas. Sección «Avanzado» desplegable con control individual de visibilidad, agrupación y colapso por categoría, y posibilidad de personalizar cada opción. Preferencias persistentes, con efecto inmediato en conversaciones existentes y nuevas. Razonamiento oculto por defecto en CAS (también en instalaciones existentes sin la preferencia).
   - Otras preferencias a contemplar: ancho de la cronología, actividad en segundo plano, plegar mensajes largos, archivos modificados y ajuste de líneas en bloques de código.
   - Condiciones: PI FIRST; auditar antes qué funcionalidades y categorías existen realmente en CAS y Pi; no incorporar controles sin funcionalidad; lo pendiente se vincula con su etapa del ROADMAP (p. ej., archivos modificados con E5.1.6); ninguna preferencia puede ocultar autorizaciones pendientes, errores críticos ni avisos que requieran intervención; sin cambios en historial, razonamiento real del modelo, contexto, streaming ni cálculo de tokens; se preservan las animaciones y comportamientos aprobados; reproducir fielmente las referencias dentro del sistema visual de CAS; consultar toda ambigüedad.
   - Los estados de actividad, animaciones y cronómetros no dependen de estas preferencias.
+  - **Alcance aprobado tras la auditoría (precisiones):**
+    1. Valor inicial: razonamiento oculto por defecto en Chat y Code, también en instalaciones existentes; las demás categorías conservan el comportamiento actual de CAS.
+    2. Cinco niveles según las capturas de OpenCode (Solo texto, Discreto, Compacto, Detallado, Todo); se muestra «Personalizado» cuando los ajustes avanzados no coinciden con ninguna plantilla, sin sexto nivel.
+    3. Controles avanzados: visibilidad, agrupación y colapso independientes cuando corresponda.
+    4. Comentarios: el texto del asistente permanece siempre visible. Su agrupación no se implementa hasta explicar y aprobar su efecto sobre los bloques de texto intermedios y finales.
+    5. Siempre visibles: autorizaciones pendientes, solicitudes de intervención, errores, operaciones bloqueadas, denegadas, canceladas e interrumpidas y avisos de cambio de directorio.
+    6. El indicador de actividad funciona con independencia de la visibilidad de las categorías.
+    7. Opciones adicionales: ajustar bloques de código al ancho; plegar mensajes largos (activado por defecto, conserva el comportamiento actual).
+    8. Fuera de alcance hasta sus etapas: Subagentes y Actividad en segundo plano (E7), Archivos modificados (E5.1.6). No se duplica el ajuste de ancho de conversación ni se modifica «Pensamiento extendido» de Capacidades.
+    - Condiciones técnicas: orden cronológico original estricto; sin límites arbitrarios a la consulta de resultados históricos; las preferencias se aplican a conversaciones nuevas e históricas; sin cambios en sesiones nativas de Pi, razonamiento real, streaming, contexto ni contabilización de tokens. *(El mensaje de aprobación llegó cortado tras «Conservar todas las…»; falta registrar el resto de las condiciones.)*
 - **Markdown en los mensajes del usuario (mejora independiente de E5.1.4).** **Aprobada** tras validación manual: negrita y cursiva con asteriscos, código en línea, citas, listas numeradas y con asteriscos, y bloques cerrados en tarjetas sin cabecera ni botón; el resto queda literal. Texto de 14 px, contraído por altura (14 líneas completas, 15 contraídas; recorte de 10 líneas con desvanecimiento desde la séptima) y botón que copia el original. Solo cambia la presentación.
 - **Tarjetas `diff` de las respuestas del asistente (mejora visual pendiente).** Claude Desktop muestra el texto en rojo y verde sin fondos de color y la tarjeta difiere en el ancho. No incluye los diffs de las herramientas.
 - **Imágenes y resultados (auditoría registrada, sin aprobar ni implementar).**
@@ -340,6 +350,10 @@ Sobre E3–E5 y **antes de E7**. Revisar los paquetes, cargadores y APIs de Pi. 
 ### E7 — Subagentes multimodelo, delegación, agentes especializados, paralelismo y equipos
 
 Sobre E4–E6. Reutilizar sesiones independientes, eventos y abortos de Pi. Evaluar el ejemplo oficial de subagentes dentro del límite de permisos de CAS. CAS mantiene cola durable, responsables, ámbitos de escritura y resultados confirmados.
+
+- **Antecedente:** el repositorio anterior `violeroares/chris-agent-studio` implementó subagentes automáticos con Pi 1.10.0 (herramienta `delegate`, solo lectura, sesiones hijas, tabla de delegaciones con recuperación tras reinicio y cola de concurrencia por servidor de inferencia): PR #8, merge `d714445`, rama `feat/automatic-subagents` (CAS 0.0.14). Arquitectura distinta (monorepo `@cas/*`, Pi tras HTTP); no existe nada equivalente en este repositorio.
+- **Al llegar a E7:** auditar qué código, diseños y pruebas de ese antecedente pueden reutilizarse o adaptarse. No asumir una reescritura completa ni copiar sin revisar permisos, persistencia e IPC de CAS.
+- **Cronología:** incorporar la categoría «Subagentes» a la configuración de Cronología (E5.1.4, fase 5) cuando exista la funcionalidad real, con su plantilla por nivel y su regla de elementos siempre visibles. Lo mismo para «Actividad en segundo plano».
 
 - **E7.1** — Agentes especializados y selección independiente de proveedor, modelo y esfuerzo. Verificar aislamiento de contexto, destinos y conteos.
 - **E7.2** — Delegación autorizada y entrega de resultados. El agente principal podrá crear y delegar tareas a subagentes autónomamente, también en modo Code, dentro de los permisos del entorno. Probar idempotencia, intervención y reanudación individual.
@@ -419,6 +433,21 @@ Sobre E16 aprobado. CAS integra el runtime y los datos de Pi en el empaquetado d
 
 - **E17.1** — Construcción reproducible e instalación, actualización y recuperación en Windows. Probar con perfiles limpios y existentes.
 - **E17.2** — Distribución autorizada. Validar el artefacto final, instrucciones y canal antes de publicar.
+
+### Limpieza de Configuración — Etapa A (implementada, pendiente de aprobación)
+
+- Eliminadas las secciones Facturación y Bienestar, el acceso inferior «Claves de API» (los proveedores y credenciales siguen en Proveedores, sin cambios en `CredentialStore`) y la opción «¿Qué describe mejor tu trabajo?». «Cuenta» pasa a «Perfil» y se actualizaron `Ctrl+,`, los menús y los accesos relacionados. Las preferencias `work` y `breaks` ya no tienen interfaz; sus valores guardados no se borran.
+- Etapa B (implementada, pendiente de aprobación visual): Configuración → Capacidades reproduce las cuatro capturas de Claude Desktop con todos los controles deshabilitados. Después se decide, grupo por grupo, qué conservar, adaptar, eliminar o incorporar al ROADMAP.
+
+### Ampliación futura — CAS Web y runtime independiente (solo registrada; no implementar)
+
+- Acceso local desde navegador sin depender necesariamente de Electron.
+- Interfaz React compartida entre Desktop y Web.
+- Un único runtime, almacenamiento, sistema de permisos y sesiones Pi.
+- Adaptadores IPC y HTTP/WebSocket.
+- Posibilidad futura de ejecución headless y acceso seguro por red local.
+- Auditar las dependencias de Electron antes de decidir la arquitectura definitiva.
+- Mantener PI FIRST, sin duplicar lógica ni regresar innecesariamente al monorepo anterior.
 
 ### Dependencias transversales que se adelantan
 
