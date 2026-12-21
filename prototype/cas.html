@@ -876,6 +876,17 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .shint{display:flex;gap:18px;padding:12px 20px;border-top:1px solid var(--bd2);font-size:12.5px;color:var(--muted);align-items:center}.shint kbd{font-family:inherit;border:1px solid var(--bd);border-radius:4px;padding:0 5px;margin-left:5px;font-size:11.5px}.shint .r{margin-left:auto}
 .setm{width:min(1023px,100%);height:min(799px,100%);display:flex;flex-direction:column;overflow:hidden}.setm .hd{height:51px;flex:none;display:flex;align-items:center;padding:0 12px 0 20px;font-weight:600;font-size:15px}.setm .hd span{flex:1}.setm .bd{flex:1;display:flex;min-height:0;border-top:1px solid var(--bd2)}
 .snav{width:237px;flex:none;border-right:1px solid var(--bd2);display:flex;flex-direction:column;padding:12px 10px;overflow:auto}.snav .srch{display:flex;align-items:center;gap:8px;height:34px;background:var(--input);border-radius:8px;padding:0 10px;margin-bottom:8px;color:var(--muted)}.snav .srch input{flex:1;color:var(--fg)}.snav hr{border:0;border-top:1px solid var(--bd2);margin:8px 6px}.snav .row{height:34px;font-size:14px;gap:10px}
+.sres-menu{position:fixed;background:var(--menu);border-radius:14px;box-shadow:var(--shadow);padding:6px;z-index:400;max-height:min(420px,calc(100vh - 24px));overflow:auto;animation:pop .1s}
+.sres-menu .sres-row{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:0 10px;border-radius:9px;color:var(--fg);font-size:14px;text-align:left;cursor:pointer}
+.sres-menu .sres-row.on{background:var(--hover)}
+.sres-menu .sres-row>svg{flex:none;color:var(--fg)}
+.sres-menu .sres-row.opt{padding-left:36px}
+.sres-menu .sres-row .sres-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sres-menu .sres-row mark{background:none;color:var(--blue)}
+.sres-menu .sres-more{display:block;min-height:34px;line-height:34px;padding:0 10px 0 36px;color:var(--muted);font-size:14px}
+.sres-menu .sres-none{display:grid;place-items:center;min-height:132px;padding:0 16px;color:var(--fg);font-size:15px;font-weight:600;text-align:center}
+.scont .sres-flash{background:#fff3cf;border-radius:8px;box-shadow:0 0 0 6px #fff3cf}
+[data-theme=dark] .scont .sres-flash{background:rgba(255,196,0,.2);box-shadow:0 0 0 6px rgba(255,196,0,.2)}
 .scont{flex:1;overflow:auto;padding:20px 22px 24px}.scont h3{font-size:15px;font-weight:600;margin:0 0 6px}.scont h3.sec2{margin-top:34px}.setrow{display:flex;align-items:center;gap:16px;min-height:50px;border-bottom:1px solid var(--bd2);padding:10px 0}.setrow .tx{flex:1;min-width:0}.setrow .tx small{display:block;color:var(--muted);font-size:13px;margin-top:2px;line-height:1.4}.setrow:last-child{border-bottom:0}
 .dd{display:flex;align-items:center;gap:6px;color:var(--muted);height:32px;padding:0 8px;border-radius:8px}.dd:hover{background:var(--hover);color:var(--fg)}.tg{width:42px;height:24px;border-radius:999px;background:#c8c8c8;position:relative;flex:none;transition:background .15s}.tg.on{background:var(--toggle)}.tg::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}.tg.on::after{transform:translateX(18px)}
 .seg3{display:inline-flex;background:var(--track);border-radius:9px;padding:2px}.seg3 button{width:34px;height:28px;display:grid;place-items:center;border-radius:7px}.seg3 button.on{background:var(--comp);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.08)}[data-theme=dark] .seg3 button.on{background:#4a4a4a}
@@ -3166,6 +3177,7 @@ function closeModal() { S.modal = null; paintOverlay() }
 function modalEsc() {
   const m = S.modal; if (!m) return false
   const st = m.st
+  if (m.k === 'settings' && (st.q ?? '').trim()) { st.q = ''; paintOverlay(); return true }
   if (m.k === 'newProject') { if (st.repoOpen) { st.repoOpen = false; paintOverlay(); $('#np-plus')?.focus(); return true } if (st.layer) { st.layer = null; paintOverlay(); $('#np-plus')?.focus(); return true } }
   if (m.k === 'projectEdit' && st.pick) { st.pick = false; paintOverlay(); return true }
   if (m.k === 'settings') S.tfOpen = false
@@ -3809,11 +3821,80 @@ function settingsBody(cur) {
   }
   return body[cur] ?? ''
 }
+/* Búsqueda de Configuración: el mismo algoritmo que CAS (src/settings-search.ts) sobre el contenido real de todas las secciones, montado fuera de la vista. */
+const normalizeSearch = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
+const matchesSearch = (t, q) => { const w = normalizeSearch(q); return !!w && normalizeSearch(t).includes(w) }
+function readableText(el) {
+  const parts = [el.textContent ?? '']
+  for (const n of [el, ...el.querySelectorAll('[aria-label],[title],[placeholder]')]) for (const a of ['aria-label', 'title', 'placeholder']) { const v = n.getAttribute(a); if (v) parts.push(v) }
+  return parts.join(' ')
+}
+function matchRange(label, q) {
+  const w = normalizeSearch(q); if (!w) return
+  let plain = ''; const origin = []
+  for (let at = 0; at < label.length;) {
+    const size = label.codePointAt(at) > 0xffff ? 2 : 1
+    for (const ch of label.slice(at, at + size).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s/g, ' ')) { plain += ch; origin.push(at) }
+    at += size
+  }
+  const found = plain.indexOf(w); if (found < 0) return
+  const last = found + w.length - 1
+  return [origin[found], origin[last] + (label.codePointAt(origin[last]) > 0xffff ? 2 : 1)]
+}
+function contentChildren(el) {
+  const only = el.children.length === 1 ? el.firstElementChild : undefined
+  return [...(only?.classList.contains('cs') ? only.children : el.children)]
+}
+function settingTitle(item) {
+  const tx = item.querySelector('.tx')
+  if (tx) { const c = tx.cloneNode(true); c.querySelectorAll('small').forEach(n => n.remove()); const t = (c.textContent ?? '').replace(/\s+/g, ' ').trim(); if (t) return t }
+  return (item.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+}
+function searchSettings(container, q) {
+  const groups = []
+  for (const section of container.querySelectorAll(':scope > section[data-section]')) {
+    const name = section.getAttribute('data-section'), body = section.querySelector(':scope > .sres-body'); if (!body) continue
+    const options = []
+    contentChildren(body).forEach((child, index) => { if (matchesSearch(readableText(child), q)) options.push({ index, label: child.tagName === 'H3' ? (child.textContent ?? '').trim() : settingTitle(child) }) })
+    if (options.length || matchesSearch(name, q)) groups.push({ section: name, options })
+  }
+  return groups
+}
+function revealSetting(index) {
+  const content = $('.setm .scont'); if (!content) return false
+  if (index === undefined) { content.scrollTo?.({ top: 0 }); return true }
+  const target = contentChildren(content)[index]; if (!target) return false
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' }); target.classList.add('sres-flash'); setTimeout(() => target.classList.remove('sres-flash'), 1800)
+  return true
+}
+const SHOWN_OPTIONS = 3
+const markedText = (text, q) => { const r = matchRange(text, q); return r ? esc(text.slice(0, r[0])) + '<mark>' + esc(text.slice(r[0], r[1])) + '</mark>' + esc(text.slice(r[1])) : esc(text) }
+/** Rellena el menú de resultados con lo que coincide en el contenido montado y lo coloca bajo el campo, más ancho que él. */
+function placeSettingsSearch() {
+  const m = S.modal; if (m?.k !== 'settings') return
+  const menu = $('#sres-menu'), index = $('.sres-index'), field = $('.setm .snav .srch'); if (!menu || !index || !field) return
+  const st = m.st, groups = searchSettings(index, st.q), icons = Object.fromEntries(SNAV.flat()), selectable = []
+  let html = ''
+  for (const g of groups) {
+    selectable.push({ section: g.section }); html += `<button type="button" class="sres-row${selectable.length - 1 === st.act ? ' on' : ''}" data-act="sres-pick" data-s="${esc(g.section)}" data-k="${selectable.length - 1}">${ic(icons[g.section] ?? 'cog', 16)}<span class="sres-t">${markedText(g.section, st.q)}</span></button>`
+    for (const o of g.options.slice(0, SHOWN_OPTIONS)) { selectable.push({ section: g.section, index: o.index }); html += `<button type="button" class="sres-row opt${selectable.length - 1 === st.act ? ' on' : ''}" data-act="sres-pick" data-s="${esc(g.section)}" data-i="${o.index}" data-k="${selectable.length - 1}"><span class="sres-t">${markedText(o.label, st.q)}</span></button>`}
+    if (g.options.length > SHOWN_OPTIONS) html += `<span class="sres-more">+${g.options.length - SHOWN_OPTIONS} más</span>`
+  }
+  st.rows = selectable
+  menu.innerHTML = html || '<div class="sres-none">No hay configuraciones coincidentes</div>'
+  const r = field.getBoundingClientRect()
+  Object.assign(menu.style, { left: r.left + 'px', top: r.bottom + 6 + 'px', width: Math.round(r.width * 1.5) + 'px', visibility: st.hide ? 'hidden' : 'visible' })
+}
+function pickSetting(section, index) {
+  const m = S.modal; if (m?.k !== 'settings') return
+  m.st.q = ''; actions.setsec({ dataset: { s: section } })
+  setTimeout(() => { if (!revealSetting(index)) setTimeout(() => revealSetting(index), 250) }, 80)
+}
 function settingsHTML(m) {
-  const st = m.st, cur = m.s === 'Modelos' ? 'Proveedores' : m.s === 'desktop' ? 'Aplicación de escritorio' : m.s, filt = n => !st.q || n.toLowerCase().includes(st.q.toLowerCase())
+  const st = m.st, cur = m.s === 'Modelos' ? 'Proveedores' : m.s === 'desktop' ? 'Aplicación de escritorio' : m.s, searching = (st.q ?? '').trim() !== ''
   return ovl(`<div class="modal setm" role="dialog" aria-label="Configuración"><div class="hd"><span>Configuración</span>${xBtn}</div><div class="bd"><nav class="snav" aria-label="Secciones"><label class="srch">${ic('search', 15)}<input placeholder="Buscar" data-fid="setq" data-setq value="${esc(st.q)}"></label>
-    ${SNAV.map((g, i) => `<div>${i > 0 ? '<hr>' : ''}${g.map(([n, i2]) => filt(n) ? `<button class="row${n === cur ? ' on' : ''}" data-act="setsec" data-s="${n}">${ic(i2, 16)}<span>${n}</span></button>` : '').join('')}</div>`).join('')}
-    </nav><div class="scont">${settingsBody(cur)}</div></div></div>${S.tfOpen ? trustedDialogHTML() : ''}`)
+    ${SNAV.map((g, i) => `<div>${i > 0 ? '<hr>' : ''}${g.map(([n, i2]) => `<button class="row${n === cur ? ' on' : ''}" data-act="setsec" data-s="${n}">${ic(i2, 16)}<span>${n}</span></button>`).join('')}</div>`).join('')}
+    </nav><div class="scont">${settingsBody(cur)}</div></div>${searching ? `<div hidden aria-hidden="true" class="sres-index">${SNAV.flat().map(([n]) => `<section data-section="${n}"><div class="sres-body">${settingsBody(n === 'Modelos' ? 'Proveedores' : n)}</div></section>`).join('')}</div>` : ''}</div>${S.tfOpen ? trustedDialogHTML() : ''}`) + (searching ? '<div class="sres-menu" id="sres-menu" role="listbox" aria-label="Resultados de la búsqueda" style="visibility:hidden"></div>' : '')
 }
 
 /* ============================================================================================
@@ -4053,7 +4134,7 @@ function paintOverlay() {
     left = Math.max(8, Math.min(left, VW() - r.width - 8))
     sub.style.left = left + 'px'; sub.style.top = Math.max(8, Math.min(m.sub.y, VH() - r.height - 8)) + 'px'; sub.style.visibility = 'visible'
   }
-  placePops(); placeNpRp(); quietRepaint()
+  placePops(); placeNpRp(); placeSettingsSearch(); quietRepaint()
   const dlg = $('dialog.folder-trust'); if (dlg && !dlg.open) { dlg.showModal(); dlg.querySelector('[autofocus]')?.focus() }
   const tfd = $('dialog.tf'); if (tfd && !tfd.open) { tfd.showModal(); tfd.querySelector('[autofocus]')?.focus() }
   // El foco sobrevive a los repintados: el campo que se estaba escribiendo se recupera por su identificador.
@@ -4374,6 +4455,10 @@ document.addEventListener('keydown', e => {
   if (S.menu && e.key === 'ArrowRight' && t.matches?.('.menu .mi[aria-haspopup]')) { e.preventDefault(); t.click(); requestAnimationFrame(() => $('.msub .mi:not(:disabled)')?.focus()); return }
   if (!S.modal) return
   const st = mst()
+  if (S.modal.k === 'settings' && t.dataset?.setq !== undefined && (st.q ?? '').trim() && st.rows) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); st.hide = false; if (st.rows.length) st.act = ((st.act ?? 0) + (e.key === 'ArrowDown' ? 1 : st.rows.length - 1)) % st.rows.length; paintOverlay(); return }
+    if (e.key === 'Enter') { e.preventDefault(); const row = st.rows[Math.min(st.act ?? 0, st.rows.length - 1)]; if (row) pickSetting(row.section, row.index); return }
+  }
   if (t.dataset?.sq !== undefined) {
     const { all } = searchState()
     if (e.key === 'ArrowDown') { e.preventDefault(); st.sel = Math.min(st.sel + 1, all.length - 1); paintOverlay() }
@@ -4476,6 +4561,7 @@ Object.assign(actions, {
   asec: el => { const id = el.dataset.id, c = actArr('actCollapsed'); S.prefs.actCollapsed = c.includes(id) ? c.filter(x => x !== id) : [...c, id]; render() },
   actremote: () => { S.prefs.actRemote = !S.prefs.actRemote; render() },
   /* ---------- Configuración ---------- */
+  'sres-pick': el => pickSetting(el.dataset.s, el.dataset.i === undefined ? undefined : +el.dataset.i),
   setsec: el => { S.modal.s = el.dataset.s; Object.assign(S.modal.st, { page: { type: 'list' }, tab: 'General', pq: '', confirm: false, auth: null, exp: null }); paintOverlay(); const sc = $('.setm .scont'); if (sc) sc.scrollTop = 0 },
   'setsec-open': el => openModal({ k: 'settings', s: el.dataset.s }),
   // Foto de perfil: en CAS la elige Electron (nativo); aquí el selector del navegador. Solo vive en la sesión del prototipo.
@@ -4565,7 +4651,7 @@ document.addEventListener('input', e => {
   else if (d.purl !== undefined) S.url = t.value
   else if (d.term !== undefined) S.term.v = t.value
   else if (d.pref !== undefined) { S.prefs[d.pref] = t.value; if (d.pref === 'fullName' || d.pref === 'callMe') { const av = $('.setm .av'); if (av) av.innerHTML = profAvatar(24); render() } }
-  else if (d.setq !== undefined) { mst().q = t.value; paintOverlay() }
+  else if (d.setq !== undefined) { const st = mst(); st.q = t.value; st.act = 0; st.hide = false; paintOverlay() }
   else if (d.provq !== undefined) { mst().pq = t.value; paintOverlay() }
   else if (d.provmq !== undefined) { mst().mq = t.value; paintOverlay() }
   else if (d.pjf !== undefined && S.modal?.k === 'projectEdit') { projOf(S.modal.id)[d.pjf] = t.value; renderKeep() }
@@ -4679,6 +4765,15 @@ addEventListener('resize', () => {
 darkQuery.addEventListener('change', render)
 applyPrefs()
 render()
+/* Menú de resultados de Configuración: fila activa con el ratón, foco del campo y clic fuera. */
+document.addEventListener('mouseover', e => {
+  const row = e.target.closest?.('.sres-row'); if (!row || S.modal?.k !== 'settings') return
+  S.modal.st.act = +row.dataset.k; document.querySelectorAll('.sres-row').forEach(r => r.classList.toggle('on', r === row))
+})
+document.addEventListener('mousedown', e => { if (e.target.closest?.('.sres-menu')) e.preventDefault() })
+const showSettingsMenu = on => { const st = S.modal?.k === 'settings' ? S.modal.st : null; const menu = $('#sres-menu'); if (!st || !menu) return; st.hide = !on; menu.style.visibility = on ? 'visible' : 'hidden' }
+document.addEventListener('pointerdown', e => { if (!e.target.closest?.('.sres-menu, .srch')) showSettingsMenu(false) }, true)
+document.addEventListener('focusin', e => { if (e.target.dataset?.setq !== undefined) showSettingsMenu(true) })
 </script>
 </body>
 </html>

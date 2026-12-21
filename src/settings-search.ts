@@ -1,4 +1,4 @@
-/** Configuración → búsqueda: text matching and filtering over what the settings really render, with no list of settings kept apart. */
+/** Configuración → búsqueda: text matching over what the settings really render, with no list of settings kept apart. */
 
 /** Lower case with no accents, so «configuracion» finds «Configuración». */
 export const normalizeSearch = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -13,42 +13,77 @@ export function readableText(element: Element) {
   return parts.join(' ')
 }
 
-export const HIDDEN = 'sres-hide'
-export interface SearchResult { total: number; sections: string[] }
+/** The part of `label` that matches `query` (without accents or case), as positions in `label`, to show it highlighted. */
+export function matchRange(label: string, query: string): [number, number] | undefined {
+  const wanted = normalizeSearch(query)
+  if (!wanted) return
+  let plain = ''
+  const origin: number[] = []
+  for (let at = 0; at < label.length;) {
+    const point = label.codePointAt(at)!, size = point > 0xffff ? 2 : 1
+    const folded = label.slice(at, at + size).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s/g, ' ')
+    for (const char of folded) { plain += char; origin.push(at) }
+    at += size
+  }
+  const found = plain.indexOf(wanted)
+  if (found < 0) return
+  const last = found + wanted.length - 1
+  return [origin[found], origin[last] + (label.codePointAt(origin[last])! > 0xffff ? 2 : 1)]
+}
+
+/** One thing to open in a section: a heading or a setting, by its position among the children of the section's content. */
+export interface SearchOption { index: number; kind: 'heading' | 'item'; label: string }
+export interface SearchGroup { section: string; options: SearchOption[] }
+
+/** The children that make up a section: its settings and headings, whether or not they come wrapped in `.cs`. */
+export function contentChildren(element: Element): Element[] {
+  const only = element.children.length === 1 ? element.firstElementChild! : undefined
+  return [...(only?.classList.contains('cs') ? only.children : element.children)]
+}
+
+function titleOf(item: Element) {
+  const text = item.querySelector('.tx')
+  if (text) {
+    const copy = text.cloneNode(true) as Element
+    copy.querySelectorAll('small').forEach(node => node.remove())
+    const title = (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (title) return title
+  }
+  return (item.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+}
 
 /**
- * Shows only what matches `query` inside `container`, whose children are `section[data-section]` (each with its own `.sres-body`). A heading that matches
- * shows the whole group under it; a section whose name matches shows all of it. Returns how many settings are shown and in which sections.
+ * What matches `query` inside `container`, whose children are `section[data-section]` (each with its own `.sres-body`): the sections whose name matches
+ * or that hold a matching heading or setting (its title, description or the labels of its controls), with those headings and settings in order.
  */
-export function filterSettings(container: HTMLElement, query: string): SearchResult {
-  const result: SearchResult = { total: 0, sections: [] }
-  for (const section of container.querySelectorAll<HTMLElement>(':scope > section[data-section]')) {
-    const name = section.dataset.section ?? ''
-    const body = section.querySelector<HTMLElement>(':scope > .sres-body')!
-    const wrapper = body.children.length === 1 && body.firstElementChild!.classList.contains('cs') ? body.firstElementChild as HTMLElement : body
-    const whole = matchesSearch(name, query)
-    let shown = 0
-    let group: { heading?: Element; items: Element[] } = { items: [] }
-    const flush = () => {
-      const headingMatches = !!group.heading && matchesSearch(readableText(group.heading), query)
-      let any = false
-      for (const item of group.items) {
-        const visible = whole || headingMatches || matchesSearch(readableText(item), query)
-        item.classList.toggle(HIDDEN, !visible)
-        if (visible) { any = true; shown++ }
-      }
-      if (group.heading) {
-        const visible = whole || headingMatches || any
-        group.heading.classList.toggle(HIDDEN, !visible)
-        if (visible && !any && !whole) shown++
-      }
-    }
-    for (const child of wrapper.children) {
-      if (child.tagName === 'H3') { flush(); group = { heading: child, items: [] } } else group.items.push(child)
-    }
-    flush()
-    section.classList.toggle(HIDDEN, !shown)
-    if (shown) { result.sections.push(name); result.total += shown }
+export function searchSettings(container: Element, query: string): SearchGroup[] {
+  const groups: SearchGroup[] = []
+  for (const section of container.querySelectorAll(':scope > section[data-section]')) {
+    const name = section.getAttribute('data-section') ?? ''
+    const body = section.querySelector(':scope > .sres-body')
+    if (!body) continue
+    const options: SearchOption[] = []
+    contentChildren(body).forEach((child, index) => {
+      if (!matchesSearch(readableText(child), query)) return
+      options.push({ index, kind: child.tagName === 'H3' ? 'heading' : 'item', label: child.tagName === 'H3' ? (child.textContent ?? '').trim() : titleOf(child) })
+    })
+    if (options.length || matchesSearch(name, query)) groups.push({ section: name, options })
   }
-  return result
+  return groups
+}
+
+export const FLASH = 'sres-flash'
+export const FLASH_MS = 1800
+
+/** In the section that is open: scrolls to the chosen heading or setting and marks it for a moment. Returns whether it was there. */
+export function revealSetting(root: ParentNode, option?: Pick<SearchOption, 'index'>): boolean {
+  const content = root.querySelector('.scont')
+  if (!content) return false
+  if (!option) { content.scrollTo?.({ top: 0 }); return true }
+  const target = contentChildren(content)[option.index]
+  if (!target) return false
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  target.classList.add(FLASH)
+  setTimeout(() => target.classList.remove(FLASH), FLASH_MS)
+  return true
 }

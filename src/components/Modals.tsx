@@ -8,10 +8,11 @@ import { CloseSession } from './CloseSession'
 import { TrustedFolders } from './TrustedFolders'
 import './settings-dark.css'
 import { NewProject } from './NewProject'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { ProfileAvatar } from './ProfileAvatar'
-import { SettingsResults } from './SettingsResults'
+import { SettingsSearchIndex, SettingsSearchMenu, selectableRows } from './SettingsResults'
+import { revealSetting, type SearchGroup, type SearchOption } from '../settings-search'
 import { closeModal, createConv, deleteConv, getState, go, openMenu, openModal, renameConversation, set, setPref, toast, updateConv, updateProject, useS } from '../store'
 import { Overlay, Toggle } from './ui'
 import { ProjectSettings } from '../views/Project'
@@ -154,7 +155,7 @@ function CapabilitySettings() {
 }
 
 export function SettingsModal({ section }: { section: string }) {
-  const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState(''); const [found, setFound] = useState<string[]>()
+  const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState(''); const [groups, setGroups] = useState<SearchGroup[]>([]); const [act, setAct] = useState(0); const [menu, setMenu] = useState(true); const field = useRef<HTMLLabelElement>(null)
   const T = ({ k, t, d }: { k: string; t: ReactNode; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
   const body: Record<string, ReactNode> = {
     Perfil: <><h3>Perfil</h3>
@@ -191,17 +192,29 @@ export function SettingsModal({ section }: { section: string }) {
     'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Mantener CAS en ejecución en la bandeja del sistema" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row><TrustedFolders /></>,
   }
   const cur = section === 'Modelos' ? 'Proveedores' : section === 'desktop' ? 'Aplicación de escritorio' : section
-  // Searching shows the real content of every section filtered; the navigation keeps the sections where something was found.
+  // Searching keeps the navigation and the section as they are: the results are a menu under the field, built from the real content of every section.
   const searching = q.trim() !== ''
-  const filt = (n: string) => !searching || !found || found.includes(n)
   const names = NAV.flat().map(item => item as unknown as string[]).map(item => item[0])
+  const icons = Object.fromEntries(NAV.flat().map(item => item as unknown as string[]).map(item => [item[0], item[1]]))
   const open = (n: string) => { setQ(''); openModal({ k: 'settings', s: n }) }
+  const pick = (section: string, option?: SearchOption) => {
+    open(section)
+    // The section is shown first; then the chosen setting is scrolled to and marked for a moment.
+    setTimeout(() => { if (!revealSetting(document, option)) setTimeout(() => revealSetting(document, option), 250) }, 80)
+  }
+  const rows = selectableRows(groups)
+  const key = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!searching) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setMenu(true); if (rows.length) setAct(a => (a + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length) }
+    else if (e.key === 'Enter') { e.preventDefault(); const row = rows[Math.min(act, rows.length - 1)]; if (row) pick(row.section, row.kind === 'option' ? row.option : undefined) }
+    else if (e.key === 'Escape') { e.preventDefault(); e.nativeEvent.stopImmediatePropagation(); setQ('') }
+  }
   return <Overlay><div className="modal setm" role="dialog" aria-label="Configuración">
     <div className="hd"><span>Configuración</span><button className="ib" aria-label="Cerrar" onClick={closeModal}><Icon n="x" s={16} /></button></div>
-    <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch"><Icon n="search" s={15} /><input placeholder="Buscar" value={q} onChange={e => setQ(e.target.value)} /></label>
-      {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => filt(n as string) && <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => open(n as string)}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
+    <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch" ref={field}><Icon n="search" s={15} /><input placeholder="Buscar" value={q} onChange={e => { setQ(e.target.value); setMenu(true); setAct(0) }} onKeyDown={key} onFocus={() => setMenu(true)} onBlur={() => setMenu(false)} /></label>
+      {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => open(n as string)}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
       </nav>
-      <div className="scont">{searching ? <SettingsResults query={q} sections={names.map(name => ({ name, content: body[name === 'Modelos' ? 'Proveedores' : name] }))} onFound={result => setFound(prev => prev && prev.join('|') === result.sections.join('|') ? prev : result.sections)} onOpen={open} /> : body[cur]}</div></div></div></Overlay>
+      <div className="scont">{body[cur]}</div></div>{searching && <SettingsSearchIndex query={q} sections={names.map(name => ({ name, content: body[name === 'Modelos' ? 'Proveedores' : name] }))} onGroups={next => setGroups(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next)} />}{searching && menu && <SettingsSearchMenu anchor={field.current} query={q} groups={groups} active={act} icons={icons} onActive={setAct} onPick={pick} />}</div></Overlay>
 }
 
 function Form({ title, fields, ok, onOk, children }: { title: string; fields: { l: string; opt?: boolean; ph: string; area?: boolean; v?: string }[]; ok: string; onOk: (v: string[]) => void; children?: ReactNode }) {
