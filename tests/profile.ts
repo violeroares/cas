@@ -8,6 +8,7 @@ import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
 import { avatarThumbnail, profileAvatarRequest } from '../electron/profile-avatar'
 import { profileGreeting, profileInitials, profileName } from '../src/profile-contract'
+import { applyLevel, defaultTimeline, withRow } from '../src/timeline'
 
 async function main() {
   const profile = await mkdtemp(path.join(tmpdir(), 'cas-profile-test-'))
@@ -66,6 +67,12 @@ async function main() {
     db.close(); db = openDatabase(profile); repo = repositories(db)
     assert.equal(repo.ui().profileAvatar, thumbnail)
     assert.equal((repo.ui().prefs as Record<string, unknown>).callMe, 'Ana')
+    // E5.1.4: Cronología is stored in SQLite, validated on the way in and survives a restart.
+    assert.equal((repo.ui().prefs as Record<string, unknown>).timeline, undefined, 'Sin valor guardado se usa el inicial')
+    const custom = withRow(applyLevel(defaultTimeline(), 3), 'shell', { g: false })
+    persistenceRequest(repo, { action: 'save', changes: { prefs: { timeline: { ...custom, extra: 'x', rows: { ...custom.rows, edits: { v: 'no', g: false, c: true } } } } } })
+    db.close(); db = openDatabase(profile); repo = repositories(db)
+    assert.deepEqual((repo.ui().prefs as Record<string, unknown>).timeline, { ...custom, rows: { ...custom.rows, edits: { v: true, g: false, c: true } } })
     assert.deepEqual(await profileAvatarRequest(repo, { action: 'remove' }, pick, active), { avatar: null })
     assert.deepEqual(await readFile(png), original)
     persistenceRequest(repo, { action: 'save', changes: { prefs: { fullName: '', callMe: '', greet: true, work: 'Seleccionar' } } })

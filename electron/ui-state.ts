@@ -1,5 +1,6 @@
 import { mkProject, SEED_CONVS, SEED_PROJECTS } from '../src/data'
 import { modelIdentity, record } from '../src/persistence-contract'
+import { timelineOf } from '../src/timeline'
 
 const themes = ['light', 'dark', 'system']
 const boolPrefs = ['vshort', 'virtual', 'scrollSend', 'hotkeys', 'memory', 'trainData', 'location', 'webSearch', 'artifacts',
@@ -115,6 +116,8 @@ export function cleanUi(input: unknown, importing = false) {
       ...(Object.hasOwn(prefs, 'modelEfforts') ? { modelEfforts: Object.fromEntries(Object.entries(record(prefs.modelEfforts))
         .filter(([model, effort]) => !!modelIdentity(model) && text(effort, 100))) } : {}),
       ...(num(prefs.ctxLimit) ? { ctxLimit: prefs.ctxLimit } : {}),
+      // E5.1.4: read for what it is, so that a damaged value falls back to the default instead of hiding anything.
+      ...(Object.hasOwn(prefs, 'timeline') ? { timeline: timelineOf(prefs.timeline) } : {}),
       ...Object.fromEntries(['actHidden', 'actCollapsed'].filter(k => Array.isArray(prefs[k])).map(k => [k, strings(prefs[k])])),
       ...(Array.isArray(prefs.envPins) ? { envPins: [...new Set(strings(prefs.envPins))] } : {}),
       ...(Array.isArray(prefs.envs) ? { envs: list(prefs.envs).flatMap(raw => {

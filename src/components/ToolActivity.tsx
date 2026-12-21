@@ -7,19 +7,14 @@ import { formatActiveTime } from '../execution-model'
 import { Icon } from '../icons'
 import { toast } from '../store'
 import { callKey, callSegments, groupSegments, STATE, succeeded, type Segment, type ToolBlock } from '../tool-activity'
+import { startsOpen } from '../timeline'
+import { useOpen, useTimeline } from './open-state'
 import { highlight } from './ApprovalCard'
 import { FilePanel } from './FilePanel'
 import './tool-activity.css'
 
 /** Where the results come from: the session on screen and what running commands have printed so far. */
 export interface ActivitySource { session: string; outputs?: Record<string, { text: string; truncated: boolean }>; /** E5.1.4: when each command in progress started to run. */ started?: Record<string, number>; /** E5.1.4: the run's activity, shown as the header of the tool in progress. */ activity?: { label: string; phase: string; clock: ActivityClock } }
-
-/** The lines the user left open, so that the same operation stays open when its record takes another form. */
-const openCalls = new Set<string>()
-function useOpen(key: string | undefined): [boolean, () => void] {
-  const [open, setOpen] = useState(() => !!key && openCalls.has(key))
-  return [open, () => { if (key) { if (open) openCalls.delete(key); else openCalls.add(key) } setOpen(!open) }]
-}
 
 function Line({ segments, state, open, toggle, live }: { segments: Segment[]; state?: string; open: boolean; toggle: () => void; live?: ActivitySource['activity'] }) {
   if (live) return <ActivityLine {...live} open={open} toggle={toggle} />
@@ -118,7 +113,7 @@ function Detail({ source, call, titled }: { source: ActivitySource; call: ToolBl
 }
 
 function Row({ source, call }: { source: ActivitySource; call: ToolBlock }) {
-  const [open, toggle] = useOpen(callKey(call))
+  const [open, toggle] = useOpen(callKey(call), startsOpen(useTimeline(), call.tool.name))
   return <div className="ta-row">
     <Line segments={callSegments(call.tool)} open={open} toggle={toggle} />
     {open && <Detail source={source} call={call} titled={false} />}
@@ -128,7 +123,9 @@ function Row({ source, call }: { source: ActivitySource; call: ToolBlock }) {
 /** One operation opens onto its detail; several, onto one row each. */
 export function ToolGroup({ source, calls }: { source: ActivitySource; calls: ToolBlock[] }) {
   const single = calls.length === 1 ? calls[0]! : undefined
-  const [open, toggle] = useOpen(single && callKey(single))
+  // E5.1.4: a group starts open when all its calls are shown flat; a group of several is remembered by its first call.
+  const timeline = useTimeline()
+  const [open, toggle] = useOpen(single ? callKey(single) : 'g:' + callKey(calls[0]!), calls.every(call => startsOpen(timeline, call.tool.name)))
   let content: ReactNode
   if (open) content = !single ? <div className="ta-box">{calls.map(call => <Row key={callKey(call)} source={source} call={call} />)}</div>
     : single.tool.name === 'powershell' ? <div className="ta-box"><Detail source={source} call={single} titled /></div>

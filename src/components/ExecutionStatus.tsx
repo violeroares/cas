@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { reasoningStartsOpen } from '../timeline'
+import { useOpen, useTimeline } from './open-state'
 import type { ActiveExecutionPhase, ExecutionOutcome } from '../chat-contract'
 import { Icon } from '../icons'
 import { Markdown } from './markdown/Markdown'
@@ -40,14 +42,15 @@ export function ExecutionStatus({ phase, startedAt, finishedAt }: {
   </div>
 }
 
-export function ReasoningBlock({ text, receiving, durationMs }: { text: string; receiving: boolean; durationMs?: number }) {
-  const [open, setOpen] = useState(false)
+/** `openKey` keeps the block as the user left it; whether it starts open is up to the Cronología setting. */
+export function ReasoningBlock({ text, receiving, durationMs, openKey }: { text: string; receiving: boolean; durationMs?: number; openKey?: string }) {
+  const [open, toggle] = useOpen(openKey, reasoningStartsOpen(useTimeline()))
   const seconds = durationMs === undefined ? undefined : durationMs / 1000
   const duration = seconds === undefined ? undefined : new Intl.NumberFormat('es', {
     style: 'unit', unit: 'second', unitDisplay: 'short', maximumFractionDigits: 1,
   }).format(seconds)
   return <div className="exec-reasoning">
-    <button type="button" className="exec-reasoning-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button type="button" className="exec-reasoning-toggle" aria-expanded={open} onClick={toggle}>
       <svg className="exec-bulb" data-receiving={receiving} width="15" height="15" viewBox="0 0 16 16"
         fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" aria-hidden="true">
         <path d="M6 11v-.7c0-.7-.4-1.1-.9-1.6A4 4 0 1 1 11 8.7c-.6.5-1 1-1 1.6v.7M6 11h4m-3 2h2" />
