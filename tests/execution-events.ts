@@ -1,3 +1,4 @@
+import { currentTodo } from '../src/tool-activity'
 // E5.1.1: identities of session, run, turn and tool call, the tool history rebuilt from Pi's own session, and late events.
 // The model is a local fixture: no inference, no credentials.
 import assert from 'node:assert/strict'
@@ -272,6 +273,25 @@ async function main() {
       assert.deepEqual(await startedOf('Automático', 'Get-ChildItem -Name'), ['running', 'started', 'done'])
       assert.deepEqual(await startedOf('Plan', 'Set-Content -Path no.txt -Value no'), ['running', 'blocked'])
     }
+    // Real Pi events and result persistence using only the fixture provider.
+    const todoId = randomUUID()
+    const fromTodo = deltas.length
+    calls = [
+      { name: 'todo', args: { action: 'set', title: 'Fixture plan', items: [{ text: 'One', status: 'in_progress' }, { text: 'Two', status: 'in_progress' }] } },
+      { name: 'todo', args: { action: 'set', title: 'Fixture plan', items: [{ text: 'One', status: 'completed' }] } },
+      { name: 'read', args: { path: 'nuevo.txt' } },
+    ]
+    const taskReply = await service.code.request({ action: 'send', id: todoId, model, effort: 'high', text: 'Plan fixture', scope: { ...scope, mode: 'Manual' } })
+    assert.equal(taskReply.error, undefined)
+    const taskState = currentTodo(taskReply.messages!)!
+    assert.deepEqual(taskState.items.map(item => [item.id, item.status]), [[1, 'in_progress'], [2, 'in_progress']])
+    const taskEvents = deltas.slice(fromTodo).filter(delta => delta.id === todoId)
+    assert(!taskEvents.some(delta => delta.kind === 'approval' && delta.approval))
+    const previewIndex = taskEvents.findIndex(delta => delta.kind === 'tool-preview' && delta.tool.name === 'read')
+    const executionIndex = taskEvents.findIndex(delta => delta.kind === 'tool' && delta.tool.name === 'read')
+    assert(previewIndex >= 0 && previewIndex < executionIndex, 'The preview comes from Pi before execution')
+    assert.deepEqual(currentTodo((await service.code.request({ action: 'read', id: todoId })).messages!), taskState)
+    assert.equal(taskReply.runs!.at(-1)!.turns.flatMap(turn => turn.tools).filter(tool => tool.name === 'todo' && tool.status === 'error').length, 1)
     console.log('E5.1.1: identidades, historial de herramientas, reapertura, cancelación, reintento y eventos tardíos OK')
   } finally {
     await catalog.close()

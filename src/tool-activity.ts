@@ -40,6 +40,7 @@ export function callSegments(tool: ToolRecord): Segment[] {
   if (tool.name === 'ls') return [{ text: done ? 'Listó archivos' : 'Listando archivos' }]
   const verb = verbOf(tool)
   if (!verb) return [{ text: tool.name }]
+  if (!done && !tool.target) return [{ text: (DOING[tool.name] ?? tool.name) + ' archivos' }]
   const word = !done ? DOING[tool.name]! : verb === 'read' ? 'Leído' : verb === 'created' ? 'Creado' : capital(PAST[verb])
   return [{ text: word }, { text: fileName(tool), file: true }, ...(done && tool.range ? [{ text: '(' + tool.range[0] + '–' + tool.range[1] + ')' }] : []),
     ...(done && tool.added !== undefined ? [{ text: '+' + tool.added, tone: 'add' as const }, ...(verb === 'created' ? [] : [{ text: '−' + (tool.removed ?? 0), tone: 'del' as const }])] : [])]
@@ -100,7 +101,7 @@ export function activityItems(messages: readonly ChatMessage[], waiting?: string
     const items: ActivityItem[] = []
     for (const block of message.blocks ?? []) {
       if (block.kind === 'tool') {
-        if (!tools) continue
+        if (!tools || block.tool.name === 'todo' && succeeded(block.tool.status)) continue
         const key = callKey(block)
         if (key === waiting) { ends(); continue }
         const row = rows[categoryOf(block.tool.name)]
@@ -124,4 +125,20 @@ export function activityItems(messages: readonly ChatMessage[], waiting?: string
     }
     return items
   })
+}
+
+/** Current list is derived from successful tool results in transcript order. */
+export function currentTodo(messages: readonly ChatMessage[]) {
+  return messages.flatMap(message => message.blocks ?? []).reduce<import('./todo').TodoState | undefined>((state, block) =>
+    block.kind === 'tool' && block.tool.status === 'done' && block.tool.todo ? block.tool.todo : state, undefined)
+}
+
+/** Position immediately before the trailing tool activity of the current user turn. */
+export function activityTail(messages: readonly ChatMessage[], rows: ActivityItem[][]) {
+  const lastUser = messages.length - 1 - [...messages].reverse().findIndex(message => message.role === 'user')
+  const tail = rows.flatMap((items, message) => message > lastUser ? items.map((item, index) => ({ item, message, index })) : [])
+  let start = tail.length
+  while (start > 0 && (tail[start - 1].item.kind === 'group' || tail[start - 1].item.kind === 'call')) start--
+  const last = tail.at(-1)
+  return { anchor: tail[start], last, host: last?.item.kind === 'group' ? last.item : undefined }
 }

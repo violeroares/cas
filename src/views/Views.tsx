@@ -1,3 +1,4 @@
+import { TodoList, type TodoAppearance } from '../components/TodoList'
 import { unarchiveConv } from '../session-close'
 import '../components/close-session.css'
 import { folderIsTrusted, folderRegistry } from '../environment'
@@ -9,7 +10,7 @@ import { ContextMeter } from '../components/Context'
 import { ModeChip } from '../components/ModeChip'
 import { ChatModeSelector } from '../components/ChatModeSelector'
 import { CodeFoot } from '../components/CodeFoot'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CasLogo, DuetFace, Icon } from '../icons'
 import { Composer } from '../components/Composer'
 import { convMenu } from '../components/Shell'
@@ -20,7 +21,7 @@ import { ExecutionStatus, ReasoningBlock } from '../components/ExecutionStatus'
 import { ActivityLine } from '../components/ActivityLine'
 import { activityLabel, hasIndicator, hostsActivity, timerAfter } from '../activity-line'
 import { commandShown, PendingFile, StoppedCommand, ToolGroup, ToolLine } from '../components/ToolActivity'
-import { activityItems } from '../tool-activity'
+import { activityItems, activityTail, currentTodo } from '../tool-activity'
 import { joinReasoning } from '../timeline'
 import { useTimeline } from '../components/open-state'
 import { MessageAttachments } from '../components/Attachments'
@@ -111,6 +112,9 @@ export function ConvView({ id }: { id: string }) {
   const chat = useChat(live ? id : undefined, kind)
   // E5.1.4: what the transcript shows of the activity. Only the drawing depends on it.
   const timeline = useTimeline()
+  const reduced = useS(s => s.prefs.motion === 'Reducido')
+  const todoAppearance = useRef<{ session: string; appearance: TodoAppearance }>({ session: id, appearance: { items: new Map() } })
+  if (todoAppearance.current.session !== id) todoAppearance.current = { session: id, appearance: { items: new Map() } }
   const busy = live ? !!chat.busy : busyPrototype
   const messages = live ? chat.messages.map((message, i) => ({
     id: id + '-pi-' + i, role: message.role, blocks: message.text ? [{ t: 'text' as const, text: message.text }] : [], images: undefined,
@@ -182,15 +186,20 @@ export function ConvView({ id }: { id: string }) {
   // E5.1.4: a run in progress has its activity line; a stopped or failed one keeps its notice.
   const run = live ? chat.execution : undefined
   const activePhase = run && run.phase !== 'completed' && run.phase !== 'cancelled' && run.phase !== 'error' ? run.phase : undefined
-  const runningTools = activePhase ? chat.live?.turns.flatMap(turn => turn.tools).filter(tool => tool.status === 'running') ?? [] : []
-  // With a tool in progress the activity is that tool's header; on its own it stands in the line below.
-  // When the line of that tool is not shown, the activity stands in the line below, whatever the setting hides.
-  const inHeader = kind === 'code' && !!activePhase && hostsActivity(runningTools)
-    && !!activity?.some(items => items.some(item => item.kind === 'group' && item.calls.some(call => call.tool.status === 'running')))
-  // Chat has the same line with its own start, a later clock and no chevron; it ends as the answer starts to be written.
-  const indicator = run && activePhase && hasIndicator(kind, activePhase) ? { label: activityLabel(activePhase, runningTools, !!chat.approval, kind), phase: activePhase, clock: run,
+  const runningTools = activePhase ? chat.live?.turns.flatMap(turn => turn.tools).filter(tool => tool.status === 'running' && tool.name !== 'todo') ?? [] : []
+  const tail = activityTail(chat.messages, activity ?? [])
+  const host = kind === 'code' && activePhase && !chat.approval && activePhase !== 'reasoning' && activePhase !== 'responding'
+    && (!hostsActivity(runningTools) || tail.host?.kind === 'group' && tail.host.calls.some(call => runningTools.some(tool => tool.id === call.tool.id))) ? tail.host : undefined
+  const lastTool = host?.kind === 'group' ? host.calls.at(-1)?.tool : undefined
+  const labels = runningTools.length ? runningTools : chat.toolPreview ? [{ ...chat.toolPreview, status: 'running' as const }] : lastTool ? [{ ...lastTool, status: 'running' as const }] : []
+  const indicator = run && activePhase && hasIndicator(kind, activePhase) ? { label: activityLabel(activePhase, labels, !!chat.approval, kind), phase: activePhase, clock: run,
     ...(kind === 'chat' ? { after: timerAfter('chat'), chevron: false } : {}) } : undefined
-  const source = { session: id, outputs: chat.outputs, started: chat.started, activity: inHeader ? indicator : undefined }
+  const source = { session: id, outputs: chat.outputs, started: chat.started }
+  const plan = kind === 'code' && (activePhase || run?.phase === 'error' || run?.phase === 'cancelled' || !!chat.runs?.length && chat.runs.at(-1)?.outcome !== 'completed' && !chat.navigating && !run) ? currentTodo(chat.messages) : undefined
+  const planMessage = tail.anchor?.message ?? tail.last?.message ?? -1
+  const planAt = tail.anchor?.index ?? (activity?.[planMessage]?.length ?? 0)
+  if (!plan?.items.length && todoAppearance.current.appearance.born !== undefined) todoAppearance.current.appearance = { items: new Map() }
+  const planCard = plan?.items.length ? <TodoList key="todo" state={plan} active={!!activePhase} reduced={reduced} appearance={todoAppearance.current.appearance} /> : null
   const shown = (block: NonNullable<(typeof chat.messages)[number]['blocks']>[number], streaming: boolean, openKey?: string, more?: { text: string; durationMs?: number; receiving?: boolean }[]) =>
     block.kind === 'denied' ? <DeniedOperation key={block.kind + block.index} tool={block.tool} path={block.path} description={block.description} interrupted={block.interrupted}
         {...(kind === 'code' && block.tool === 'powershell' && block.interrupted === 'unknown' && block.entry && block.callId ? {
@@ -221,18 +230,19 @@ export function ConvView({ id }: { id: string }) {
         const notice = response?.blocks?.find(block => block.kind === 'notice')
         if (notice?.kind === 'notice') return <div key={m.id} className="wt-notice"><Markdown text={notice.notice} streaming={false} /></div>
         const onlyDenied = live && !!assistantBlocks.length && assistantBlocks.every(block => block.kind === 'denied')
-        if (live && m.role === 'assistant' && (items ? !items.length : !assistantBlocks.length)) return null
+        if (live && m.role === 'assistant' && (items ? !items.length : !assistantBlocks.length) && !(planCard && mi === planMessage)) return null
         return m.role === 'user' ? response?.attachments?.length ? <div key={m.id} className="um-group">
           <MessageAttachments attachments={response.attachments} />
           {response.text && <><div className="um"><UserText text={response.text} fold={timeline.fold} /></div>{copyOriginal(response.text)}</>}</div> : <div key={m.id} className="um-wrap"><div className="um">
           {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
           <UserText text={response ? response.text : (m.blocks[0] as any).text} fold={timeline.fold} /></div>{copyOriginal(response ? response.text : (m.blocks[0] as any).text)}</div> :
         <div key={m.id} className="am">
-          {live ? items ? items.map(item => item.kind === 'group' ? <ToolGroup key={item.key} source={source} calls={item.calls} />
-              : item.kind === 'call' ? <ToolLine key={item.key} source={source} call={item.call} />
-              : shown(item.block, streaming, id + ':' + mi + ':' + (chat.messages[mi - 1]?.text ?? '').slice(0, 40) + ':' + item.key, item.more))
+          {live ? items ? items.map((item, index) => <Fragment key={item.key}>{mi === planMessage && index === planAt && planCard}{item.kind === 'group' ? <ToolGroup source={item === host ? { ...source, activity: indicator } : source} calls={item.calls} />
+              : item.kind === 'call' ? <ToolLine source={source} call={item.call} />
+              : shown(item.block, streaming, id + ':' + mi + ':' + (chat.messages[mi - 1]?.text ?? '').slice(0, 40) + ':' + item.key, item.more)}</Fragment>)
             : assistantBlocks.map(block => shown(block, streaming))
             : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
+          {mi === planMessage && planAt === (items?.length ?? 0) && planCard}
           {!live && m.blocks.length === 0 && <span className="spinner" />}
           {(!live || m.blocks.length > 0) && !onlyDenied && !(busy && mi === messages.length - 1) && <div className="acts"><button className="ib" data-tip="Copiar" onClick={() => { navigator.clipboard?.writeText(m.blocks.filter(b => b.t === 'text').map((b: any) => b.text).join('\n')); toast('Copiado') }}><Icon n="copy" s={15} /></button><button className="ib" data-tip="Leer en voz alta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Lectura simulada')}><Icon n="speaker" s={15} /></button><button className="ib" data-tip="Buena respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => toast('Gracias por tus comentarios')}><Icon n="thumbUp" s={15} /></button><button className="ib" data-tip="Mala respuesta" aria-disabled={piChat || undefined} onClick={piChat ? undefined : () => openModal({ k: 'feedback' })}><Icon n="thumbDown" s={15} /></button><button className="ib" data-tip="Reintentar" aria-label="Reintentar" aria-disabled={piChat ? !live || locked || !responseId || !alternatives.length || response?.retryable === false || undefined : undefined} onClick={piChat
             ? live && responseId && alternatives.length && response?.retryable !== false && !locked ? () => retry(responseId) : undefined : () => { const um = c.msgs[mi - 1]; if (um) { updateConv(id, { msgs: c.msgs.slice(0, mi - 1) }); setTimeout(() => send(id, (um.blocks[0] as any).text), 20) } }}><Icon n="retry" s={15} /></button>
@@ -245,12 +255,13 @@ export function ConvView({ id }: { id: string }) {
             </>}
           </div>}
         </div>})}
+      {planCard && planMessage < 0 && <div className="am">{planCard}</div>}
       {live && chat.approval && kind === 'code' && (chat.approval.tool === 'write' || chat.approval.tool === 'edit') && <PendingFile key={'line-' + chat.approval.token} approval={chat.approval} />}
       {live && chat.approval && cardApproval && <ApprovalCard key={chat.approval.token} approval={chat.approval} decide={answerApproval} />}
       {live && chat.approval && !cardApproval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => answerApproval({ accept })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
       {run && (run.phase === 'cancelled' || run.phase === 'error') && <ExecutionStatus {...run} retry={failedUser && !locked ? { blocked: failedUser.retryable === false, run: retryTurn } : undefined} />}
-      {indicator && !inHeader && <ActivityLine key={run!.startedAt} {...indicator} />}
+      {indicator && !host && <ActivityLine key={run!.startedAt} {...indicator} />}
     </div></div>
     <div className={'reply' + cw}>{c.archived && c.kind === 'code' ? <div className="archived-bar"><span>Esta sesión está archivada.</span><button className="btn" onClick={() => unarchiveConv(c.id)}>Desarchivar</button></div> : <Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
       onAttachmentSubmit={realCapable ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />}

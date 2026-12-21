@@ -17,6 +17,8 @@ export function activityLabel(phase: ActiveExecutionPhase, running: ToolRecord[]
   if (waiting || phase === 'authorization') return PHASES.authorization
   // Chat shows the dots alone while it starts and between events, as the recordings of Claude Desktop do; «Conectando» keeps its label because a local model that is not loaded makes it last.
   if (kind === 'chat' && (phase === 'initializing' || phase === 'waiting')) return ''
+  if (kind === 'code' && (phase === 'reasoning' || phase === 'responding')) return PHASES[phase]
+  if (kind === 'code' && phase === 'waiting' && !running.length) return ''
   return running.length ? groupSegments(running).map(part => part.text).join(' ') : PHASES[phase]
 }
 

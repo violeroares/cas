@@ -1,3 +1,4 @@
+import { todoTool } from './todo-tool'
 import { idleWatchdog } from './idle-watchdog'
 import { createAgentSession, createExtensionRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
@@ -312,7 +313,8 @@ export function chatService(
       const permissionMode = request.scope?.mode ?? 'Automático'
       const readTools = prepared ? [prepared.tools[0], prepared.tools[3], prepared.tools[4]] : []
       // Plan in Code: the read tools plus PowerShell, which the policy limits to verified reads (2.5).
-      const tools = prepared ? (kind === 'code' && (request.action !== 'retry' || unanswered) ? (permissionMode === 'Plan' ? [...readTools, prepared.tools[5]] : prepared.tools.slice(0, 6)) : readTools) : []
+      const localTools = prepared ? (kind === 'code' && (request.action !== 'retry' || unanswered) ? (permissionMode === 'Plan' ? [...readTools, prepared.tools[5]] : prepared.tools.slice(0, 6)) : readTools) : []
+      const tools = kind === 'code' && !('modelTools' in resolution && resolution.modelTools === false) ? [...localTools, todoTool(manager)] : localTools
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
       settingsManager.setCompactionEnabled(false)
@@ -338,6 +340,7 @@ export function chatService(
         },
       })
       run.session = session
+      if (kind === 'code') session.agent.toolExecution = 'sequential'
       if (session.getActiveToolNames().length !== tools.length || session.getActiveToolNames().some(name => !tools.some(tool => tool.name === name))) throw new Error('Unexpected Chat tools')
       /** True from a denial with a note until Pi delivers it to the model. */
       let redirected = false
@@ -385,6 +388,7 @@ export function chatService(
           const name = context.toolCall.name
           if (!tools.some(tool => tool.name === name)) return { block: true, reason: 'Herramienta no autorizada.' }
           try { await destination.assertDestination(resolvedModel) } catch { return { block: true, reason: 'El alcance autorizado dejó de estar vigente.', terminate: true } }
+          if (name === 'todo') return redirected ? { block: true, reason: 'El usuario dio una nueva indicación.' } : prior
           const lockedCommand = name === 'powershell' && context.args && typeof context.args === 'object' && 'command' in context.args && typeof context.args.command === 'string' ? context.args.command : ''
           const lockReason = await guard.check(name, lockedCommand, () => prepared!.commands.readOnly(lockedCommand, AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])])))
           if (lockReason) return { block: true, reason: lockReason }
@@ -721,9 +725,15 @@ export function chatService(
               emit({ id: request.id, kind: 'block-end', block: { kind: 'text', index: update.contentIndex, text: update.content } })
               break
             case 'toolcall_start':
+            case 'toolcall_delta': {
               pauseThinking()
-              if (phase === 'reasoning') setPhase('waiting')
+              if (phase === 'reasoning' || kind === 'code' && phase === 'responding') setPhase('waiting')
+              const block = update.partial.content[update.contentIndex]
+              if (kind === 'code' && block?.type === 'toolCall' && block.name && block.id && block.name !== 'todo') {
+                emit({ id: request.id, kind: 'tool-preview', tool: { id: block.id, name: block.name, ...toolInput(block.arguments) } })
+              }
               break
+            }
           }
         }
         if (event.type === 'agent_settled' && phase === 'reasoning') setPhase('waiting')
