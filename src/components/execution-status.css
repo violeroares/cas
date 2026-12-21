@@ -7,6 +7,8 @@
   font-size: 12px;
 }
 .exec-status time { font-variant-numeric: tabular-nums; }
+.exec-status .ib { width: 22px; height: 22px; margin: -3px 0 -3px -2px; }
+.exec-status .ib[aria-disabled=true] { opacity: .45; cursor: default; }
 .exec-mark { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .exec-mark[data-active=true], .exec-bulb[data-receiving=true] { animation: exec-pulse 1.4s ease-in-out infinite; }
 .exec-status[data-phase=completed] .exec-mark { color: var(--green); }

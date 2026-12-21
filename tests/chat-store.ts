@@ -11,7 +11,9 @@ async function main() {
   } }] })
   let deliver: (delta: ChatDelta) => void = () => {}
   let finish: (reply: ChatReply) => void = () => {}
-  const chat = () => new Promise<ChatReply>(resolve => { finish = resolve })
+  // A script answers the requests of the tests that follow; without one a request waits for `finish`.
+  let script: ((request: { action: string }) => Promise<ChatReply>) | undefined
+  const chat = (request: { action: string }) => script ? script(request) : new Promise<ChatReply>(resolve => { finish = resolve })
   Object.assign(globalThis, { window: { desktop: { chat, code: chat, onChatDelta: (listener: typeof deliver) => { deliver = listener; return () => {} } } } })
   const store = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64')) as typeof import('../src/chat-state')
 
@@ -88,6 +90,46 @@ async function main() {
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(store.useChat(id).stats, { activeMs: 9, tokens: 8 })
   console.log('E5.1.1: el almacén de la interfaz ignora los eventos de otra ejecución OK')
+
+  // Recovery: the text goes back to the composer only when Pi did not keep the message.
+  const user = (text: string, n: number) => ({ id: 'u' + n, role: 'user' as const, text })
+  const attempt = async (name: string, reply: ChatReply | Error, history: ChatReply | Error, expected: { restored: boolean; messages: number }) => {
+    const target = 'recuperacion-' + name
+    let restored = false
+    script = request => request.action === 'read'
+      ? history instanceof Error ? Promise.reject(history) : Promise.resolve(history)
+      : reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply)
+    assert(store.sendChat(target, 'modelo', 'high', 'hola', undefined, undefined, () => { restored = true }))
+    await new Promise(resolve => setTimeout(resolve, 5))
+    const after = store.useChat(target)
+    assert.equal(restored, expected.restored, name + ': borrador')
+    assert.equal(after.messages.length, expected.messages, name + ': mensajes en pantalla')
+    assert.equal(after.messages.filter(message => message.role === 'user').length, expected.messages, name + ': sin mensajes duplicados')
+    script = undefined
+  }
+  await attempt('no-guardado', { error: 'x', persisted: false }, new Error('no se lee'), { restored: true, messages: 0 })
+  await attempt('guardado', { error: 'x', persisted: true, messages: [user('hola', 1)] }, new Error('no se lee'), { restored: false, messages: 1 })
+  await attempt('desconocido-con-historial', { error: 'x', messages: [user('hola', 1)] }, new Error('no se lee'), { restored: false, messages: 1 })
+  await attempt('desconocido-se-lee', { error: 'x' }, { messages: [user('hola', 1)] }, { restored: false, messages: 1 })
+  await attempt('desconocido-no-guardado', { error: 'x' }, { messages: [] }, { restored: true, messages: 0 })
+  await attempt('desconocido-sin-lectura', { error: 'x' }, new Error('no se lee'), { restored: false, messages: 1 })
+  await attempt('canal-caido-guardado', new Error('ipc'), { messages: [user('hola', 1)] }, { restored: false, messages: 1 })
+  await attempt('canal-caido-no-guardado', new Error('ipc'), { messages: [] }, { restored: true, messages: 0 })
+  assert.equal(store.persistedIn([user('hola', 1)], [], ' hola '), true)
+  assert.equal(store.persistedIn([user('otro', 1)], [], 'hola'), false)
+
+  // A turn without an answer is retried from its own message, which is neither added again nor lost.
+  const turn = 'reintento-turno'
+  let retried: unknown
+  await attempt('previo', { error: 'x', persisted: true, messages: [user('hola', 1)] }, new Error('no se lee'), { restored: false, messages: 1 })
+  assert(!store.retryFailedTurn(turn, 'modelo', 'high'), 'Sin mensaje guardado no hay reintento')
+  script = request => { if (request.action === 'retry') retried = request; return Promise.resolve({ messages: [user('hola', 1), { id: 'a1', role: 'assistant', text: 'listo' }] }) }
+  assert(store.retryFailedTurn('recuperacion-previo', 'modelo', 'high'))
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual(retried, { action: 'retry', id: 'recuperacion-previo', user: 'u1', model: 'modelo', effort: 'high', scope: undefined })
+  assert.deepEqual(store.useChat('recuperacion-previo').messages.map(message => message.role), ['user', 'assistant'], 'El mensaje no se duplica')
+  assert(!store.retryFailedTurn('recuperacion-previo', 'modelo', 'high'), 'Con respuesta de texto ya no es un turno fallido')
+  console.log('Recuperación y reintento de turnos sin respuesta OK')
 }
 
 void main().catch(error => { console.error(error); process.exit(1) })

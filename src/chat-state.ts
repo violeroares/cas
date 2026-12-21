@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { ToolResult, ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
+import type { ToolResult, ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatReply, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
 import { pauseClock, type ActivityClock } from './activity-line'
 import { applyExecution, type RunRecord, type SessionStats } from './execution-model'
 import type { ContextSnapshot } from './context-usage'
@@ -157,30 +157,66 @@ function changeChat(request: Extract<ChatRequest, { action: 'send' | 'retry' | '
     execution: navigating ? undefined : { phase: 'initializing', startedAt }, runs: current.runs, stats: current.stats,
     // A retry or another answer is another branch: its figure is not this one.
     context: request.action === 'send' ? current.context : undefined })
+  /** Whether Pi kept the message that was sent, from the history it returned or, failing that, from the saved one. Undefined: it cannot be told. */
+  const kept = async (reply?: ChatReply): Promise<{ persisted?: boolean; history?: ChatReply }> => {
+    if (request.action !== 'send') return {}
+    if (reply?.persisted !== undefined) return { persisted: reply.persisted }
+    const settle = (history?: ChatReply) => history?.messages ? persistedIn(history.messages, previous, request.text) : undefined
+    const direct = settle(reply)
+    if (direct !== undefined) return { persisted: direct }
+    try {
+      const history = await bridge(kind)?.({ action: 'read', id })
+      const persisted = settle(history)
+      return persisted === undefined ? {} : { persisted, history }
+    } catch { return {} }
+  }
   void (async () => {
     try {
       const reply = await bridge(kind)?.(request)
       const error = reply ? reply.error : 'Abrí CAS en Electron para usar Chat.'
+      const { persisted, history } = error ? await kept(reply) : {}
+      // Not knowing is not the same as «not saved»: the message stays on screen and the text is not given back to the composer.
+      const unknown = !!error && request.action === 'send' && !!reply && persisted === undefined
+      const shown = history ?? reply
       update(id, {
-        messages: reply?.messages ?? previous,
-        runs: reply?.messages ? reply.runs : current.runs,
-        context: reply?.messages ? reply.context : current.context,
-        stats: reply?.messages ? reply.stats : current.stats,
+        messages: unknown ? preview(previous) : shown?.messages ?? previous,
+        runs: shown?.messages ? shown.runs : current.runs,
+        context: shown?.messages ? shown.context : current.context,
+        stats: shown?.messages ? shown.stats : current.stats,
         error,
         execution: finished(error ? 'error' : reply?.cancelled ? 'cancelled' : 'completed'),
       })
-      if (error) rejected?.()
+      if (error && !unknown && persisted !== true) rejected?.()
     } catch {
-      update(id, { messages: previous, runs: current.runs, context: current.context, stats: current.stats, execution: finished('error'), error: 'Se interrumpió la comunicación con el servicio de Chat.' })
-      rejected?.()
+      const { persisted, history } = await kept()
+      update(id, { messages: persisted === undefined && request.action === 'send' ? preview(previous) : history?.messages ?? previous, runs: history?.messages ? history.runs : current.runs,
+        context: history?.messages ? history.context : current.context, stats: history?.messages ? history.stats : current.stats, execution: finished('error'),
+        error: 'Se interrumpió la comunicación con el servicio de Chat.' })
+      if (persisted === false) rejected?.()
     }
   })()
   return true
 }
 
+/** The user message the history gained over `before`, compared by identity (a new user entry) and by text. */
+export function persistedIn(history: ChatMessage[], before: ChatMessage[], text: string) {
+  const users = (list: ChatMessage[]) => list.filter(message => message.role === 'user')
+  const now = users(history)
+  return now.length > users(before).length && now.at(-1)!.text === text.trim()
+}
+
 export function sendChat(id: string, model: string, effort: string, text: string, uploads?: ChatUpload[], attachments?: ChatAttachment[], rejected?: () => void, scope?: AgentScope, kind: AgentKind = 'chat') {
   return changeChat({ action: 'send', id, model, effort, text, uploads, scope },
     previous => [...previous, { role: 'user', text: text.trim(), attachments }], rejected, kind)
+}
+
+/** Runs again the turn of the last message when it ended without an answer (an error or a stop). Nothing is added to the conversation. */
+export function retryFailedTurn(id: string, model: string, effort: string, scope?: AgentScope, kind: AgentKind = 'chat') {
+  const messages = view(id).messages
+  const index = messages.length - 1 - [...messages].reverse().findIndex(message => message.role === 'user')
+  const user = messages[index]
+  if (!user?.id || user.role !== 'user' || user.retryable === false || messages.slice(index + 1).some(message => message.role === 'assistant' && message.text)) return false
+  return changeChat({ action: 'retry', id, user: user.id, model, effort, scope }, previous => previous.slice(0, index + 1), undefined, kind)
 }
 
 export function retryChat(id: string, response: string, model: string, effort: string, scope?: AgentScope, kind: AgentKind = 'chat') {

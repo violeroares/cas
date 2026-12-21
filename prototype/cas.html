@@ -668,6 +668,8 @@ body.tl-wrap .md .md-code pre code{white-space:pre-wrap}
   font-size: 12px;
 }
 .exec-status time { font-variant-numeric: tabular-nums; }
+.exec-status .ib { width: 22px; height: 22px; margin: -3px 0 -3px -2px; }
+.exec-status .ib[aria-disabled=true] { opacity: .45; cursor: default; }
 .exec-mark { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .exec-mark[data-active=true], .exec-bulb[data-receiving=true] { animation: exec-pulse 1.4s ease-in-out infinite; }
 .exec-status[data-phase=completed] .exec-mark { color: var(--green); }
@@ -2443,7 +2445,9 @@ function actAttach() {
 const EXEC_LABEL = { cancelled: 'Respuesta detenida.', error: 'Error de ejecución' }
 function execStatusHTML(x) {
   const s = Math.floor(Math.max(0, x.finishedAt - x.startedAt) / 1000)
-  return `<div class="exec-status" data-phase="${x.phase}"><span class="exec-mark" data-active="false" aria-hidden="true"></span><span role="status">${EXEC_LABEL[x.phase]}</span><time datetime="PT${s}S" aria-label="${s} segundos transcurridos">${mmss(s)}</time></div>`
+  const retry = x.phase === 'error' || x.phase === 'cancelled'
+    ? `<button class="ib" data-tip="${x.blocked ? 'Hubo cambios: continuá con un mensaje nuevo' : 'Reintentar'}" aria-label="Reintentar"${x.blocked ? ' aria-disabled="true"' : ' data-act="retryfail"'}>${ic('retry', 14)}</button>` : ''
+  return `<div class="exec-status" data-phase="${x.phase}"><span class="exec-mark" data-active="false" aria-hidden="true"></span><span role="status">${EXEC_LABEL[x.phase]}</span><time datetime="PT${s}S" aria-label="${s} segundos transcurridos">${mmss(s)}</time>${retry}</div>`
 }
 const textOfMsg = m => blocksOf(m).filter(b => b.k === 'text').map(b => b.text).join('\n')
 function actsHTML(c, m, locked, live) {
@@ -2569,7 +2573,7 @@ const paintSidebarIfNeeded = () => {}
 function endRun(c, run, phase, error) {
   if (!run.active) return
   run.active = false; run.timers.forEach(clearTimeout); run.finishedAt = nowMs(); run.phase = phase
-  if (phase === 'cancelled' || phase === 'error') c.exec = { phase, startedAt: run.startedAt, finishedAt: run.finishedAt }
+  if (phase === 'cancelled' || phase === 'error') c.exec = { phase, startedAt: run.startedAt, finishedAt: run.finishedAt, blocked: !!run.msg && blocksOf(run.msg).some(b => b.k === 'tool' && /^(write|edit|powershell)$/.test(b.name)) }
   if (error) c.error = error
   c.updated = Date.now()
   if (run.clock.pausedAt !== undefined) run.clock = { ...run.clock, paused: (run.clock.paused ?? 0) + nowMs() - run.clock.pausedAt, pausedAt: undefined }
@@ -2712,6 +2716,17 @@ function stopRun(c) {
   run.tools = []
   if (c.legacy) { run.active = false; run.timers.forEach(clearTimeout); render(); return }
   endRun(c, run, 'cancelled')
+}
+/** Turno fallido o detenido: el mensaje del usuario ya está en la conversación, así que se vuelve a ejecutar sin duplicarlo. */
+function retryFailed(c) {
+  const run0 = RUNS.get(c.id); if (run0?.active || !c.exec || c.exec.blocked) return
+  const am = c.msgs[c.msgs.length - 1], um = c.msgs[c.msgs.length - 2]
+  if (am?.role !== 'assistant' || um?.role !== 'user') return
+  c.exec = null; c.error = null
+  am.versions = [{ blocks: [] }]; am.sel = 0
+  S.follow = S.prefs.scrollSend
+  startRunFor(c, am, (um.text ?? '').replace(/#error/gi, ''))
+  render(); renderConv({ force: S.prefs.scrollSend })
 }
 function retryMessage(c, id) {
   const run0 = RUNS.get(c.id); if (run0?.active) return
@@ -4147,6 +4162,7 @@ Object.assign(actions, {
   copyam: el => { const c = curConv(), m = c?.msgs.find(x => x.id === el.dataset.id); if (m) clip(textOfMsg(m), () => toast('Copiado'), () => toast('No se pudo copiar.')) },
   copyum: el => { const c = curConv(), m = c?.msgs.find(x => x.id === el.dataset.id); if (m) clip(m.text ?? '', () => toast('Copiado'), () => toast('No se pudo copiar.')) },
   legacytoast: el => toast(el.dataset.t),
+  retryfail: () => { const c = curConv(); if (c) retryFailed(c) },
   retry: el => { const c = curConv(); if (c && !RUNS.get(c.id)?.active) retryMessage(c, el.dataset.id) },
   altprev: el => { const m = curConv()?.msgs.find(x => x.id === el.dataset.id); if (m && m.sel > 0) { m.sel--; renderConv() } },
   altnext: el => { const m = curConv()?.msgs.find(x => x.id === el.dataset.id); if (m && m.sel < m.versions.length - 1) { m.sel++; renderConv() } },

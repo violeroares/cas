@@ -20,10 +20,12 @@ const labels: Record<ActiveExecutionPhase | ExecutionOutcome, string> = {
   error: 'Error de ejecución',
 }
 
-export function ExecutionStatus({ phase, startedAt, finishedAt }: {
+/** `retry`: the turn ended without an answer and its message is kept. `blocked`: it did something that cannot be undone, so it is not repeated. */
+export function ExecutionStatus({ phase, startedAt, finishedAt, retry }: {
   phase: ActiveExecutionPhase | ExecutionOutcome
   startedAt: number
   finishedAt?: number
+  retry?: { blocked: boolean; run: () => void }
 }) {
   const [now, setNow] = useState(() => performance.now())
   useEffect(() => {
@@ -39,6 +41,8 @@ export function ExecutionStatus({ phase, startedAt, finishedAt }: {
     <span className="exec-mark" data-active={finishedAt === undefined} aria-hidden />
     <span role="status">{labels[phase]}</span>
     <time dateTime={'PT' + seconds + 'S'} aria-label={seconds + ' segundos transcurridos'}>{duration}</time>
+    {retry && <button type="button" className="ib" aria-label="Reintentar" aria-disabled={retry.blocked || undefined}
+      data-tip={retry.blocked ? 'Hubo cambios: continuá con un mensaje nuevo' : 'Reintentar'} onClick={retry.blocked ? undefined : retry.run}><Icon n="retry" s={14} /></button>}
   </div>
 }
 

@@ -29,7 +29,7 @@ export function validChatRequest(value: unknown, kind: AgentKind = 'chat'): valu
     }
   }
   if (!modelIdentity(request.model) || typeof request.effort !== 'string' || request.effort.length > 100) return false
-  if (request.action === 'retry') return only(['action', 'id', 'response', 'model', 'effort', 'scope']) && entry(request.response)
+  if (request.action === 'retry') return only(['action', 'id', ...(request.user === undefined ? ['response'] : ['user']), 'model', 'effort', 'scope']) && entry(request.user === undefined ? request.response : request.user)
   if (request.action !== 'send' || !only(['action', 'id', 'text', 'model', 'effort', 'uploads', 'scope']) || typeof request.text !== 'string' || request.text.length > MAX_CHAT_MESSAGE_CHARS) return false
   if (request.uploads === undefined) return !!request.text.trim()
   if (!Array.isArray(request.uploads) || request.uploads.length > MAX_CHAT_FILES) return false

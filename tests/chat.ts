@@ -20,6 +20,7 @@ import { executionGrants, sqliteGrantStore } from '../electron/execution-grants'
 import { worktreeLinks } from '../electron/worktree-links'
 import { repositories } from '../electron/repositories'
 import { persistenceRequest } from '../electron/persistence-ipc'
+import { classicTimeline } from '../src/timeline'
 import { environmentRequest } from '../electron/environment-ipc'
 import { localFolders } from '../electron/local-folders'
 import { workspaces } from '../electron/workspaces'
@@ -1008,6 +1009,32 @@ async function main() {
     assert(stoppedRetry.cancelled)
     assert.deepEqual(stoppedRetry.messages, beforeRetry)
     assert.deepEqual((await chat.request({ action: 'read', id })).messages, beforeRetry)
+    // Recovery: Pi kept the message of a turn that failed, so the turn is retried from that message and the message is not added again.
+    const failing = randomUUID()
+    const unsent = await chat.request({ action: 'send', id: failing, model: JSON.stringify(['unknown', 'model']), effort: 'high', text: 'Sin guardar' })
+    assert(unsent.error)
+    assert.equal(unsent.persisted, false, 'Un envío rechazado antes de Pi no deja mensaje')
+    hold = false
+    disconnected = false
+    fail = 503
+    const broken = await chat.request({ action: 'send', id: failing, model: model.id, effort: 'high', text: 'Mensaje que Pi guarda' })
+    assert(broken.error)
+    assert.equal(broken.persisted, true, 'Pi guardó el mensaje aunque el proveedor falló')
+    assert.deepEqual(broken.messages?.map(m => m.role), ['user'])
+    const keptUser = broken.messages![0]!.id!
+    assert(!validChatRequest({ action: 'retry', id: failing, response: keptUser, user: keptUser, model: model.id, effort: 'high' }), 'Una sola de las dos referencias')
+    assert(validChatRequest({ action: 'retry', id: failing, user: keptUser, model: model.id, effort: 'high' }))
+    assert((await chat.request({ action: 'retry', id: failing, user: 'desconocido', model: model.id, effort: 'high' })).error)
+    fail = undefined
+    answerSuffix = 'tras reintentar'
+    const resumedTurn = await chat.request({ action: 'retry', id: failing, user: keptUser, model: model.id, effort: 'high' })
+    assert.equal(resumedTurn.error, undefined)
+    assert.deepEqual(resumedTurn.messages?.map(m => m.role), ['user', 'assistant'], 'El mensaje no se duplica')
+    assert.equal(resumedTurn.messages![0]!.id, keptUser)
+    assert.equal(resumedTurn.messages![1]!.text, 'Hola tras reintentar')
+    assert.equal(JSON.stringify(requests.at(-1)?.body.messages).split('Mensaje que Pi guarda').length - 1, 1)
+    assert((await chat.request({ action: 'retry', id: failing, user: keptUser, model: model.id, effort: 'high' })).error, 'Ya tiene respuesta: no es un turno sin respuesta')
+    answerSuffix = 'desde Pi'
     hold = false
     disconnected = false
     answerSuffix = 'desde Pi'
@@ -1103,6 +1130,8 @@ async function main() {
     assert.equal(await saveAttachmentCopy(owner, { name: 'NUL.txt', bytes: new Uint8Array([1]) }, profile,
       async (_owner, options) => { suggested = options.defaultPath; throw new Error('dialog failed') }), 'error')
     assert.equal(suggested, path.join(profile, '_NUL.txt'))
+    // Cronología hides the reasoning by default; this window checks the live reasoning block, so it starts with everything shown.
+    assert(!(await persistenceRequest(repo, { action: 'save', changes: { prefs: { timeline: classicTimeline() } } })).error)
     window = new BrowserWindow({ width: 1280, height: 800, show: false, webPreferences: {
       preload: path.resolve('dist-electron/preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
       backgroundThrottling: false,
@@ -1625,14 +1654,38 @@ async function main() {
         return false
       }
       if (!await until(() => document.querySelector('.atts [aria-label="Quitar conservar.txt"]'))) return 'missing draft file'
+      const usersBefore = document.querySelectorAll('.um').length
       document.querySelector('[aria-label=Enviar]').click()
-      if (!await until(() => box.value === 'Borrador que debe conservarse' &&
-        document.querySelector('.atts [aria-label="Quitar conservar.txt"]') &&
-        document.querySelector('.exec-status[data-phase=error]'))) return 'provider rejection lost the draft'
+      // Pi kept the message before the provider refused it: it stays in the conversation and the draft is not given back.
+      if (!await until(() => document.querySelector('.exec-status[data-phase=error] [aria-label=Reintentar]'))) return 'a kept message must offer a retry'
+      if (box.value !== '' || document.querySelector('.atts [aria-label="Quitar conservar.txt"]')) return 'a kept message must not come back to the composer'
+      window.usersKept = usersBefore + 1
+      if (document.querySelectorAll('.um').length !== usersBefore + 1) return 'the kept message must be shown once'
       return true
     })()`)
     assert.equal(rejectedAndRestored, true)
     fail = undefined
+    const retriedTurn = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => {
+        for (let i = 0; i < 100; i++) {
+          if (predicate()) return true
+          await new Promise(resolve => setTimeout(resolve, 30))
+        }
+        return false
+      }
+      document.querySelector('.exec-status [aria-label=Reintentar]').click()
+      if (!await until(() => !document.querySelector('.exec-status') && document.querySelector('.am .md'))) return 'the retry did not answer'
+      if (document.querySelectorAll('.um').length !== window.usersKept) return 'the retry added the message again'
+      // The next checks start from a composer holding a draft with its file, as before.
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Borrador que debe conservarse')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      const files = new DataTransfer()
+      files.items.add(new File(['texto elegido'], 'conservar.txt', { type: 'text/plain' }))
+      box.dispatchEvent(new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }))
+      return await until(() => document.querySelector('.atts [aria-label="Quitar conservar.txt"]')) || 'the draft could not be restored for the next checks'
+    })()`)
+    assert.equal(retriedTurn, true)
     const pastedText = Array.from({ length: 80 }, (_, i) => 'línea ' + (i + 1) + '\t<b>&amp; "comillas"</b> `código` \\ ✓').join('\n') + '\n\n  final con espacios  '
     const previews = await window.webContents.executeJavaScript(`(async () => {
       const until = async predicate => {

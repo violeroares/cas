@@ -21,11 +21,11 @@ import { partialOutputs, piTruncated, toolResultOf } from './tool-output'
 import { redactText } from './execution-protection'
 import { MAX_COPY_CHARS, newContent } from '../src/file-change'
 import { beginTrackedRun, endOperation, operations, prepareRecovery, resolveOperations, sameTargets, skipOperations, startOperation, unresolved, type Operation } from './effect-journal'
-import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, worktreeNoticeEntry, finishRetry, messageText, recoverRetry } from './chat-branches'
+import { attachmentManifests, beginRetry, chatBranches, deniedOperationEntry, worktreeNoticeEntry, finishRetry, messageText, recoverRetry, unansweredUser } from './chat-branches'
 import { AttachmentError, attachmentInput, chatAttachmentsEntry, modelRoute, prepareChatAttachments, type AttachmentManifest } from './chat-attachments'
 
 type ModelResolver = Awaited<ReturnType<typeof import('./catalog').createCatalog>>['chatModel']
-type Run = { workspaceId?: string; approval?: { token: string; tool: string; always?: 'edits' | 'project'; automatic: boolean; finish: (decision: ApprovalDecision) => void; reevaluate: () => Promise<void> }; setMode?: (mode: CodePermissionMode) => void; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession; manager?: SessionManager }
+type Run = { workspaceId?: string; approval?: { token: string; tool: string; always?: 'edits' | 'project'; automatic: boolean; finish: (decision: ApprovalDecision) => void; reevaluate: () => Promise<void> }; setMode?: (mode: CodePermissionMode) => void; roots?: string[]; id: string; controller: AbortController; promise?: Promise<ChatReply>; session?: AgentSession; manager?: SessionManager; persisted?: () => boolean | undefined }
 
 /** Show bounded, user-facing diagnostics. Provider errors can contain tokens or response bodies. */
 function generationError(error: unknown): string {
@@ -89,11 +89,24 @@ export function chatService(
     }
     return false
   }
+  /** A write, an edit or a command was asked for under this message, whether or not a result came back: its effects cannot be ruled out. */
+  const attemptedSince = (manager: SessionManager, user: string) => {
+    const descendants = new Set([user])
+    for (const entry of manager.getEntries()) {
+      if (!entry.parentId || !descendants.has(entry.parentId)) continue
+      descendants.add(entry.id)
+      if (entry.type === 'message' && entry.message.role === 'assistant' && entry.message.content.some(block => block.type === 'toolCall' && ['write', 'edit', 'powershell'].includes(block.name))) return true
+    }
+    return false
+  }
+  /** Retrying a turn without an answer repeats it with the original tools, so it is allowed only when nothing could have changed. */
+  const harmlessRetry = (manager: SessionManager, user: string) => !mutationSince(manager, user) && !attemptedSince(manager, user) && unresolved(manager).length === 0
   const messagesFor = (manager: SessionManager) => {
     const branches = chatBranches(manager, savedThinking(manager), toolRecords(manager))
     return kind === 'chat' ? branches.messages : branches.messages.map(message => {
       const user = message.id && branches.userFor(message.id)
-      return user && mutationSince(manager, user) ? { ...message, retryable: false } : message
+      if (user) return mutationSince(manager, user) ? { ...message, retryable: false } : message
+      return message.role === 'user' && message.id && unansweredUser(manager, message.id) && !harmlessRetry(manager, message.id) ? { ...message, retryable: false } : message
     })
   }
   const historyFor = (manager: SessionManager) => {
@@ -204,14 +217,22 @@ export function chatService(
       const text = request.action === 'send' ? request.text.trim() : ''
       const uploads = request.action === 'send' && request.uploads?.length
         ? await prepareChatAttachments(text, request.uploads, resolution.model, run.controller.signal) : undefined
+      // Until the session is open, whether the message reached Pi cannot be told.
+      run.persisted = () => undefined
       manager = await managerFor(request.id, request.action === 'send')
-      if (!manager) return { error: 'No se encontró la sesión de Pi.' }
+      if (!manager) { run.persisted = () => false; return { error: 'No se encontró la sesión de Pi.' } }
       run.manager = manager
+      // The message counts as kept only if Pi holds a user entry it did not hold before this send.
+      const known = new Set(manager.getEntries().map(entry => entry.id))
+      const opened = manager
+      run.persisted = () => opened.getEntries().some(entry => !known.has(entry.id) && entry.type === 'message' && entry.message.role === 'user')
       recoverRetry(manager)
       const route = modelRoute(resolution.model)
-      const user = request.action === 'retry' ? chatBranches(manager).userFor(request.response) : undefined
-      if (kind === 'code' && user && mutationSince(manager, user)) return { error: 'Esta respuesta incluye cambios de archivos. Continuá con un nuevo mensaje.' }
-      if (request.action === 'retry' && !user) return { error: 'La respuesta ya no está en la rama activa.' }
+      const unanswered = request.action === 'retry' && request.user !== undefined
+      const user = request.action !== 'retry' ? undefined
+        : unanswered ? (unansweredUser(manager, request.user!) ? request.user : undefined) : chatBranches(manager).userFor(request.response!)
+      if (kind === 'code' && user && (unanswered ? !harmlessRetry(manager, user) : mutationSince(manager, user))) return { error: 'Esta respuesta incluye cambios de archivos. Continuá con un nuevo mensaje.' }
+      if (request.action === 'retry' && !user) return { error: unanswered ? 'El mensaje ya no está en la rama activa.' : 'La respuesta ya no está en la rama activa.' }
       const manifests = attachmentManifests(manager)
       for (const entry of manager.getBranch(user)) {
         if (entry.type !== 'message' || entry.message.role !== 'user') continue
@@ -284,7 +305,7 @@ export function chatService(
       const permissionMode = request.scope?.mode ?? 'Automático'
       const readTools = prepared ? [prepared.tools[0], prepared.tools[3], prepared.tools[4]] : []
       // Plan in Code: the read tools plus PowerShell, which the policy limits to verified reads (2.5).
-      const tools = prepared ? (kind === 'code' && request.action !== 'retry' ? (permissionMode === 'Plan' ? [...readTools, prepared.tools[5]] : prepared.tools.slice(0, 6)) : readTools) : []
+      const tools = prepared ? (kind === 'code' && (request.action !== 'retry' || unanswered) ? (permissionMode === 'Plan' ? [...readTools, prepared.tools[5]] : prepared.tools.slice(0, 6)) : readTools) : []
       const settingsManager = SettingsManager.inMemory()
       settingsManager.setRetryEnabled(false)
       settingsManager.setCompactionEnabled(false)
@@ -743,6 +764,13 @@ export function chatService(
     }
   }
 
+  /** `persisted` tells the renderer whether to give the text back to the composer; undefined when it cannot be known. */
+  function withPersistence(reply: ChatReply, run: Run): ChatReply {
+    let persisted: boolean | undefined
+    try { persisted = run.persisted ? run.persisted() : false } catch { persisted = undefined }
+    return persisted === undefined ? reply : { ...reply, persisted }
+  }
+
   return {
     async request(value: unknown): Promise<ChatReply> {
       if (!validChatRequest(value, kind)) return { error: 'Solicitud de Chat inválida.' }
@@ -799,7 +827,7 @@ export function chatService(
           return historyFor(manager)
         } catch { return { error: 'No se pudo cambiar la rama de Pi.' } }
         finally { if (active === run) active = undefined; void titles.flush(value.id) }
-      })() : generate(value, run)
+      })() : generate(value, run).then(reply => value.action === 'send' ? withPersistence(reply, run) : reply)
       return run.promise
     },
     /** A run is in progress, including one waiting for an authorization. */

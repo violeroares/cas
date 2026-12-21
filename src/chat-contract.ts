@@ -71,7 +71,8 @@ export type ChatRequest =
   /** The user changed the permission mode of a running Code session: the pending authorization is decided again. It never accepts by itself. */
   | { action: 'mode'; id: string; mode: CodePermissionMode }
   | { action: 'select'; id: string; response: string; target: string }
-  | ({ action: 'retry'; id: string; response: string; scope?: AgentScope } & InferenceSelection)
+  /** Exactly one of `response` (an answer with text, which gets another alternative) and `user` (a message whose turn failed or was stopped without text). */
+  | ({ action: 'retry'; id: string; response?: string; user?: string; scope?: AgentScope } & InferenceSelection)
   | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: AgentScope } & InferenceSelection)
 
 export interface ToolResult { text: string; isError: boolean; truncated: boolean; images: number
@@ -80,6 +81,8 @@ export interface ToolResult { text: string; isError: boolean; truncated: boolean
 export interface FileCopy { copy?: string; copyCut?: boolean }
 export interface ChatReply {
   result?: ToolResult
+  /** Only for `send`: whether Pi kept the message of the user. Absent when it could not be determined, which the renderer settles against the saved history. */
+  persisted?: boolean
   messages?: ChatMessage[]
   title?: ChatTitle
   error?: string
