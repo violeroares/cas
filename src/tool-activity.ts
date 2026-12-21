@@ -86,7 +86,7 @@ export type ActivityItem =
 /**
  * What each message shows, in order. Calls that follow one another form a group even across answers of the model, placed
  * where the first one is; whatever else happens between them ends it, shown or not: text, reasoning, a call of another
- * kind, a notice. `waiting` is the call whose authorization is on screen: its card already shows it. `timeline` says what
+ * kind, a notice. `waiting` is the call whose authorization is on screen: its card already shows it, and it is an event that ends the group. `timeline` says what
  * is shown and grouped (E5.1.4); a call that did not succeed, a denied operation and the text are always shown.
  * Without `tools` (Chat) the calls are not part of what is drawn.
  */
@@ -102,7 +102,7 @@ export function activityItems(messages: readonly ChatMessage[], waiting?: string
       if (block.kind === 'tool') {
         if (!tools) continue
         const key = callKey(block)
-        if (key === waiting) continue
+        if (key === waiting) { ends(); continue }
         const row = rows[categoryOf(block.tool.name)]
         if (!succeeded(block.tool.status)) { ends(); items.push({ kind: 'call', key, call: block }) }
         else if (!row.v) ends()

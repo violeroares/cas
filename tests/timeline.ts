@@ -89,7 +89,8 @@ assert.deepEqual(run(level(0))(critical), [['c:1', 'c:2', 'c:3', 'c:4', 'c:5', '
 assert.deepEqual(run(withRow(withRow(level(4), 'shell', { v: false }), 'edits', { v: false }))(critical).flat().slice(0, 2), ['c:1', 'c:2'])
 assert.deepEqual(run(level(0))([answer('m', call('1', 'powershell', 'running'))]), [[]], 'Lo que está corriendo lo muestra su indicador, no una línea oculta')
 const waitingMessages = [answer('m', call('1', 'read'), call('2', 'powershell', 'running'), call('3', 'ls'))]
-assert.deepEqual(run(level(2), 'e:2')(waitingMessages), [['g:1+3']], 'La llamada que espera autorización la muestra su tarjeta')
+assert.deepEqual(run(level(2), 'e:2')(waitingMessages), [['g:1', 'g:3']], 'La llamada que espera autorización la muestra su tarjeta y ningún grupo la atraviesa')
+assert.deepEqual(run(level(4), 'e:2')(waitingMessages), [['g:1', 'g:3']], 'Tampoco en Todo')
 assert.deepEqual(run(level(0), 'e:2')(waitingMessages), [[]], 'Y sin ella no queda nada que mostrar con la actividad oculta')
 for (let i = 0; i < 5; i++) assert.deepEqual(run(level(i))(turn).flat().filter(x => x === 'text').length, 2, 'Los comentarios y la respuesta siempre están: ' + i)
 
