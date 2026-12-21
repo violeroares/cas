@@ -303,7 +303,7 @@ async function main() {
         assert(JSON.stringify(requests.slice(beforeCode).map(item => item.body)).includes('code.txt'))
       }
       const names = (requests[beforeCode].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort()
-      assert.deepEqual(names, process.platform === 'win32' ? ['edit', 'find', 'ls', 'powershell', 'read', 'write'] : ['edit', 'find', 'ls', 'read', 'write'])
+      assert.deepEqual(names, process.platform === 'win32' ? ['edit', 'find', 'ls', 'powershell', 'read', 'todo', 'write'] : ['edit', 'find', 'ls', 'read', 'todo', 'write'])
       const codeResponse = codeReply.messages?.at(-1)
       assert(codeResponse?.id && codeResponse.retryable === false)
       assert((await code.request({ action: 'retry', id: codeId, model: model.id, effort: 'high', response: codeResponse.id, scope: codeScope })).error)
@@ -316,7 +316,7 @@ async function main() {
       const planReply = await code.request({ ...value, id: planId, scope: planScope })
       assert.equal(planReply.error, undefined)
       // Permisos 2.5: Plan also offers PowerShell, which the policy limits to verified reads.
-      assert.deepEqual((requests[beforePlan].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort(), ['find', 'ls', 'powershell', 'read'])
+      assert.deepEqual((requests[beforePlan].body.tools as { function: { name: string } }[]).map(tool => tool.function.name).sort(), ['find', 'ls', 'powershell', 'read', 'todo'])
       assert(planReply.messages?.at(-1)?.id)
       assert.equal((await code.request({ action: 'retry', id: planId, model: model.id, effort: 'high', response: planReply.messages!.at(-1)!.id, scope: planScope })).error, undefined)
       {
@@ -2320,6 +2320,53 @@ async function main() {
       return !!await until(() => document.querySelector('.act'))
     })().catch(error => String(error.stack))`)
     assert.equal(newSession, true)
+    // E5.1.2: actual renderer, native Pi results, two active tasks and one indicator.
+    fixtureCalls = [{ name: 'todo', args: { action: 'set', title: 'Fixture task list', items: [
+      { text: 'First task', status: 'in_progress' }, { text: 'Second task', status: 'in_progress' }, { text: 'Third task', status: 'pending' },
+    ] } }, { name: 'read', args: { path: 'tracked.txt' } }]
+    hold = true
+    const taskUI = await window.webContents.executeJavaScript(`(async () => {
+      const until = async predicate => { for (let i = 0; i < 200; i++) { const value = predicate(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 30)) } }
+      const session = await until(() => Array.from(document.querySelectorAll('.sb-scroll .item')).find(item => item.querySelector('.t')?.textContent.includes('Fixture de Git')))
+      if (!session) return 'missing task fixture session'
+      session.click()
+      await until(() => document.querySelector('.reply .foot') && !document.querySelector('[aria-label=Detener]'))
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Fixture TODO')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[aria-label=Enviar]').click()
+      if (!await until(() => document.querySelector('.tdl-t')?.textContent === 'Fixture task list' && document.querySelector('.act-line[data-phase=responding]'))) return 'missing live task list or text'
+      const card = document.querySelector('.tdl')
+      if (document.querySelectorAll('.act-line').length !== 1 || card.querySelectorAll('.tdl-ring').length !== 2) return 'duplicate activity or missing rings'
+      const root = document.documentElement, original = root.dataset.theme
+      const colors = []
+      for (const theme of ['light', 'dark']) {
+        root.dataset.theme = theme
+        colors.push(getComputedStyle(card).color)
+      }
+      root.dataset.theme = original
+      if (colors.join('|') !== 'rgb(102, 102, 102)|rgb(156, 156, 156)') return 'incorrect task colors: ' + colors
+      document.querySelector('[aria-label=Detener]').click()
+      if (!await until(() => !document.querySelector('.act-line') && document.querySelectorAll('.tdl-ring.still').length === 2)) return 'cancelled task list did not settle'
+      return true
+    })().catch(error => String(error.stack))`)
+    hold = false
+    assert.equal(taskUI, true)
+    fixtureCalls = [{ name: 'todo', args: { action: 'set', title: 'Fixture task list', items: [
+      { id: 1, text: 'First task', status: 'completed' }, { id: 2, text: 'Second task', status: 'completed' }, { id: 3, text: 'Third task', status: 'pending' },
+    ] } }]
+    const taskSuccess = await window.webContents.executeJavaScript(`(async () => {
+      const box = document.querySelector('textarea[aria-label=Mensaje]')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Fixture TODO continue')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[aria-label=Enviar]').click()
+      for (let i = 0; i < 200; i++) {
+        if (!document.querySelector('[aria-label=Detener], .act-line, .tdl') && document.querySelector('.am:last-child .md')?.textContent.includes('Hola')) return true
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+      return 'task list did not disappear after success'
+    })().catch(error => String(error.stack))`)
+    assert.equal(taskSuccess, true)
     gitChanges.stop(); gitReader.close()
     await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Panel de actividad"]')?.click(); document.querySelector('[data-tip=Code]')?.click()`)
     await rm(gitRepo, { recursive: true, force: true })

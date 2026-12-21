@@ -1,3 +1,4 @@
+import { readTodo, type TodoState } from './todo'
 import { toolChange } from './file-change'
 
 /**
@@ -10,7 +11,7 @@ export type ToolStatus = 'running' | 'done' | 'error' | 'denied' | 'not-run' | '
   /** No result was recorded and there is nothing else to say about it. */
   | 'unfinished'
 /** `target` is the file or the command, never the content written. */
-export interface ToolRecord { id: string; name: string; target?: string; status: ToolStatus; durationMs?: number
+export interface ToolRecord { id: string; name: string; target?: string; status: ToolStatus; durationMs?: number; todo?: TodoState
   /** What the model says a command is for. */
   description?: string
   /** What `find` looked for. */
@@ -19,6 +20,8 @@ export interface ToolRecord { id: string; name: string; target?: string; status:
   created?: boolean; /** Lines this one operation added and removed. */ added?: number; removed?: number
   /** A partial `read`: the first and last line actually returned. */
   range?: [number, number] }
+/** A model is still generating arguments; no tool execution has started. */
+export type ToolPreview = Pick<ToolRecord, 'id' | 'name' | 'target' | 'description' | 'pattern'>
 /** `id` counts the answers of the model inside its run; a call id is only unique inside its turn. */
 export interface TurnRecord { id: number; tools: ToolRecord[] }
 export type RunOutcome = 'completed' | 'cancelled' | 'error'
@@ -63,7 +66,8 @@ export function toolInput(args: unknown): Pick<ToolRecord, 'target' | 'descripti
 }
 
 /** What CAS's own file tools recorded in the result: facts of the execution, not guesses. */
-export function toolOutcome(details: unknown, name = '', args?: unknown): Pick<ToolRecord, 'created' | 'range' | 'added' | 'removed'> {
+export function toolOutcome(details: unknown, name = '', args?: unknown): Pick<ToolRecord, 'created' | 'range' | 'added' | 'removed' | 'todo'> {
+  if (name === 'todo') { const todo = readTodo(details); return todo ? { todo } : {} }
   const value = details as { created?: unknown; range?: unknown } | null | undefined
   const range = Array.isArray(value?.range) && value.range.length === 2 && value.range.every(Number.isInteger) ? value.range as [number, number] : undefined
   return { ...(typeof value?.created === 'boolean' ? { created: value.created } : {}), ...(range ? { range } : {}), ...toolChange(name, args, details) }

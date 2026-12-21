@@ -1,5 +1,5 @@
 import type { InferenceSelection } from './environment-contract'
-import type { RunRecord, ToolRecord, SessionStats } from './execution-model'
+import type { RunRecord, ToolRecord, ToolPreview, SessionStats } from './execution-model'
 import type { ContextSnapshot } from './context-usage'
 
 export type AssistantBlock =
@@ -115,6 +115,7 @@ export type ChatDelta = { id: string; run?: string } & (
   | { kind: 'turn'; turn: number }
   | { kind: 'context'; context: ContextSnapshot }
   | { kind: 'tool'; turn: number; tool: ToolRecord }
+  | { kind: 'tool-preview'; tool: ToolPreview }
   /** E5.1.3: what a running command has printed so far (the end of it). */
   | { kind: 'tool-output'; turn: number; callId: string; text: string; truncated: boolean }
   /** E5.1.4: the call passed every check and authorization, and Pi is about to run it. */

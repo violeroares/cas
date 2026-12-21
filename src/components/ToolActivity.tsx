@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatApproval, ToolResult } from '../chat-contract'
 import { loadToolResult } from '../chat-state'
-import { hostsActivity, type ActivityClock } from '../activity-line'
+import { type ActivityClock } from '../activity-line'
 import { ActivityLine } from './ActivityLine'
 import { formatActiveTime } from '../execution-model'
 import { Icon } from '../icons'
@@ -130,7 +130,7 @@ export function ToolGroup({ source, calls }: { source: ActivitySource; calls: To
   if (open) content = !single ? <div className="ta-box">{calls.map(call => <Row key={callKey(call)} source={source} call={call} />)}</div>
     : single.tool.name === 'powershell' ? <div className="ta-box"><Detail source={source} call={single} titled /></div>
     : <Detail source={source} call={single} titled={false} />
-  return <div><Line segments={groupSegments(calls.map(call => call.tool))} open={open} toggle={toggle} live={hostsActivity(calls.map(call => call.tool).filter(tool => tool.status === 'running')) ? source.activity : undefined} />{content}</div>
+  return <div><Line segments={groupSegments(calls.map(call => call.tool))} open={open} toggle={toggle} live={source.activity} />{content}</div>
 }
 
 /** E5.1.3: a command interrupted after it started keeps its box, with what Pi's session recorded of it. */

@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ToolResult, ActiveExecutionPhase, ApprovalDecision, AssistantBlock, ChatAttachment, ChatBridge, ChatDelta, ChatMessage, ChatReply, ChatRequest, ChatUpload, ChatApproval, AgentKind, AgentScope, ChatTitle, ExecutionOutcome, CodePermissionMode } from './chat-contract'
 import { pauseClock, type ActivityClock } from './activity-line'
-import { applyExecution, type RunRecord, type SessionStats } from './execution-model'
+import { applyExecution, type RunRecord, type SessionStats, type ToolPreview } from './execution-model'
 import type { ContextSnapshot } from './context-usage'
 
 const desktop = (window as Window & { desktop?: {
@@ -21,6 +21,7 @@ interface ChatView {
   /** E5.1.1: the runs Main recorded, and the one in progress as its events build it. No view shows them yet. */
   runs?: RunRecord[]
   live?: RunRecord
+  toolPreview?: ToolPreview
   /** E5.1.8A: occupancy of the context, Code only. */
   context?: ContextSnapshot
   /** E5.1.4: totals of the session, Code only; they change when a run ends. */
@@ -66,13 +67,14 @@ desktop?.onChatDelta(event => {
     return
   }
   if (event.run && event.run !== state.execution.run) return
+  if (event.kind === 'tool-preview') { update(id, { ...state, toolPreview: event.tool }); return }
   if (event.kind === 'turn' || event.kind === 'tool') {
     let { outputs, started } = state
     if (event.kind === 'tool' && event.tool.status !== 'running') {
       if (outputs?.[event.tool.id]) { const { [event.tool.id]: _, ...rest } = outputs; outputs = rest }
       if (started?.[event.tool.id] !== undefined) { const { [event.tool.id]: _, ...rest } = started; started = rest }
     }
-    update(id, { ...state, outputs, started, live: applyExecution(state.live, { ...event, run: event.run! }) })
+    update(id, { ...state, outputs, started, toolPreview: undefined, live: applyExecution(state.live, { ...event, run: event.run! }) })
     return
   }
   if (event.kind === 'tool-output') {
@@ -83,7 +85,7 @@ desktop?.onChatDelta(event => {
   if (event.kind === 'context') { update(id, { ...state, context: event.context }); return }
   if (event.kind === 'approval') { update(id, { ...state, approval: event.approval ?? undefined, execution: pauseClock(state.execution, !!event.approval, performance.now()) }); return }
   if (event.kind === 'phase') {
-    update(id, { ...state, execution: { ...state.execution, phase: event.phase } })
+    update(id, { ...state, toolPreview: event.phase === 'reasoning' || event.phase === 'responding' ? undefined : state.toolPreview, execution: { ...state.execution, phase: event.phase } })
     return
   }
   if (event.kind === 'user') { update(id, { ...state, messages: [...state.messages, { role: 'user', text: event.text }] }); return }

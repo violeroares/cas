@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { ENTER_MS, LEAVE_MS, deadline, frame, retarget, settle, startMotion } from '../src/label-motion'
 import { activeElapsed, activityLabel, hostsActivity, pauseClock, timerAfter, hasIndicator } from '../src/activity-line'
-import { activityItems, groupSegments, type ActivityItem, type ToolBlock } from '../src/tool-activity'
+import { activityItems, activityTail, currentTodo, groupSegments, type ActivityItem, type ToolBlock } from '../src/tool-activity'
 import type { AssistantBlock, ChatMessage } from '../src/chat-contract'
 import { contentRows, diffRows, newContent, toolChange } from '../src/file-change'
 import { markRows } from '../src/word-diff'
@@ -19,7 +19,7 @@ assert.equal(line(call('1', 'edit', { target: 'p.txt', added: 2, removed: 1, sta
 // E5.1.4: the activity line of Code only says what the run is really doing.
 const running = (name: string, extra: Partial<ToolBlock['tool']> = {}) => call('r', name, { status: 'running', ...extra }).tool
 assert.deepEqual((['preparing', 'initializing', 'connecting', 'waiting', 'reasoning', 'responding', 'tools'] as const).map(phase => activityLabel(phase, [], false)),
-  ['Preparando worktree', 'Inicializando', 'Conectando', 'Esperando resultados', 'Pensando', '', 'Ejecutando herramientas'])
+  ['Preparando worktree', 'Inicializando', 'Conectando', '', 'Pensando', '', 'Ejecutando herramientas'])
 assert.equal(activityLabel('tools', [running('powershell', { description: 'Run the tests' })], false), 'Run the tests')
 assert.equal(activityLabel('tools', [running('powershell', { target: 'Get-Date' })], false), 'Ejecutando un comando', 'Nunca se interpreta la orden')
 assert.equal(activityLabel('tools', [running('read', { target: 'src/main.tsx' })], false), 'Leyendo src/main.tsx')
@@ -29,7 +29,7 @@ assert.equal(activityLabel('tools', [running('powershell')], true), 'Esperando a
 
 // E5.1.4 phase 4: Chat shows only the dots while it starts, then the real states; its clock appears later than Code's.
 assert.deepEqual((['initializing', 'connecting', 'waiting'] as const).map(phase => activityLabel(phase, [], false, 'chat')), ['', 'Conectando', ''], 'Conectando conserva su rótulo: con un modelo local sin cargar la conexión demora')
-assert.deepEqual((['initializing', 'connecting', 'waiting'] as const).map(phase => activityLabel(phase, [], false)), ['Inicializando', 'Conectando', 'Esperando resultados'], 'Code no cambia')
+assert.deepEqual((['initializing', 'connecting', 'waiting'] as const).map(phase => activityLabel(phase, [], false)), ['Inicializando', 'Conectando', ''], 'Code no cambia')
 assert.equal(activityLabel('reasoning', [], false, 'chat'), 'Pensando')
 assert.equal(activityLabel('authorization', [], false, 'chat'), 'Esperando autorización')
 assert.equal(activityLabel('tools', [running('read', { target: 'a.txt' })], false, 'chat'), 'Leyendo a.txt')
@@ -136,7 +136,7 @@ for (const name of ['write', 'edit', 'powershell']) {
   const messages = [answer('m1', call('1', 'read'), call('2', name, { status: 'running' }), call('3', 'ls'))]
   const before = JSON.stringify(messages)
   const waiting = messages[0]!.blocks![1] as ToolBlock
-  assert.deepEqual(activityItems(messages, waiting.entry + ':' + waiting.tool.id).map(shape), [['grupo:1+3']], name)
+  assert.deepEqual(activityItems(messages, waiting.entry + ':' + waiting.tool.id).map(shape), [['grupo:1', 'grupo:3']], name)
   assert.deepEqual(activityItems(messages).map(shape), [['grupo:1+2+3']], 'Resuelta la autorización, vuelve con su estado')
   assert.equal(JSON.stringify(messages), before, 'El historial no cambia')
 }
@@ -167,3 +167,23 @@ assert(exposesSecret(diffSides('-1 k1x\rq9'), [short.join('\n')]) && !exposesSec
 assert.deepEqual(toolChange('edit', {}, { omitted: true, added: 2, removed: 1 }), { added: 2, removed: 1 })
 
 console.log('E5.1.3 B: textos, grupos y cada llamada una sola vez OK')
+
+// The live group remains the tail between tools, and a comment consolidates it.
+{
+  const user: ChatMessage = { role: 'user', text: 'work' }
+  const one: ChatMessage = { role: 'assistant', text: '', blocks: [call('1', 'read')] }
+  const two: ChatMessage = { role: 'assistant', text: '', blocks: [call('2', 'write')] }
+  const messages = [user, one, two]
+  const tail = activityTail(messages, activityItems(messages))
+  assert.equal(tail.anchor?.message, 1)
+  assert.equal(tail.host?.kind, 'group')
+  const comment: ChatMessage = { role: 'assistant', text: 'Done', blocks: [{ kind: 'text', index: 0, text: 'Done' }] }
+  const withComment = [...messages, comment]
+  assert.equal(activityTail(withComment, activityItems(withComment)).host, undefined)
+  const todo = { revision: 1, title: 'Work', nextId: 2, items: [{ id: 1, text: 'Work', status: 'pending' as const }] }
+  const task: ChatMessage = { role: 'assistant', text: '', blocks: [call('t', 'todo', { todo })] }
+  assert.deepEqual(currentTodo([user, task]), todo)
+  assert.deepEqual(activityItems([user, task]), [[], []])
+  const idle = [user, task, { role: 'assistant' as const, text: '', blocks: [] }]
+  assert.equal(activityTail(idle, activityItems(idle)).last, undefined, 'Invisible todo calls do not relocate the card')
+}
