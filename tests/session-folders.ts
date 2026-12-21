@@ -3,12 +3,10 @@ import { mkdir, mkdtemp, readdir, rename, rm, stat, symlink, writeFile } from 'n
 import os from 'node:os'
 import path from 'node:path'
 import { openDatabase } from '../electron/database'
-import { environmentRequest, validEnvironmentRequest } from '../electron/environment-ipc'
 import { executionProtection } from '../electron/execution-protection'
 import { localFolders } from '../electron/local-folders'
 import { sessionFolders } from '../electron/session-folders'
 import { sessionClosing } from '../electron/session-close'
-import { workspaces } from '../electron/workspaces'
 
 const id = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a'
 const other = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b'
@@ -18,7 +16,6 @@ await mkdir(profile); await mkdir(home); await mkdir(bin)
 const db = openDatabase(profile)
 try {
   const folders = localFolders(db)
-  const spaces = workspaces(db, folders)
   let trashFails = false
   const trashed: string[] = []
   const make = () => sessionFolders(db, folders, { home: () => home, trash: async target => {
@@ -84,24 +81,38 @@ try {
   await assert.rejects(() => stat(otherDir))
   assert.equal((await folders.inspect(second.folderId)).trust, 'revoked')
 
-  // Kept as an environment: the session can go, the directory stays.
-  const keptId = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e'
-  const kept = await service.ensure(keptId)
-  await writeFile(path.join(kept.path, 'trabajo.txt'), 'importante')
-  const saved = await environmentRequest({ action: 'save-session-environment', conversationId: keptId, name: 'Mi entorno' }, folders, undefined, spaces, undefined, service)
-  assert('workspaceId' in saved && saved.workspaceId)
-  assert.deepEqual(spaces.state().workspaces.find(item => item.name === 'Mi entorno')?.folderIds && Object.values(spaces.state().workspaces.find(item => item.name === 'Mi entorno')!.folderIds), [kept.folderId])
-  assert.deepEqual(await service.preview(keptId), { files: [], total: 0, fingerprint: '' })
-  assert.deepEqual(await service.discard(keptId), { done: true })
-  assert((await stat(path.join(kept.path, 'trabajo.txt'))).isFile())
-  assert.equal(trashed.length, 1)
-  assert.equal((await folders.inspect(kept.folderId)).trust, 'granted')
-  const noFolder = await environmentRequest({ action: 'save-session-environment', conversationId: '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f', name: 'Otro' }, folders, undefined, spaces, undefined, service)
-  assert('error' in noFolder)
-  assert(!validEnvironmentRequest({ action: 'save-session-environment', conversationId: 'x', name: 'Otro' }))
-  assert(!validEnvironmentRequest({ action: 'save-session-environment', conversationId: id, name: '  ' }))
-  assert(!validEnvironmentRequest({ action: 'save-session-environment', conversationId: id, name: 'Sin proyecto' }))
-  assert(!validEnvironmentRequest({ action: 'save-session-environment', conversationId: id, name: 'ok', extra: 1 }))
+  // The directory has to be the one CAS created: a replacement (another directory, or a junction to somewhere else) is never used or deleted.
+  const swapped = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e'
+  const mine = await service.ensure(swapped)
+  await writeFile(path.join(mine.path, 'trabajo.txt'), 'importante')
+  await rm(mine.path, { recursive: true }); await mkdir(mine.path)
+  await writeFile(path.join(mine.path, 'ajeno.txt'), 'de otro')
+  await assert.rejects(() => service.ensure(swapped), /no es la que CAS creó/)
+  await assert.rejects(() => service.discard(swapped, 'x'), /no es la que CAS creó/)
+  assert(service.find(swapped), 'A directory that cannot be verified is not unlinked')
+  assert.notEqual((await folders.inspect(mine.folderId)).trust, 'revoked', 'The trust is neither revoked nor moved')
+  assert((await stat(path.join(mine.path, 'ajeno.txt'))).isFile())
+  await rm(mine.path, { recursive: true })
+  const target = path.join(temp, 'target'); await mkdir(target); await writeFile(path.join(target, 'importante.txt'), 'no tocar')
+  await symlink(target, mine.path, 'junction')
+  await assert.rejects(() => service.ensure(swapped), /enlace|reemplazada/)
+  await assert.rejects(() => service.discard(swapped, 'x'), /enlace|reemplazada/)
+  assert.deepEqual(await readdir(target), ['importante.txt']); assert(service.find(swapped))
+  assert.equal(trashed.length, 1, 'Nothing was sent to the Recycle Bin')
+  // Removing it by hand is certain, not doubtful: the session can then be deleted and the record goes.
+  await rm(mine.path, { recursive: true })
+  assert.deepEqual(await service.discard(swapped), { done: true })
+  assert.equal(service.find(swapped), undefined)
+
+  // A session recorded before identities existed records it the first time its directory is verified.
+  const legacy = '1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b'
+  const old = await service.ensure(legacy)
+  db.prepare('UPDATE session_folders SET identity = NULL WHERE conversation_id = ?').run(legacy)
+  assert.equal(service.find(legacy)?.identity, null)
+  await service.ensure(legacy)
+  assert(service.find(legacy)?.identity)
+  await rm(old.path, { recursive: true }); await mkdir(old.path)
+  await assert.rejects(() => service.ensure(legacy), /no es la que CAS creó/)
 
   // Closing a session reuses the same flow as a worktree: list, accept, Recycle Bin.
   const third = '1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a'
@@ -114,6 +125,11 @@ try {
   assert(shown.folder && shown.total === 1)
   assert.deepEqual(await closing.close(third, 'archive'), { done: true })
   assert((await stat(thirdFolder.path)).isDirectory(), 'Archiving keeps the files')
+  // A session that is answering is not deleted.
+  const answering = sessionClosing({ lifecycle: lifecycle as never, links: () => undefined,
+    code: () => ({ running: () => true, hold: async () => () => {}, unresolved: async () => false, forget: async () => {} }), closeProcesses: async () => {}, folder: () => service })
+  await assert.rejects(() => answering.close(third, 'delete', shown.fingerprint), /ejecución en curso/)
+  assert((await stat(thirdFolder.path)).isDirectory()); assert(service.find(third))
   const again = await closing.close(third, 'delete')
   assert(!again.done && again.preview.folder)
   assert.deepEqual(await closing.close(third, 'delete', shown.fingerprint), { done: true })
@@ -134,4 +150,4 @@ try {
   db.close()
   await rm(temp, { recursive: true, force: true })
 }
-console.log('Carpetas de sesión: creación diferida, recuperación, Papelera, entorno guardado y protección de .cas OK')
+console.log('Carpetas de sesión: creación diferida, recuperación, identidad, Papelera y protección de .cas OK')

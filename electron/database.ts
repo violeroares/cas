@@ -195,16 +195,17 @@ const migrations = [
     notice TEXT
   ) STRICT;
   `,
-  // The directory CAS creates for a Code session that starts without a folder («Sin carpeta»). `kept` is set when the user saves it as an
-  // environment: from then on deleting the session never removes it.
+  // The directory CAS creates for a Code session that starts without a folder («Sin carpeta»).
   `
   CREATE TABLE IF NOT EXISTS session_folders (
     conversation_id TEXT PRIMARY KEY,
     folder_id TEXT NOT NULL UNIQUE REFERENCES local_folders(id),
-    created_at INTEGER NOT NULL CHECK (created_at >= 0),
-    kept INTEGER NOT NULL DEFAULT 0 CHECK (kept IN (0, 1))
+    created_at INTEGER NOT NULL CHECK (created_at >= 0)
   ) STRICT;
   `,
+  // The identity of that directory when CAS created it (device, file id and creation time), checked every time it is used or deleted.
+  // Rows from before this column have none: it is recorded the first time they are verified. Added by code (ALTER has no IF NOT EXISTS).
+  `SELECT 1;`,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
@@ -237,6 +238,7 @@ export function openDatabase(profile: string) {
             UPDATE worktrees SET owner = COALESCE((SELECT conversation_id FROM session_worktrees WHERE worktree_id = worktrees.id LIMIT 1), (SELECT conversation_id FROM worktree_intents WHERE worktree_id = worktrees.id)), generation = 1;
             INSERT OR IGNORE INTO session_checkouts (conversation_id, branch, base_ref, base_commit) SELECT s.conversation_id, w.branch, w.base_ref, w.base_commit FROM session_worktrees s JOIN worktrees w ON w.id = s.worktree_id GROUP BY s.conversation_id;`)
         }
+        if (index === 16 && !db.prepare('PRAGMA table_info(session_folders)').all().some(column => column.name === 'identity')) db.exec('ALTER TABLE session_folders ADD COLUMN identity TEXT')
         db.exec('PRAGMA user_version = ' + (index + 1))
       })
     }

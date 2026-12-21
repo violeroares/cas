@@ -11,7 +11,6 @@ import { NewProject } from './NewProject'
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { ProfileAvatar } from './ProfileAvatar'
-import { saveSessionEnvironment } from '../environment'
 import { SettingsResults } from './SettingsResults'
 import { closeModal, createConv, deleteConv, getState, go, openMenu, openModal, renameConversation, set, setPref, toast, updateConv, updateProject, useS } from '../store'
 import { Overlay, Toggle } from './ui'
@@ -220,7 +219,6 @@ export function ModalHost() {
     case 'settings': return <SettingsModal section={m.s} />
     case 'search': return <SearchModal tab={m.tab} />
     case 'newProject': return <NewProject />
-    case 'saveSessionEnv': return <Form title="Guardar como entorno" fields={[{ l: 'Nombre', ph: '' }]} ok="Guardar" onOk={v => void saveSessionEnvironment(m.id, v[0])} />
     case 'rename': return <Form title="Cambiar nombre" fields={[{ l: 'Título', ph: '', v: m.value }]} ok="Guardar" onOk={v => void renameConversation(m.id, v[0])} />
     case 'projectEdit': return <ProjectSettings key={m.id} id={m.id} section={m.s ?? 'General'} />
     case 'closeSession': return <CloseSession key={m.id + m.how} id={m.id} how={m.how} />

@@ -36,7 +36,7 @@ export interface MenuItem {
 export interface MenuAction { icon: string; label: string; onClick: () => void; active?: boolean; activeLabel?: string; toggle?: boolean; isActive?: () => boolean }
 export interface MenuState { x: number; y: number; w: number; items: MenuItem[]; anchor?: HTMLElement; up?: boolean; compact?: boolean }
 export type Modal =
-  | { k: 'settings'; s: string } | { k: 'search'; tab: string } | { k: 'newProject' } | { k: 'rename'; id: string; value: string } | { k: 'saveSessionEnv'; id: string }
+  | { k: 'settings'; s: string } | { k: 'search'; tab: string } | { k: 'newProject' } | { k: 'rename'; id: string; value: string }
   | { k: 'delete'; id: string; what: 'conv' | 'project' } | { k: 'closeSession'; id: string; how: 'archive' | 'delete' } | { k: 'shortcuts' } | { k: 'share'; id: string } | { k: 'projectEdit'; id: string; s?: string }
   | { k: 'connect'; name: string } | { k: 'ssh' } | { k: 'newEnv'; onCreate?: (id: string) => void }
   | { k: 'editEnv'; workspaceId: string } | { k: 'upgrade' } | { k: 'feedback' } | { k: 'whatsnew' } | { k: 'newSchedule' }

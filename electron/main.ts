@@ -238,7 +238,7 @@ ipcMain.handle('worktree:request', (event, value: unknown) => {
 })
 ipcMain.handle('environment:request', (event, value: unknown) => {
   if (closing || !trusted(event) || !repo || !folders || !win) return { error: 'Solicitud de entorno inválida.' }
-  return environmentRequest(value, folders, folderDialogs(win), spaces, processes.grants, sessionDirs)
+  return environmentRequest(value, folders, folderDialogs(win), spaces, processes.grants)
 })
 function getCatalog(repositories: NonNullable<typeof repo>) {
   catalog ??= createCatalog(reply => {

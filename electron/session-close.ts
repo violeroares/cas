@@ -5,7 +5,7 @@
 import type { WorktreeLinks } from './worktree-links'
 import type { ReleasePreview, ReleaseResult, WorktreeLifecycle } from './worktree-lifecycle'
 import type { CloseAction, CloseResult } from '../src/worktree-contract'
-import type { SessionFolders } from './session-folders'
+import { SessionFolderError, type SessionFolders } from './session-folders'
 
 export interface ClosingSessions {
   lifecycle: WorktreeLifecycle
@@ -27,7 +27,8 @@ export function sessionClosing(deps: ClosingSessions) {
     // An operation that may or may not have run keeps its directory exactly as it is.
     if (found.linked && await deps.code().unresolved(conversationId)) return { linked: true, files: [], total: 0, fingerprint: '', blocked: 'unknown-operations' }
     if (!found.linked) {
-      const folder = await deps.folder?.()?.preview(conversationId)
+      // A directory that cannot be verified is reported when the session is deleted (nothing is deleted then); it does not stop archiving.
+      const folder = await deps.folder?.()?.preview(conversationId).catch(error => { if (error instanceof SessionFolderError) return undefined; throw error })
       if (folder?.total) return { linked: false, files: folder.files, total: folder.total, fingerprint: folder.fingerprint, folder: true }
     }
     return found
@@ -41,6 +42,8 @@ export function sessionClosing(deps: ClosingSessions) {
       // A response still running keeps its worktree; archiving does not stop it.
       if (code.running(conversationId)) return { done: true, retained: 'processes' }
     }
+    // A session is not deleted while it is answering: its files and processes are still in use.
+    if (action === 'delete' && code.running(conversationId)) throw new SessionFolderError('unreadable', 'Esta sesión tiene una ejecución en curso. Detenela antes de eliminarla.')
     const resume = await code.hold(conversationId)
     try {
       await deps.closeProcesses(conversationId)

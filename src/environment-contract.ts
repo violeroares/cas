@@ -123,8 +123,6 @@ export type EnvironmentRequest =
   | { action: 'reauthorize-folder'; folderId: string }
   | { action: 'workspaces' }
   | { action: 'create-workspace'; draft: WorkspaceDraft }
-  /** Saves the directory CAS made for a session without a folder as an environment; deleting the session no longer removes it. */
-  | { action: 'save-session-environment'; conversationId: string; name: string }
   | { action: 'update-workspace'; workspaceId: string; draft: WorkspaceDraft }
   | { action: 'delete-workspace'; workspaceId: string }
   | { action: 'favorite-workspace'; workspaceId: string; favorite: boolean }

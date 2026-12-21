@@ -1914,7 +1914,7 @@ async function main() {
       document.querySelector('[data-tip=Code]').click()
       const selector = await until(() => document.querySelector('.selrow .sel'))
       if (!selector) return 'missing environment selector'
-      if (selector.textContent !== 'Sin carpeta') return 'incorrect empty environment label'
+      if (selector.textContent !== 'Empezar desde cero') return 'incorrect empty environment label'
       selector.click()
       const environments = await until(() => [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Entornos'))
       if (!environments) return 'missing environments menu'
@@ -2014,7 +2014,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Sin carpeta' && !selector.querySelector('[data-folder-warning]'))) return 'warning persisted after changing selection'
+      if (!await until(() => selector.textContent === 'Empezar desde cero' && !selector.querySelector('[data-folder-warning]'))) return 'warning persisted after changing selection'
       selector.click()
       const chooseEnvironment = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Entorno de prueba'))
       chooseEnvironment.click()
@@ -2082,7 +2082,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Sin carpeta')) return 'clear selection failed'
+      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
       selector.click()
       const first = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === ${JSON.stringify(path.basename(profile))}))
       if (!first) return 'first folder not listed'
@@ -2184,7 +2184,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Sin carpeta')) return 'clear selection failed'
+      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
       selector.click()
       const folder = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === ${JSON.stringify(gitName)}))
       if (!folder) return 'repository folder not listed'
@@ -2263,7 +2263,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Sin carpeta')) return 'clear selection failed'
+      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
       selector.click()
       const folder = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === plainName))
       if (!folder) return 'plain folder not listed'

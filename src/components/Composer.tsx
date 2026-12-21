@@ -417,7 +417,7 @@ export function Composer({ kind, conv, draftKey, home, placeholder, busy, onSubm
       </div>
     </div>
     {home && (kind === 'code' ? <div className="selrow code-selectors">
-      <button className="sel" onClick={envMenu} title={folderWarning}><Icon n={startsFromScratch ? 'edit' : selectedWorkspace ? 'cube' : 'folder'} s={16} />{startsFromScratch ? 'Sin carpeta' : envLabel}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button>
+      <button className="sel" onClick={envMenu} title={folderWarning}><Icon n={startsFromScratch ? 'edit' : selectedWorkspace ? 'cube' : 'folder'} s={16} />{startsFromScratch ? 'Empezar desde cero' : envLabel}{folderWarning && <span data-folder-warning role="status" aria-label={folderWarning} title={folderWarning} style={{ display: 'inline-flex', color: 'var(--red)' }}><Icon n="warn" s={14} /></span>}<Icon n="chevD" s={13} /></button>
       <button className="sel" onClick={whereMenu}><Icon n={src.where === 'Nube' ? 'cloud' : worktreeChoice.on ? 'worktree' : 'laptop'} s={16} />{worktreeChoice.on ? 'Worktree' : src.where ?? 'Local'}<Icon n="chevD" s={13} /></button><div className="sp" />
       <ModelSelector className="sel model-select" model={model} effort={effort} onChange={put} />
       <ModeChip mode={codePermissionMode(perm)} onClear={() => { if (conv) updateConv(conv.id, { perm: 'Automático' }); else put({ perm: 'Automático' }); setPref('codePermission', 'Automático') }} /></div>

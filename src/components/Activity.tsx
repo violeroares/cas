@@ -44,7 +44,8 @@ export function Activity({ cid }: { cid: string }) {
   const stats = useChat(open && c?.runtime === 'pi' ? c.id : undefined, 'code').stats
   if (!open || !c) return null
   const show = (n: string) => !hidden.includes(n)
-  const folder = c.env ?? 'proyecto'
+  const noFolder = c.runtime === 'pi' && c.kind === 'code' && !c.workspaceId && !c.folder && !c.folderId && !c.folderIds?.length
+  const folder = noFolder ? 'Elegir carpeta...' : c.env ?? 'proyecto'
   // Sesiones de Pi: datos reales de la sesión; las cifras que CAS todavía no mide se muestran como desconocidas.
   const live = c.runtime === 'pi'
   const branch = live ? headLabel(git.status) : c.branch ?? 'main'
