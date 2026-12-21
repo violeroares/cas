@@ -6,6 +6,7 @@ import {
 import { modelIdentity, record } from '../src/persistence-contract'
 import type { localFolders } from './local-folders'
 import type { workspaces } from './workspaces'
+import type { SessionFolders } from './session-folders'
 import { restrictedFileAvailability } from './restricted-file-tools'
 
 const uuid = (value: unknown): value is string =>
@@ -44,6 +45,7 @@ export function validEnvironmentRequest(value: unknown): value is EnvironmentReq
   if (request.action === 'worktree-default') return only(request, ['action', 'folderId', 'enabled']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId) && typeof request.enabled === 'boolean'
   if (request.action === 'pin-folder') return only(request, ['action', 'folderId', 'pinned']) && Object.hasOwn(request, 'folderId') && uuid(request.folderId) && Object.hasOwn(request, 'pinned') && typeof request.pinned === 'boolean'
   if (request.action === 'create-workspace') return only(request, ['action', 'draft']) && validDraft(request.draft)
+  if (request.action === 'save-session-environment') return only(request, ['action', 'conversationId', 'name']) && uuid(request.conversationId) && validDraft({ name: request.name, folders: [] })
   if (request.action === 'update-workspace') return only(request, ['action', 'workspaceId', 'draft']) && uuid(request.workspaceId) && validDraft(request.draft)
   if (request.action === 'delete-workspace') return only(request, ['action', 'workspaceId']) && uuid(request.workspaceId)
   if (request.action === 'favorite-workspace') return only(request, ['action', 'workspaceId', 'favorite']) && uuid(request.workspaceId) && typeof request.favorite === 'boolean'
@@ -103,7 +105,7 @@ async function authorizeFolders(ids: string[], folders: FolderService, dialogs?:
   return { folders: selected }
 }
 
-export async function environmentRequest(value: unknown, folders?: FolderService, dialogs?: FolderDialogs, spaces?: ReturnType<typeof workspaces>, grants?: Pick<ExecutionGrants, 'list' | 'revoke'>): Promise<EnvironmentReply> {
+export async function environmentRequest(value: unknown, folders?: FolderService, dialogs?: FolderDialogs, spaces?: ReturnType<typeof workspaces>, grants?: Pick<ExecutionGrants, 'list' | 'revoke'>, sessionDirs?: Pick<SessionFolders, 'find' | 'keep'>): Promise<EnvironmentReply> {
   if (!validEnvironmentRequest(value)) return { error: 'Solicitud de entorno inválida.' }
   const environment = localEnvironment()
   if (value.action === 'snapshot') return { environments: [environment] }
@@ -160,6 +162,12 @@ export async function environmentRequest(value: unknown, folders?: FolderService
     try {
       let workspaceId: string | undefined
       if (value.action === 'create-workspace') workspaceId = await spaces.save(value.draft)
+      else if (value.action === 'save-session-environment') {
+        const own = sessionDirs?.find(value.conversationId)
+        if (!own) return { error: 'Esta sesión no tiene una carpeta propia para guardar.' }
+        workspaceId = await spaces.save({ name: value.name, folders: [{ folderId: own.folderId }] })
+        sessionDirs!.keep(value.conversationId)
+      }
       else if (value.action === 'update-workspace') workspaceId = await spaces.save(value.draft, value.workspaceId)
       else if (value.action === 'delete-workspace') spaces.remove(value.workspaceId)
       else if (value.action === 'favorite-workspace') spaces.favorite(value.workspaceId, value.favorite)

@@ -5,6 +5,7 @@
 import type { WorktreeLinks } from './worktree-links'
 import type { ReleasePreview, ReleaseResult, WorktreeLifecycle } from './worktree-lifecycle'
 import type { CloseAction, CloseResult } from '../src/worktree-contract'
+import type { SessionFolders } from './session-folders'
 
 export interface ClosingSessions {
   lifecycle: WorktreeLifecycle
@@ -16,6 +17,8 @@ export interface ClosingSessions {
     forget(id: string): Promise<void>
   }
   closeProcesses: (id: string) => Promise<void>
+  /** The directory of a session that started without a folder. */
+  folder?: () => SessionFolders | undefined
 }
 
 export function sessionClosing(deps: ClosingSessions) {
@@ -23,6 +26,10 @@ export function sessionClosing(deps: ClosingSessions) {
     const found = await deps.lifecycle.preview(conversationId)
     // An operation that may or may not have run keeps its directory exactly as it is.
     if (found.linked && await deps.code().unresolved(conversationId)) return { linked: true, files: [], total: 0, fingerprint: '', blocked: 'unknown-operations' }
+    if (!found.linked) {
+      const folder = await deps.folder?.()?.preview(conversationId)
+      if (folder?.total) return { linked: false, files: folder.files, total: folder.total, fingerprint: folder.fingerprint, folder: true }
+    }
     return found
   }
 
@@ -42,6 +49,9 @@ export function sessionClosing(deps: ClosingSessions) {
       if ('changed' in result) return { done: false, preview: result.changed }
       const retained = result.released ? result.retained : result.blocked
       if (action === 'delete') {
+        // The directory of a session without a folder goes to the Recycle Bin after the list was accepted, or stays if that cannot be done.
+        const discarded = await deps.folder?.()?.discard(conversationId, consent)
+        if (discarded && !discarded.done) return { done: false, preview: { linked: false, files: discarded.preview.files, total: discarded.preview.total, fingerprint: discarded.preview.fingerprint, folder: true } }
         if (!result.released) deps.lifecycle.retain(conversationId, result.blocked)
         await code.forget(conversationId)
         deps.links()?.forget(conversationId)

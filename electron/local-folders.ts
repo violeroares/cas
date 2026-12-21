@@ -129,7 +129,7 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
     },
     async registry(): Promise<FolderRegistryItem[]> {
       const started = generation
-      const rows = db.prepare('SELECT * FROM local_folders ORDER BY pinned DESC, path, id').all() as unknown as FolderRow[]
+      const rows = db.prepare('SELECT * FROM local_folders WHERE id NOT IN (SELECT folder_id FROM session_folders WHERE kept = 0) ORDER BY pinned DESC, path, id').all() as unknown as FolderRow[]
       const defaults = new Set((db.prepare('SELECT folder_id FROM folder_worktree_defaults WHERE enabled = 1').all() as unknown as { folder_id: string }[]).map(row => row.folder_id))
       const linked = db.prepare('SELECT w.id, w.name FROM workspaces w JOIN workspace_folders f ON f.workspace_id = w.id WHERE f.folder_id = ? ORDER BY w.name')
       const result: FolderRegistryItem[] = []
@@ -143,7 +143,7 @@ export function localFolders(db: DatabaseSync, invalidatePending = () => {}, not
     },
     async trustedFolders(): Promise<SelectedFolder[]> {
       const started = generation
-      const rows = db.prepare('SELECT * FROM local_folders WHERE trusted_at IS NOT NULL ORDER BY pinned DESC, path, id').all() as unknown as FolderRow[]
+      const rows = db.prepare('SELECT * FROM local_folders WHERE trusted_at IS NOT NULL AND id NOT IN (SELECT folder_id FROM session_folders WHERE kept = 0) ORDER BY pinned DESC, path, id').all() as unknown as FolderRow[]
       const result = []
       for (const row of rows) {
         const status = await service.inspect(row.id)

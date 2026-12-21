@@ -23,6 +23,8 @@ export interface ReleasePreview {
   fingerprint: string
   /** The worktree cannot be released, so nothing will be discarded. */
   blocked?: RetainedReason
+  /** The files are those of the directory of a session without a folder, not of a worktree. */
+  folder?: true
 }
 export type ReleaseResult = { released: true; retained?: RetainedReason } | { released: false; blocked: RetainedReason } | { released: false; changed: ReleasePreview }
 export interface Recovery { from: string; to: string; branch: string; detached: boolean }

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,6 +23,7 @@ import { persistenceRequest } from '../electron/persistence-ipc'
 import { classicTimeline } from '../src/timeline'
 import { environmentRequest } from '../electron/environment-ipc'
 import { localFolders } from '../electron/local-folders'
+import { sessionFolders } from '../electron/session-folders'
 import { workspaces } from '../electron/workspaces'
 import { localExecutionService } from '../electron/local-execution'
 import { explicitGrant } from '../electron/execution-grants'
@@ -926,6 +927,32 @@ async function main() {
         assert(!chatDelta.some(delta => delta.id === quietId && delta.kind === 'approval' && delta.approval))
         assert.equal(await readFile(path.join(secondRoot, 'quiet.txt'), 'utf8'), 'quiet')
         await rm(outsideDir, { recursive: true, force: true })
+      }
+      // «Sin carpeta»: a Code session that starts without one works in a directory of its own, with the same tools, and finds it again.
+      {
+        const home = path.join(toolRoot, 'home-sin-carpeta')
+        await mkdir(home, { recursive: true })
+        const dirs = sessionFolders(db, readFolders, { home: () => home, trash: async () => {} })
+        const scratch = chatService(profile, repo, catalog.chatModel, delta => { chatDelta.push(delta) }, { sessionFolder: async sessionId => (await dirs.ensure(sessionId)).folderId,
+          prepare: (sessionId, folderIds, workspaceId) => execution.prepare(readSpaces, sessionId, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true),
+          closeSession: execution.closeSession }, 'code')
+        const scratchId = randomUUID()
+        const scratchDir = path.join(home, '.cas', 'sessions', scratchId)
+        const noFolder = { folderIds: [] as string[], mode: 'Aceptar ediciones' as const }
+        fixtureCalls = [{ name: 'write', args: { path: 'cero.txt', content: 'desde cero' } }]
+        assert.equal((await scratch.request({ ...value, id: scratchId, scope: noFolder })).error, undefined)
+        assert.equal(await readFile(path.join(scratchDir, 'cero.txt'), 'utf8'), 'desde cero')
+        const sent = requests.find(request => JSON.stringify(request.body.messages).includes('Input owned by Pi') && request.body.tools && JSON.stringify(request.body.messages).includes(scratchId))
+        assert(sent, 'The model is offered the tools of the session directory')
+        assert(!JSON.stringify(sent.body.messages).includes('No local tools'))
+        fixtureCalls = [{ name: 'read', args: { path: 'cero.txt' } }]
+        assert.equal((await scratch.request({ ...value, id: scratchId, text: 'otra vez', scope: noFolder })).error, undefined)
+        assert.deepEqual(await readdir(path.join(home, '.cas', 'sessions')), [scratchId], 'The same directory is used again')
+        // A directory that disappeared is reported, not recreated.
+        await rm(scratchDir, { recursive: true })
+        assert.match(String((await scratch.request({ ...value, id: scratchId, text: 'y ahora', scope: noFolder })).error), /ya no existe/)
+        assert.deepEqual(await readdir(path.join(home, '.cas', 'sessions')), [])
+        fixtureCalls = []
       }
       console.log('Code: native edit, scope, plan, retry and session isolation OK')
       console.log('Chat: herramientas nativas, confianza temporal/persistente, permisos y destino OK')
@@ -1887,7 +1914,7 @@ async function main() {
       document.querySelector('[data-tip=Code]').click()
       const selector = await until(() => document.querySelector('.selrow .sel'))
       if (!selector) return 'missing environment selector'
-      if (selector.textContent !== 'Empezar desde cero') return 'incorrect empty environment label'
+      if (selector.textContent !== 'Sin carpeta') return 'incorrect empty environment label'
       selector.click()
       const environments = await until(() => [...document.querySelectorAll('.menu .mi')].find(button => button.textContent === 'Entornos'))
       if (!environments) return 'missing environments menu'
@@ -1987,7 +2014,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Empezar desde cero' && !selector.querySelector('[data-folder-warning]'))) return 'warning persisted after changing selection'
+      if (!await until(() => selector.textContent === 'Sin carpeta' && !selector.querySelector('[data-folder-warning]'))) return 'warning persisted after changing selection'
       selector.click()
       const chooseEnvironment = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Entorno de prueba'))
       chooseEnvironment.click()
@@ -2055,7 +2082,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
+      if (!await until(() => selector.textContent === 'Sin carpeta')) return 'clear selection failed'
       selector.click()
       const first = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === ${JSON.stringify(path.basename(profile))}))
       if (!first) return 'first folder not listed'
@@ -2157,7 +2184,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
+      if (!await until(() => selector.textContent === 'Sin carpeta')) return 'clear selection failed'
       selector.click()
       const folder = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === ${JSON.stringify(gitName)}))
       if (!folder) return 'repository folder not listed'
@@ -2236,7 +2263,7 @@ async function main() {
       selector.click()
       const scratch = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === 'Empezar desde cero'))
       scratch.click()
-      if (!await until(() => selector.textContent === 'Empezar desde cero')) return 'clear selection failed'
+      if (!await until(() => selector.textContent === 'Sin carpeta')) return 'clear selection failed'
       selector.click()
       const folder = await until(() => Array.from(document.querySelectorAll('.menu .mi')).find(item => item.textContent === plainName))
       if (!folder) return 'plain folder not listed'

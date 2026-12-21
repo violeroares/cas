@@ -195,6 +195,16 @@ const migrations = [
     notice TEXT
   ) STRICT;
   `,
+  // The directory CAS creates for a Code session that starts without a folder («Sin carpeta»). `kept` is set when the user saves it as an
+  // environment: from then on deleting the session never removes it.
+  `
+  CREATE TABLE IF NOT EXISTS session_folders (
+    conversation_id TEXT PRIMARY KEY,
+    folder_id TEXT NOT NULL UNIQUE REFERENCES local_folders(id),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
+    kept INTEGER NOT NULL DEFAULT 0 CHECK (kept IN (0, 1))
+  ) STRICT;
+  `,
 ]
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {

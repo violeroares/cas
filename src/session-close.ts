@@ -44,7 +44,8 @@ export async function finishClose(id: string, how: 'archive' | 'delete', consent
 export async function archiveConv(id: string) {
   const preview = await previewClose(id)
   if ('error' in preview) { toast(preview.error); return }
-  if (preview.total && !preview.blocked) { openModal({ k: 'closeSession', id, how: 'archive' }); return }
+  // The directory of a session without a folder is kept when archiving: only deleting sends it to the Recycle Bin.
+  if (preview.total && !preview.blocked && !preview.folder) { openModal({ k: 'closeSession', id, how: 'archive' }); return }
   const newer = await finishClose(id, 'archive')
   if (newer) openModal({ k: 'closeSession', id, how: 'archive' })
 }

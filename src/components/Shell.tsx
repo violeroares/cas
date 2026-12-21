@@ -83,6 +83,8 @@ const codeConvMenu = (anchor: HTMLElement | { x: number; y: number }, c: Conv, h
       { label: 'Modo de permisos', trail: permName(perm), submenuWidth: 385, items: ['Automático', 'Manual', 'Aceptar ediciones', 'Plan'].map(id => ({ label: permName(id),
         sub: id === 'Plan' ? 'Explora y presenta un plan antes de editar' : PERMS.find(p => p.id === id)?.d, checked: id === perm, onClick: () => { updateConv(c.id, { perm: id }); setPref('codePermission', id) } })) } as MenuItem,
     ] : []),
+    // A session that started without a folder works in a directory CAS made for it; this keeps it as an environment.
+    ...(c.runtime === 'pi' && !c.workspaceId && !c.folderId && !c.folderIds?.length ? [{ label: 'Guardar como entorno', onClick: () => openModal({ k: 'saveSessionEnv', id: c.id }) }] : []),
     { label: 'Más', items: [], disabled: true }, { sep: true },
     { label: c.archived ? 'Desarchivar' : 'Archivar', kbd: 'A', onClick: () => c.archived ? unarchiveConv(c.id) : void archiveConv(c.id) },
     { label: 'Eliminar', kbd: 'Retroceso', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }], 310)

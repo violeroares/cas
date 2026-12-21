@@ -68,7 +68,8 @@ function relocated(targets: string[], moved: { from: string[]; to: string } | un
 
 export function chatService(
   profile: string, repo: Repositories, resolveModel: ModelResolver, sendDelta: (delta: ChatDelta) => void,
-  execution?: { prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void>
+  execution?: { /** The directory of a session that has no folder: created the first time and the same afterwards. */
+    sessionFolder?: (id: string) => Promise<string>; prepare: (id: string, folders: string[], workspaceId?: string) => ReturnType<ReturnType<typeof localExecutionService>['prepare']>; closeSession: (id: string) => Promise<void>
     /** Code only: creates and links the session's worktree (or confirms it exists) before the agent runs. Fails with a user-facing message. */
     ensureWorktree?: (input: { conversationId: string; folderIds: string[]; workspaceId?: string; baseRef: string; hasHistory: boolean; signal: AbortSignal }) => Promise<unknown>
     worktree?: SessionWorktree
@@ -261,8 +262,13 @@ export function chatService(
         }
         return { ...result, ...(manager ? historyFor(manager) : { messages: [] }) }
       }
-      const folderIds = request.scope?.folderIds ?? []
+      let folderIds = request.scope?.folderIds ?? []
       const workspaceId = kind === 'code' ? (request.scope as CodeScope | undefined)?.workspaceId : undefined
+      // A Code session without a folder works in a directory of its own, so it has the same tools as any other. A model that cannot call tools gets none.
+      if (kind === 'code' && !folderIds.length && !workspaceId && execution?.sessionFolder && !('modelTools' in resolution && resolution.modelTools === false)) {
+        try { folderIds = [await execution.sessionFolder(request.id)] }
+        catch (error) { return complete({ error: error instanceof Error ? error.message : 'No se pudo preparar la carpeta de la sesión.' }) }
+      }
       const scoped = !!folderIds.length || !!workspaceId
       if (!scoped && hasProtectedContext(manager)) return complete({ error: 'Esta conversación contiene contexto de carpetas. Seleccioná nuevamente su alcance o iniciá un Chat nuevo.' })
       if (scoped) {
@@ -325,7 +331,7 @@ export function chatService(
         resourceLoader: {
           getExtensions: () => extensions,
           getSkills: empty, getPrompts: empty, getThemes: empty, getAgentsFiles: () => ({ agentsFiles: [] }),
-          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent. Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. You can run Windows PowerShell commands with the powershell tool inside the authorized roots; read their output and continue working from the results. Git and worktree operations are not yet offered as dedicated tools. When asked to change branch use git switch. To commit, stage files with an explicit git add and then run one git commit -m with the message; use the identity Git already has and never change it. If Git refuses a branch change or a commit fails, do not try anything else: explain the reason to the user.' + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
+          getSystemPrompt: () => kind === 'chat' ? 'You are a helpful chat assistant.' + (prepared ? '\nUse only the offered read-only tools when needed. Selected roots: ' + prepared.roots.map(item => item.path).join('\n') : '') : 'You are a programming agent.' + (!prepared ? '' : ' Use the provided native tools to inspect the selected workspace and implement requested changes. Do not claim a command or test ran when it did not. You can run Windows PowerShell commands with the powershell tool inside the authorized roots; read their output and continue working from the results. Git and worktree operations are not yet offered as dedicated tools. When asked to change branch use git switch. To commit, stage files with an explicit git add and then run one git commit -m with the message; use the identity Git already has and never change it. If Git refuses a branch change or a commit fails, do not try anything else: explain the reason to the user.') + (prepared ? '\nUse only the offered tools within these authorized roots: ' + prepared.roots.map(item => item.path).join('\n') : '\nNo local tools are available in this session: do not claim to inspect files or to run commands.') + (permissionMode === 'Plan' || request.action === 'retry' ? '\nInspect and propose a plan; do not modify files.' : ''),
           getSystemPromptSource: () => undefined, getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
           extendResources: () => {}, reload: async () => {},
         },

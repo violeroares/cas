@@ -19,8 +19,8 @@ export function CloseSession({ id, how }: { id: string; how: CloseAction }) {
     return () => { current = false }
   }, [id])
   if (!preview) return null
-  const changes = preview.blocked ? 0 : preview.total
-  const heading = how === 'delete' ? changes ? '¿Eliminar sesión con cambios sin confirmar?' : '¿Eliminar sesión?' : changes ? '¿Archivar sesión con cambios sin confirmar?' : '¿Archivar sesión?'
+  const changes = preview.blocked || (preview.folder && how === 'archive') ? 0 : preview.total
+  const heading = how === 'delete' ? changes ? preview.folder ? '¿Eliminar sesión con archivos propios?' : '¿Eliminar sesión con cambios sin confirmar?' : '¿Eliminar sesión?' : changes ? '¿Archivar sesión con cambios sin confirmar?' : '¿Archivar sesión?'
   const action = how === 'delete' ? changes ? 'Eliminar de todas formas' : 'Eliminar' : changes ? 'Archivar de todas formas' : 'Archivar'
   const confirm = async () => {
     setWorking(true)
@@ -32,7 +32,7 @@ export function CloseSession({ id, how }: { id: string; how: CloseAction }) {
     <div className="hr"><h2>{heading}</h2></div>
     <p>{how === 'delete' ? `“${title}” se quitará de esta computadora, junto con su historial.` : `“${title}”`}</p>
     {preview.blocked && <p>{retainedText(preview.blocked)}</p>}
-    {changes > 0 && <><p>El worktree de esta sesión tiene {changes} {changes === 1 ? 'cambio sin confirmar que se descartará' : 'cambios sin confirmar que se descartarán'}.</p>
+    {changes > 0 && <><p>{preview.folder ? `La carpeta de trabajo de esta sesión tiene ${changes} ${changes === 1 ? 'archivo, que se enviará' : 'archivos, que se enviarán'} a la Papelera de reciclaje.` : `El worktree de esta sesión tiene ${changes} ${changes === 1 ? 'cambio sin confirmar que se descartará' : 'cambios sin confirmar que se descartarán'}.`}</p>
       <ul className="cl-files">{preview.files.map(file => <li key={file.path}><Icon n="file" s={15} /><span title={file.path}>{file.path}</span><small>{STATUS[file.status]}</small></li>)}
         {changes > preview.files.length && <li><small>y {changes - preview.files.length} más</small></li>}</ul></>}
     <div className="acts3"><button className="btn" autoFocus disabled={working} onClick={closeModal}>Cancelar</button>

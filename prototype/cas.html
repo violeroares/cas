@@ -2783,7 +2783,7 @@ function homeHTML(kind = S.mode) {
       <div class="comp-act" id="comp-act">${composerControlsHTML(has, code, kind)}</div>
     </div>
     ${code ? `<div class="selrow code-selectors">
-        <button class="sel" data-act="envmenu"${attr('title', S.codeSel.folderIds.length === 1 ? folderOf(S.codeSel.folderIds[0])?.path : '')}>${ic(!codeSelLabel() ? 'edit' : S.codeSel.workspaceId ? 'cube' : 'folder', 16)}${codeSelLabel() ? esc(codeSelLabel()) : 'Empezar desde cero'}${ic('chevD', 13)}</button>
+        <button class="sel" data-act="envmenu"${attr('title', S.codeSel.folderIds.length === 1 ? folderOf(S.codeSel.folderIds[0])?.path : '')}>${ic(!codeSelLabel() ? 'edit' : S.codeSel.workspaceId ? 'cube' : 'folder', 16)}${codeSelLabel() ? esc(codeSelLabel()) : 'Sin carpeta'}${ic('chevD', 13)}</button>
         <button class="sel" data-act="wheremenu">${ic(S.codeWt.on ? 'worktree' : 'laptop', 16)}${S.codeWt.on ? 'Worktree' : 'Local'}${ic('chevD', 13)}</button><div class="sp"></div>${modelSelectHTML('code', 'sel model-select')}${homeChipHTML('code')}</div>`
       : `<div class="selrow"><button class="sel plain" data-act="projmenu" aria-haspopup="menu">${esc(duet ? duetSelLabel() : projLabel())}${ic('chevD', 13)}</button><div class="sp"></div>${modelSelectHTML(kind, 'sel model-select')}
         <button class="sel plain" aria-haspopup="menu" aria-expanded="false" data-act="chatmode">${S.homePerm[kind]}</button></div>`}
@@ -3110,6 +3110,8 @@ function codeConvMenu(anchor, c, header) {
       { label: 'Compartir', onClick: () => openModal({ k: 'share', id: c.id }) },
       { label: 'Modo de permisos', trail: permName(perm), submenuWidth: 385, items: CODE_PERMS.map(id => ({ label: permName(id), sub: id === 'Plan' ? 'Explora y presenta un plan antes de editar' : PERM_DESC[id], checked: id === perm, onClick: () => { c.perm = id; render() } })) },
     ] : []),
+    // Una sesión que empezó sin carpeta trabaja en una carpeta propia de CAS; esto la conserva como entorno.
+    ...(!c.workspaceId && (!c.env || c.env === 'Sin proyecto') ? [{ label: 'Guardar como entorno', onClick: () => openModal({ k: 'saveSessionEnv', id: c.id }) }] : []),
     { label: 'Más', items: [], disabled: true }, { sep: true },
     { label: c.archived ? 'Desarchivar' : 'Archivar', kbd: 'A', onClick: () => c.archived ? (c.archived = false, render()) : archiveConv(c) },
     { label: 'Eliminar', kbd: 'Retroceso', danger: true, onClick: () => openModal({ k: 'delete', id: c.id, what: 'conv' }) }], 310)
@@ -3147,7 +3149,7 @@ function openModal(m) {
   closeMenu(true); S.menu = null
   if (m.k === 'settings') S.tfOpen = false
   const base = {
-    search: () => ({ q: '', t: m.tab ?? 'Todo', sel: 0, showArchived: false }), rename: () => ({ v: [m.value ?? ''] }), feedback: () => ({ v: [''] }),
+    search: () => ({ q: '', t: m.tab ?? 'Todo', sel: 0, showArchived: false }), rename: () => ({ v: [m.value ?? ''] }), saveSessionEnv: () => ({ v: [''] }), feedback: () => ({ v: [''] }),
     newEnv: () => ({ tab: 'Local', view: 'main', name: '', machine: THIS_COMPUTER, rows: [], folders: [], repos: [], host: '', addHost: false, vars: '', net: 'Limitado', domains: '', pkgs: true, secrets: '', script: '', pop: null, pq: '', psel: 0 }),
     editEnv: () => { const w = envs().find(e => e.id === m.workspaceId); return { name: w?.name ?? '', machine: w?.machine || THIS_COMPUTER, rows: (w?.folders ?? []).map(path => ({ path, folderId: w.folderIds?.[path], worktree: !!w.worktrees?.[path], branch: w.worktrees?.[path] || 'main' })), vars: '', view: 'main', confirmDelete: false, pop: null, pq: '', psel: 0 } },
     closeSession: () => ({ working: false }),
@@ -3326,6 +3328,7 @@ function modalHTML() {
     html = ({
       search: searchHTML, newEnv: newEnvHTML, editEnv: editEnvHTML, closeSession: closeSessionHTML,
       rename: () => formModal('Cambiar nombre', [{ l: 'Título', ph: '' }], 'Guardar'),
+      saveSessionEnv: () => formModal('Guardar como entorno', [{ l: 'Nombre', ph: '' }], 'Guardar'),
       feedback: () => formModal('Enviar comentarios', [{ l: '¿Qué salió mal?', ph: '', area: true }], 'Enviar'),
       delete: () => c?.kind === 'code' ? closeSessionHTML() : infoModal(m.what === 'conv' ? '¿Eliminar conversación?' : '¿Eliminar proyecto?', '<div style="color:var(--muted)">Esta acción no se puede deshacer.</div>', 'Eliminar', true),
       shortcuts: () => infoModal('Atajos de teclado', SHORTCUTS.map(([a, b]) => `<div class="setrow" style="min-height:34px;padding:4px 0"><span class="tx">${a}</span><span style="color:var(--muted)">${b}</span></div>`).join('')),
@@ -3342,6 +3345,13 @@ function modalOk() {
   if (m.k === 'delete' && m.what === 'project') { closeModal(); const i = PROJECTS.findIndex(p => p.id === m.id); if (i >= 0) PROJECTS.splice(i, 1); go({ n: 'projects' }); return toast('Proyecto eliminado') }
   if (m.k === 'ssh') { closeModal(); return toast('Conexión SSH agregada (simulado)') }
   if (m.k === 'newSchedule') { const v = m.st.v; if (!v[0].trim()) return; S.scheduled.push({ id: 'sc' + (++mseq), name: v[0], when: v[1], on: true }); closeModal(); return renderKeep() }
+  if (m.k === 'saveSessionEnv') {
+    const name = m.st.v[0].trim(), c = convOf(m.id)
+    if (!name || name.length > 200 || name === 'Sin proyecto' || envNames().includes(name) || !c) return
+    const id = 'e' + (++mseq)
+    envs().push({ id, name, kind: 'Local', machine: THIS_COMPUTER, folders: [], folderIds: {}, worktrees: {}, repos: [], favorite: false })
+    c.workspaceId = id; c.env = name; closeModal(); toast('Entorno creado'); return render()
+  }
   if (m.k === 'rename') { const v = m.st.v[0].trim(); if (!v) return; const c = convOf(m.id); if (c) { c.title = v; c.titleSource = 'manual' } closeModal(); return render() }
   if (m.k === 'feedback') { if (!m.st.v[0].trim()) return; closeModal(); return toast('Gracias por tus comentarios') }
   if (m.k === 'share') { const url = 'https://claude.ai/share/' + m.id; closeModal(); return copyText(url, 'Enlace copiado') }
@@ -4361,7 +4371,7 @@ document.addEventListener('input', e => {
   if (t.dataset.pq !== undefined) { const st = mst(); st.pq = t.value; st.psel = 0; paintOverlay(); return }
   if (t.dataset.mf !== undefined && t.type !== 'checkbox') {
     const st = mst()
-    if (['rename', 'feedback', 'ssh', 'newSchedule'].includes(S.modal.k)) { st.v[+t.dataset.mf] = t.value; const ok = $('[data-act=mok]'); if (ok) ok.disabled = !st.v[0].trim() } else { st[t.dataset.mf] = t.value; paintOverlay() }
+    if (['rename', 'saveSessionEnv', 'feedback', 'ssh', 'newSchedule'].includes(S.modal.k)) { st.v[+t.dataset.mf] = t.value; const ok = $('[data-act=mok]'); if (ok) ok.disabled = !st.v[0].trim() } else { st[t.dataset.mf] = t.value; paintOverlay() }
   }
 })
 document.addEventListener('keydown', e => {

@@ -1,5 +1,5 @@
 import { LOCAL_ENVIRONMENT_ID, type EnvironmentBridge, type EnvironmentRequest, type FolderStatus, type SelectedFolder, type WorkspaceSelection } from './environment-contract'
-import { set, toast } from './store'
+import { getState, set, toast, updateConv } from './store'
 
 export function onFolderTrustInvalidated(listener: () => void) {
   const desktop = (window as Window & { desktop?: { onFolderTrustChanged?: (listener: () => void) => () => void } }).desktop
@@ -118,4 +118,15 @@ export async function inspectLocalFolder(folderId: string): Promise<FolderStatus
     const result = await desktop?.environment({ action: 'inspect', execution: { environmentId: LOCAL_ENVIRONMENT_ID, folderId } })
     return result && 'inspection' in result ? result.inspection.folder : undefined
   } catch { return undefined }
+}
+
+/** Saves the directory of a session that started without a folder as an environment, and moves the session to it. */
+export async function saveSessionEnvironment(conversationId: string, value: string) {
+  const name = value.trim()
+  if (!name || name.length > 200 || name === 'Sin proyecto' || getState().prefs.envs?.some((env: { name: string }) => env.name === name)) { toast('Elegí otro nombre para el entorno.'); return }
+  const state = await workspaceOperation({ action: 'save-session-environment', conversationId, name })
+  const workspaceId = (state as { workspaceId?: string } | undefined)?.workspaceId
+  if (!workspaceId) return
+  updateConv(conversationId, { workspaceId, env: name })
+  toast('Entorno creado')
 }
