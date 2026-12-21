@@ -122,7 +122,7 @@ export function SettingsModal({ section }: { section: string }) {
       <Row t="Tema"><div className="seg3">{([['system', 'monitor'], ['light', 'sun'], ['dark', 'moon']] as [Theme, string][]).map(([k, ic]) => <button key={k} className={theme === k ? 'on' : ''} aria-label={k} onClick={() => set({ theme: k })}><Icon n={ic} s={16} /></button>)}</div></Row>
       <Row t="Fuente de la interfaz"><Dd value={p.uiFont} opts={['Predeterminada · Sistema', 'Serif', 'Monoespaciada']} on={v => setPref('uiFont', v)} /></Row>
       <Row t="Fuente de las respuestas"><Dd value={p.respFont} opts={['Coincidir con la interfaz', 'Serif', 'Sans']} on={v => setPref('respFont', v)} /></Row>
-      <Row t="Ancho de la conversación"><Dd value={p.width} opts={['Estrecho', 'Ancho']} on={v => setPref('width', v)} /></Row>
+      <Row t="Ancho de la conversación"><Dd value={p.width} opts={['Estrecho', 'Mediano', 'Ancho']} on={v => setPref('width', v)} /></Row>
       <Row t="Zoom"><Dd value={p.zoom} opts={['90%', '100%', '110%', '125%']} on={v => { setPref('zoom', v); (window as any).desktop?.setZoom(parseInt(v) / 100) }} /></Row>
       <h3 className="sec2">Accesibilidad</h3>
       <Row t="Movimiento"><Dd value={p.motion} opts={['Sistema', 'Reducido', 'Completo']} on={v => setPref('motion', v)} /></Row><Row t="Contraste"><Dd value={p.contrast} opts={['Sistema', 'Normal', 'Alto']} on={v => setPref('contrast', v)} /></Row>

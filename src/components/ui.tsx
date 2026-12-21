@@ -4,8 +4,8 @@ import { closeMenu, closeModal, useS } from '../store'
 import type { MenuAction, MenuItem } from '../types'
 
 export const Toggle = ({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) => <button role="switch" aria-label={label} disabled={disabled} aria-checked={on} className={'tg' + (on ? ' on' : '')} onClick={() => onChange(!on)} />
-export const IB = ({ icon, tip, kbd, on, onClick, disabled, s = 16, ring, tipr }: { icon: string; tip?: string; kbd?: string; on?: boolean; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; s?: number; ring?: boolean; tipr?: boolean }) =>
-  <button className={'ib' + (on ? ' on' : '') + (ring ? ' ring' : '')} data-tip={tip} data-kbd={kbd} data-tipr={tipr ? '' : undefined} aria-label={tip} onClick={onClick} disabled={disabled}><Icon n={icon} s={s} /></button>
+export const IB = ({ icon, tip, kbd, on, onClick, disabled, s = 16, ring, tipr, tipl, onMouseEnter, onMouseLeave }: { icon: string; tip?: string; kbd?: string; on?: boolean; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; s?: number; ring?: boolean; tipr?: boolean; tipl?: boolean; onMouseEnter?: () => void; onMouseLeave?: () => void }) =>
+  <button className={'ib' + (on ? ' on' : '') + (ring ? ' ring' : '')} data-tip={tip} data-kbd={kbd} data-tipr={tipr ? '' : undefined} data-tipl={tipl ? '' : undefined} aria-label={tip} onClick={onClick} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave} disabled={disabled}><Icon n={icon} s={s} /></button>
 
 function Expand({ it, depth, onSub }: { it: MenuItem; depth: number; onSub: (el: HTMLElement | null, it: MenuItem | null) => void }) {
   const [open, setOpen] = useState(false)

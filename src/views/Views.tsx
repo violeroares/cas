@@ -101,7 +101,7 @@ function patchPerm(cid: string, mid: string, idx: number, state: 'allowed' | 'de
   set(s => ({ convs: s.convs.map(c => c.id !== cid ? c : { ...c, msgs: c.msgs.map(m => m.id !== mid ? m : { ...m, blocks: m.blocks.map((b, i) => i === idx && b.t === 'perm' ? { ...b, state } : b) }) }) }))
 }
 export function ConvView({ id }: { id: string }) {
-  const c = useS(s => s.convs.find(x => x.id === id)); const busyPrototype = useS(s => !!s.running[id]); const w = useS(s => s.prefs.width); const scrollSend = useS(s => s.prefs.scrollSend)
+  const c = useS(s => s.convs.find(x => x.id === id)); const busyPrototype = useS(s => !!s.running[id]); const w = useS(s => s.prefs.width); const cw = w === 'Ancho' ? ' cw-wide' : w === 'Mediano' ? ' cw-mid' : ''; const scrollSend = useS(s => s.prefs.scrollSend)
   const live = c?.runtime === 'pi'
   const piChat = live || (c?.kind === 'chat' && !c.runtime && !c.projectId)
   const realCapable = piChat || c?.kind === 'code'
@@ -149,6 +149,13 @@ export function ConvView({ id }: { id: string }) {
     sentMode.current = { id, mode }
     if (live && mode && previous?.id === id && previous.mode !== mode) changeCodeMode(id, mode)
   }, [id, live, c?.kind, c?.perm])
+  // El composer flota sobre la zona de desplazamiento: se mide su alto para dejar ese espacio al final del contenido.
+  useEffect(() => {
+    const reply = document.querySelector<HTMLElement>('.main > .reply'); if (!reply) return
+    const apply = () => reply.parentElement?.style.setProperty('--replyh', reply.offsetHeight + 'px')
+    apply(); const observer = new ResizeObserver(apply); observer.observe(reply)
+    return () => observer.disconnect()
+  }, [id, !c])
   if (!c) return <div className="empty">Conversación no encontrada</div>
   const model = c.model ?? ''
   const locked = busy || !!chat.navigating
@@ -183,7 +190,7 @@ export function ConvView({ id }: { id: string }) {
     else if (decision.mode) updateConv(id, { perm: decision.mode })
   })
   return <>
-    <div className={'scroll' + (w === 'Ancho' ? ' conv-wide' : '')} ref={sc} onScroll={live ? event => {
+    <div className={'scroll cv' + cw} ref={sc} onScroll={live ? event => {
       const viewport = event.currentTarget
       followStream.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 48
     } : undefined}><div className="convo">
@@ -231,7 +238,7 @@ export function ConvView({ id }: { id: string }) {
       {run && (run.phase === 'cancelled' || run.phase === 'error') && <ExecutionStatus {...run} />}
       {indicator && !inHeader && <ActivityLine key={run!.startedAt} {...indicator} />}
     </div></div>
-    <div className="reply">{c.archived && c.kind === 'code' ? <div className="archived-bar"><span>Esta sesión está archivada.</span><button className="btn" onClick={() => unarchiveConv(c.id)}>Desarchivar</button></div> : <Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
+    <div className={'reply' + cw}>{c.archived && c.kind === 'code' ? <div className="archived-bar"><span>Esta sesión está archivada.</span><button className="btn" onClick={() => unarchiveConv(c.id)}>Desarchivar</button></div> : <Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}
       onAttachmentSubmit={realCapable ? (text, uploads, attachments, restore) => sendPiMessage(c, text, uploads, attachments, restore) : undefined} />}
       <div className="foot">{c.kind === 'code' ? <span className="fl">{!live && <span>Simulado</span>}<CodeFoot c={c} busy={busy} /></span> : <span>{live ? 'CAS es una IA y puede cometer errores' : piChat ? 'Conversación anterior' : 'Respuestas simuladas'}</span>}<span className="r"><ModelSelector className="model-select" model={model} effort={c.effort} onChange={p => updateConv(id, p)} up />{c.kind === 'code' ? <><ModeChip mode={codePermissionMode(c.perm)} onClear={() => { updateConv(id, { perm: 'Automático' }); setPref('codePermission', 'Automático') }} /><ContextMeter cid={id} pending={live} /></> : piChat ? <ChatModeSelector mode={chatPermissionMode(c.perm)} onChange={perm => updateConv(id, { perm })} up /> : <span className="m" style={{ color: 'var(--muted)' }}>{c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>}</span></div></div></>
 }
