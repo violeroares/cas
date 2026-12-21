@@ -7,7 +7,7 @@
 <!--
   PROTOTIPO DE CAS (laboratorio de diseño). Un único archivo: abrilo directamente en el navegador.
 
-  Referencia: réplica de `main` en 18bd8a04690e1f7c272ba02b8dd8d63e6e12da6a más la rama feat/e5-1-4-chronology-settings (Cronología). Estado: etapas A a E (ver SYNC.md).
+  Referencia: def9a8b en codex/e5-1-2-todo-activity (E5.1.2 y actividad de Code, pendientes de validación manual). Estado: etapas A a E (ver SYNC.md).
   Fuente de la fidelidad: el CSS de la sección 2 es el de CAS, copiado sin reescribir (mismas clases y mismo orden de cascada).
 
   Estructura del archivo
@@ -1154,12 +1154,36 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .tl-dash{width:22px;border-top:1px solid var(--faint)}
 .tl-after{margin-top:6px}
 
+/* ---------------- src/components/todo-list.css ---------------- */
+:root { --tdl-mute: #666; }
+[data-theme=dark] { --tdl-mute: #9c9c9c; }
+.tdl { border: 1px solid var(--bd2); border-radius: 12px; background: var(--main); padding: 17px 12px 10px; margin-bottom: 6px; color: var(--tdl-mute); font-size: 14px; line-height: 20px; }
+.tdl-t { margin: 0 0 12px; color: var(--fg); font-weight: 600; }
+.tdl-l { list-style: none; margin: 0; padding: 0; }
+.tdl-i { display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; }
+.tdl-i[data-s=in_progress] { color: var(--fg); }
+.tdl-ic { flex: none; width: 14px; height: 14px; margin-top: 3px; display: grid; place-items: center; }
+.tdl-ic svg { display: block; }
+.tdl-ring { width: 12.5px; height: 12.5px; border-radius: 50%; animation: tdl-spin 1.6s linear infinite;
+  background: conic-gradient(color-mix(in srgb, var(--tdl-mute) 40%, transparent) 0deg, var(--fg) 225deg, color-mix(in srgb, var(--tdl-mute) 40%, transparent) 225deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.3px), #000 calc(100% - 1.3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 1.3px), #000 calc(100% - 1.3px)); }
+.tdl-ring.still { animation: none; }
+.tdl-new { animation: tdl-in .27s ease-out both; }
+.tdl-i.tdl-new { animation-duration: .18s; }
+@keyframes tdl-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tdl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tdl-new { animation: none; } .tdl-ring { animation: none; } }
+.tdl-reduced .tdl-new, .tdl-reduced .tdl-ring, .tdl-reduced.tdl-new { animation: none; }
+.tdl-i > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.convo > .am:has(> .tdl:last-child) + .act-line { margin-top: -10px; }
+
 /* ============================================================================================
    3. EXPERIMENTOS
    Vacía a propósito. Ejemplos de uso (descomentar para probar, borrar para volver a CAS):
      :root { --sans: 'Inter', system-ui, sans-serif; }
      [data-theme=dark] { --main: #141414; }
    ============================================================================================ */
+
 </style>
 </head>
 <body>
@@ -1221,6 +1245,7 @@ const CONVS = [
   { id: 'c3', kind: 'chat', title: 'Extensión de auditoría PostgreSQL', updated: NOW - 6 * H },
   { id: 'c4', kind: 'chat', title: 'Revisión del provider para una API', updated: NOW - 1 * D, projectId: 'p1' },
   { id: 'sx1', kind: 'code', title: 'Ejemplo de Cronología (Code)', updated: NOW - 0.05 * H, env: 'web-app' },
+  { id: 'xt1', kind: 'code', title: 'Ejemplo de Lista de tareas (Code)', updated: NOW - 0.04 * H, env: 'web-app', msgs: [], expTodo: true },
   { id: 'cx1', kind: 'chat', title: 'Ejemplo de razonamiento (Chat)', updated: NOW - 0.1 * H },
   { id: 's1', kind: 'code', title: 'Arreglar redirección tras login', updated: NOW - 0.2 * H, env: 'web-app' },
   { id: 's2', kind: 'code', title: 'Migrar endpoints a v2', updated: NOW - 3 * H, env: 'api-server', warn: true },
@@ -2435,12 +2460,18 @@ function actRefresh() {
   if (toggle) { const open = S.open.has(ACT.openKey); el.dataset.open = String(open); el.setAttribute('aria-expanded', String(open)) } else { delete el.dataset.open }
   document.querySelectorAll('.ta-running[data-since]').forEach(n => { n.textContent = 'En ejecución · ' + fmtActive(now - +n.dataset.since) })
 }
+/** video11: entre dos herramientas la fila conserva la etiqueta de la última (en presente) hasta que llega un comentario o la siguiente; y sin grupo, esperar al modelo no tiene etiqueta (el tiempo solo). */
+function gapLabel(run, running, kind) {
+  if (kind !== 'code' || running.length || run.approval || run.phase !== 'waiting') return undefined
+  const tail = tailGroup(run, kind)
+  return tail ? groupSegs([{ ...tail.at(-1), status: 'running' }]).map(p => p.text).join(' ') : ''
+}
 /** Decide el indicador de la ejecución en curso y lo crea, lo reorienta o lo quita. */
 function actSync(c) {
   const run = RUNS.get(c.id), kind = c.kind === 'code' ? 'code' : 'chat'
   if (!run || !run.active || !hasIndicator(kind, run.phase)) return actDestroy()
-  const running = run.tools.filter(t => t.status === 'running'), header = kind === 'code' && running.length > 0
-  const label = activityLabel(run.phase, running, !!run.approval, kind), mode = header ? 'header' : 'alone'
+  const running = run.tools.filter(t => t.status === 'running'), header = kind === 'code' && (running.length > 0 || !!tailGroup(run, kind))
+  const label = gapLabel(run, running, kind) ?? activityLabel(run.phase, running, !!run.approval, kind), mode = header ? 'header' : 'alone'
   if (!ACT.el || ACT.mode !== mode || ACT.runId !== run.id) actCreate(run, mode, kind, label)
   ACT.run = run
   if (ACT.label !== label || ACT.motion.target !== label) actSetLabel(label); else actRefresh()
@@ -2475,8 +2506,8 @@ function actsHTML(c, m, locked, live) {
 }
 function convoHTML(c) {
   const run = RUNS.get(c.id), kind = c.kind === 'code' ? 'code' : 'chat', legacy = !!c.legacy, active = !!run?.active
-  const running = active ? run.tools.filter(t => t.status === 'running') : [], inHeader = kind === 'code' && active && running.length > 0 && !legacy
-  const hostKey = (() => { if (!inHeader) return ''; const calls = run.msg ? activityItems(blocksOf(run.msg), run.approval?.callId).flatMap(i => i.kind === 'group' ? [i.calls] : []) : []; const g = calls.find(g => g.some(t => t.status === 'running')); return g ? (g.length === 1 ? g[0].id : 'g' + g[0].id) : '' })()
+  const running = active ? run.tools.filter(t => t.status === 'running') : [], tail = legacy ? null : tailGroup(run, kind), inHeader = kind === 'code' && active && (running.length > 0 || !!tail) && !legacy
+  const hostKey = (() => { if (!inHeader) return ''; const calls = run.msg ? activityItems(blocksOf(run.msg), run.approval?.callId).flatMap(i => i.kind === 'group' ? [i.calls] : []) : []; const g = calls.find(g => g.some(t => t.status === 'running')) ?? (tail ? calls.find(g => g[0].id === tail[0].id) : undefined); return g ? (g.length === 1 ? g[0].id : 'g' + g[0].id) : '' })()
   const indicator = active && !legacy && hasIndicator(kind, run.phase)
   const locked = active
   const out = []
@@ -2492,13 +2523,14 @@ function convoHTML(c) {
     const blocks = blocksOf(m), notice = blocks.find(b => b.k === 'notice')
     if (notice) { out.push(`<div class="wt-notice">${md(notice.text)}</div>`); return }
     const streaming = active && run.msg === m
-    let parts = []
+    const planHTML = legacy ? '' : todoPlanHTML(c, m, run)  /* Experimento 04 */
+    let parts = [], items = []
     if (legacy) parts = blocks.map((b, bi) => legacyBlockHTML(b, m.id + ':' + bi))
     else {
-      const items = activityItems(kind === 'code' ? blocks : blocks.filter(b => b.k !== 'tool'), run?.approval?.callId)
-      if (!items.length) return
+      items = activityItems(kind === 'code' ? blocks : blocks.filter(b => b.k !== 'tool'), run?.approval?.callId)
+      if (!items.length && !planHTML) return
       items.forEach(it => {
-        if (it.kind === 'group') parts.push(groupHTML(it.calls, inHeader && ('g' + it.calls[0].id === hostKey || it.calls[0].id === hostKey) && it.calls.some(t => t.status === 'running')))
+        if (it.kind === 'group') parts.push(groupHTML(it.calls, inHeader && ('g' + it.calls[0].id === hostKey || it.calls[0].id === hostKey) && (it.calls.some(t => t.status === 'running') || (!!tail && it.calls[0].id === tail[0].id))))
         else if (it.kind === 'call') parts.push(callHTML(it.b, inHeader && it.b.status === 'running'))
         else {
           const b = it.b, key = m.id + ':' + blocks.indexOf(b)
@@ -2506,6 +2538,7 @@ function convoHTML(c) {
         }
       })
     }
+    if (planHTML) parts.splice(tdlAnchor(items), 0, planHTML)  /* Experimento 04 */
     const onlyDenied = !legacy && blocks.filter(b => b.text || b.k === 'denied').length > 0 && blocks.filter(b => b.text || b.k === 'denied').every(b => b.k === 'denied')
     const hasText = legacy ? blocks.length > 0 : blocks.some(b => b.k === 'text' && b.text)
     out.push(`<div class="am">${parts.join('')}${legacy && !blocks.length ? '<span class="spinner"></span>' : ''}${hasText && !onlyDenied && !(active && last) ? actsHTML(c, m, locked, !legacy) : ''}</div>`)
@@ -2536,7 +2569,7 @@ function renderConv(opts = {}) {
   const sc = $('#cv-scroll'), convo = $('#cv-convo'), reply = $('#cv-reply'); if (!sc || !convo) return
   actSync(c); replyRO.observe(reply)
   const changed = paintIn(convo, convoHTML(c))
-  if (changed) { actAttach(); measureUserText(); layoutOutputs() } else actAttach()
+  if (changed) { actAttach(); measureUserText(); layoutOutputs(); tdlSyncRings() } else actAttach()
   const ta = document.activeElement?.id === 'draft' ? document.activeElement : null, sel = ta ? [ta.selectionStart, ta.selectionEnd] : null
   if (paintIn(reply, replyHTML(c))) { if (ta) { const t = $('#draft'); if (t) { t.focus(); t.setSelectionRange(...sel) } } fitComposer(c) }
   const approvalNote = $('#apc-note'); if (approvalNote && opts.focusNote) approvalNote.focus()
@@ -2640,6 +2673,7 @@ function sendUserText(c, text, attachments) {
 }
 function startRunFor(c, am, text) {
   const run = newRun(c, am)
+  if (c.expTodo) return todoScript(c, run, am, text)  /* Experimento 04 */
   if (c.legacy) return legacyScript(c, run, am, text)
   c.kind === 'code' ? codeScript(c, run, am, text) : chatScript(c, run, am, text)
 }
@@ -2682,11 +2716,11 @@ function chatScript(c, run, am, text) {
 }
 const resumeClock = run => { if (run.clock.pausedAt !== undefined) run.clock = { ...run.clock, paused: (run.clock.paused ?? 0) + nowMs() - run.clock.pausedAt, pausedAt: undefined } }
 /** Ejecuta una herramienta: aparece «en ejecución», imprime su salida línea a línea y termina. */
-function toolRun(run, blocks, tool, ms, next) {
+function toolRun(run, blocks, tool, ms, next, gap = 350) {
   blocks.push(tool); tool.status = 'running'; if (tool.name === 'powershell') tool.since = nowMs(); run.tools.push(tool); setPhase(run, 'tools')
   const lines = tool.fullOut ? tool.fullOut.split('\n') : null
   if (lines) { tool.out = ''; lines.forEach((l, i) => after(run, (i + 1) * (ms / lines.length), () => { tool.out = (tool.out ? tool.out + '\n' : '') + l; refreshRun(run) })) }
-  after(run, ms + 60, () => { tool.status = 'done'; tool.since = undefined; if (tool.fullOut) tool.out = tool.fullOut; run.tools = run.tools.filter(x => x !== tool); setPhase(run, 'waiting'); after(run, 350, next) })
+  after(run, ms + 60, () => { tool.status = 'done'; tool.since = undefined; if (tool.fullOut) tool.out = tool.fullOut; run.tools = run.tools.filter(x => x !== tool); setPhase(run, 'waiting'); after(run, gap, next) })
 }
 /** Pide autorización para una herramienta; si se permite se ejecuta, si se deniega queda su registro «Denegado». */
 function toolAsk(c, run, blocks, tool, approval, ms, next) {
@@ -2713,6 +2747,89 @@ function codeScript(c, run, am, text) {
   const chain = [next => toolRun(run, blocks, tFind, 800, next), next => toolRun(run, blocks, tRead, 800, next), ...(plan ? [] : [edit, test, ...(push ? [pub] : [])])]
   const go1 = i => i < chain.length ? chain[i](() => go1(i + 1)) : respondRun(c, run, blocks, plan ? PLAN_REPLY : denied ? 'No apliqué lo que denegaste.' + (run.note ? ' Tomé tu nota: «' + run.note + '».' : '') + ' El resto del trabajo quedó como estaba; decime cómo seguimos.' : CODE_REPLY)
   startPhases(c, run, err, () => reasoningRun(run, blocks, slow ? 9000 : 2600, () => go1(0)))
+}
+/* ============================================================================================
+   EXPERIMENTO 04 · Lista de tareas de la conversación (E5.1.2). Referencia: docs/video8.mp4.
+   Demostración autónoma del comportamiento aprobado e implementado en CAS. El runtime real usa eventos y resultados de Pi.
+   Datos: `c.plan = { title, items: [{ text, status }] }` con status pending | in_progress | completed. El encabezado (`title`) lo informa
+   el modelo junto con la lista y se persiste con ella (Pi); la interfaz no lo genera ni lo infiere.
+   Comportamiento medido en el video:
+   · la tarjeta va después de todo lo consolidado y antes de la actividad en curso (las herramientas posteriores al último comentario, que
+     siguen debajo de ella aunque terminen: tdlAnchor); solo un comentario nuevo, que consolida esa actividad encima, la empuja hacia abajo,
+     sin animación; el anillo de la tarea en curso lleva la fase del reloj del documento (tdlSyncRings), así que repintar no lo reinicia;
+   · debajo de la tarjeta hay un solo indicador (video9.mp4): el encabezado del grupo de actividad posterior al último comentario, que lleva
+     ícono, etiqueta de lo que se hace, tiempo y flecha para desplegar las herramientas ya terminadas. Entre una herramienta y la siguiente no
+     aparece ninguna fila de «terminado» ni otro indicador (tailGroup, común a todo Code); al llegar un comentario el grupo se consolida encima, ya sin indicador;
+   · aparece con un fundido de 270 ms; las tareas llegan una a una (0, 140, 270, 470 y 600 ms) con un fundido de 180 ms cada una;
+   · un cambio de estado es instantáneo (icono y color en el mismo fotograma) y puede afectar a varias tareas a la vez;
+   · al terminar el turno con éxito desaparece en el mismo instante que llega la respuesta final, aunque quede una tarea sin completar
+     (decisión del usuario: si el turno se cancela o falla, la tarjeta queda con los estados que tenía y el anillo deja de girar).
+   ============================================================================================ */
+const TDL_ICON = {
+  pending: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="6.25" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 1.91" stroke-dashoffset="1.5"/></svg>',
+  completed: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="currentColor"/><path d="M3.7 7.2 6.1 9.6 10.4 4.6" stroke="var(--main)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+}
+const TDL_LABEL = { pending: 'Pendiente', in_progress: 'En curso', completed: 'Completada' }
+/** Dónde va la tarjeta: después de todo lo ya consolidado (comentarios y grupos que tienen texto detrás) y antes de la actividad que sigue en curso,
+ *  es decir, las herramientas posteriores al último comentario. Esa cola no cambia de lugar al terminar cada herramienta, así que la tarjeta no sube
+ *  ni baja: solo se desplaza hacia abajo cuando un comentario nuevo consolida lo que había en la cola. */
+function tdlAnchor(items) { let at = items.length; while (at > 0 && (items[at - 1].kind === 'group' || items[at - 1].kind === 'call')) at--; return at }
+/** En Code (con o sin tarjeta de tareas), la actividad posterior al último comentario es un solo grupo y su encabezado es el indicador de la ejecución
+ *  (ícono, etiqueta, tiempo y flecha), incluso entre una herramienta y la siguiente: no se dibuja además una fila con lo ya terminado ni un segundo
+ *  indicador. Solo vale mientras el último elemento sea ese grupo (video11): en cuanto empieza un comentario o la respuesta, el grupo pasa a terminado y el indicador va solo al final, con el tiempo y sin etiqueta, hasta que empieza la herramienta siguiente. */
+function tailGroup(run, kind) {
+  if (!run?.active || !run.msg || kind !== 'code' || !hasIndicator(kind, run.phase)) return null
+  const last = activityItems(blocksOf(run.msg), run.approval?.callId).at(-1)
+  return last?.kind === 'group' ? last.calls : null
+}
+/** El anillo de la tarea en curso gira con la fase del reloj del documento, no con la de su propio elemento: la conversación se repinta entera
+ *  y, al recrearse, cada anillo continúa donde estaba el anterior en lugar de volver a empezar. */
+function tdlSyncRings() { document.querySelectorAll('.tdl-ring:not(.still)').forEach(el => { const a = el.getAnimations()[0]; if (a) a.startTime = 0 }) }
+/** La tarjeta se ve mientras el turno corre, y si el turno se cancela o falla; con éxito desaparece. Solo en el último mensaje del asistente. */
+function todoPlanHTML(c, m, run) {
+  const p = c.plan; if (!p || !p.shown || c.msgs.at(-1) !== m) return ''
+  const active = !!run?.active; if (!active && !(c.exec && (c.exec.phase === 'cancelled' || c.exec.phase === 'error'))) return ''
+  const still = !active || S.prefs.motion === 'Reducido'
+  const now = performance.now(), fresh = born => !still && now - born < 270 ? ` tdl-new" style="animation-delay:${-Math.round(now - born)}ms` : ''
+  const items = p.items.slice(0, p.shown).map(it => {
+    const ic = it.status === 'in_progress' ? `<span class="tdl-ring${still ? ' still' : ''}"></span>` : TDL_ICON[it.status]
+    return `<li class="tdl-i${!still && now - it.born < 180 ? ` tdl-new" style="animation-delay:${-Math.round(now - it.born)}ms` : ''}" data-s="${it.status}"><span class="tdl-ic" role="img" aria-label="${TDL_LABEL[it.status]}">${ic}</span><span>${esc(it.text)}</span></li>`
+  }).join('')
+  return `<div class="tdl${fresh(p.born)}"><p class="tdl-t">${esc(p.title)}</p><ul class="tdl-l">${items}</ul></div>`
+}
+const TDL_ITEMS = ['Definir estructura y estados de tareas', 'Escribir HTML (formulario, filtros, lista)', 'Escribir CSS con modo claro y oscuro', 'Escribir JS: CRUD, filtros, localStorage', 'Verificar funcionamiento en el navegador']
+const TDL_PROMPT = 'Creá una pequeña aplicación web de gestión de tareas utilizando HTML, CSS y JavaScript, con modo claro y oscuro, filtros por estado y persistencia mediante localStorage.\n\nAntes de comenzar, organizá el trabajo en una lista de tareas y mantenela actualizada durante la implementación.'
+S.drafts.xt1 = TDL_PROMPT
+/** Comentario intermedio del asistente (texto que llega palabra por palabra y la ejecución sigue). */
+function commentRun(run, blocks, text, next) {
+  const tb = { k: 'text', text: '' }, words = WORDS(text); let acc = ''
+  blocks.push(tb); setPhase(run, 'responding')
+  words.forEach((w, i) => after(run, (i + 1) * 30, () => { acc += w; tb.text = acc; const key = run.msg.id + ':' + blocks.indexOf(tb); if (i === 0 || !liveText(key, acc)) refreshRun(run) }))
+  after(run, (words.length + 1) * 30 + 250, next)
+}
+/** Reproduce la ejecución del video: plan → tres archivos → actualización del plan → comando → comentario → script → comentario → respuesta final. */
+function todoScript(c, run, am) {
+  const blocks = blocksOf(am), rows = ls => ls.map((text, i) => ({ type: 'add', line: i + 1, text })), copy = ls => ls.join('\n')
+  const file = (target, added, ls) => TL({ name: 'write', target, created: true, added, rows: rows(ls), copy: copy(ls) })
+  const tHtml = file('index.html', 30, ['<!DOCTYPE html>', '<html lang="es">', '<head>', '  <title>Gestor de tareas</title>', '</head>'])
+  const tCss = file('styles.css', 189, [':root {', '  --bg: #f4f5f9;', '  --text: #1c1e26;', '}', '[data-theme="dark"] {', '  --bg: #0f1117;', '}'])
+  const tJs = file('app.js', 113, ['(function () {', "  'use strict';", "  var KEY_TASKS = 'tareas.items';", '})();'])
+  const tCheck = TL({ name: 'powershell', description: 'Comprobar la sintaxis y levantar el servidor local', target: 'node --check app.js', out: '', fullOut: 'SYNTAX_OK' })
+  const tScript = TL({ name: 'powershell', description: 'Ejecutar un script de la página', target: 'localStorage.clear()', out: '', fullOut: 'ok' })
+  const plan = c.plan = { title: 'Voy a armar la app de tareas en tres archivos y a verificarla al final.', items: TDL_ITEMS.map(text => ({ text, status: 'pending', born: 0 })), shown: 0, born: 0 }
+  const reveal = () => [0, 140, 270, 470, 600].forEach((ms, i) => after(run, ms, () => {
+    const t = nowMs(); if (i === 0) { plan.born = t; plan.items[0].status = 'in_progress' }
+    plan.shown = i + 1; plan.items[i].born = t; refreshRun(run)
+  }))
+  const update = () => { plan.items.forEach((it, i) => { it.status = i < 4 ? 'completed' : 'in_progress' }); refreshRun(run) }
+  const chain = [
+    next => toolRun(run, blocks, tHtml, 2600, next, 0), next => toolRun(run, blocks, tCss, 3000, next, 0), next => toolRun(run, blocks, tJs, 3000, next, 0),
+    next => { update(); toolRun(run, blocks, tCheck, 2200, next, 0) },
+    next => commentRun(run, blocks, 'Probé el flujo en el navegador: agregué tareas, cambié sus estados y alterné el tema.', next),
+    next => toolRun(run, blocks, tScript, 2200, next, 0),
+    next => commentRun(run, blocks, 'Después de recargar, la página conserva el tema oscuro, el filtro «Completadas» y las tareas. Cierro el servidor que levanté.', next)]
+  const go = i => i < chain.length ? chain[i](() => go(i + 1)) : respondRun(c, run, blocks, 'La app de tareas está lista en tres archivos: `index.html`, `styles.css` y `app.js`. La probé en el navegador del panel, con un servidor local que ya cerré.\n\n- **Tareas**: se agregan desde el formulario y empiezan como «Pendiente».\n- **Filtros**: Todas, Pendientes, En progreso y Completadas, cada uno con su contador.\n- **Modo claro y oscuro**: el botón de la esquina cambia el tema.\n- **Persistencia**: las tareas, el filtro activo y el tema se guardan en `localStorage`.\n\nPara usarla, abrí `index.html` en el navegador. No hace falta instalar nada.')
+  startPhases(c, run, false, () => reasoningRun(run, blocks, 2600, () => { reveal(); after(run, 3000, () => go(0)) }))
 }
 /* Duet usa los bloques heredados de BlockView (send() de store.ts): razonamiento, tareas, herramienta, autorización y texto. */
 const LEGACY_REPLIES = ['Listo. Ordené los archivos de la carpeta y dejé un resumen en `resumen.md`.', 'Terminé: revisé la carpeta, agrupé los archivos por tipo y no encontré duplicados.', 'Hecho. Los cambios están aplicados y puedes revisarlos en la carpeta de trabajo.']
