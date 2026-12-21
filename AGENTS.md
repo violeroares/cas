@@ -90,3 +90,13 @@ Crear repositorios, ramas, worktrees o carpetas de trabajo adicionales solo con 
 Ejecutar las pruebas pertinentes al alcance modificado y las regresiones de las funcionalidades afectadas. Aprovechar los resultados de las suites completas ya aprobadas cuando el código validado siga intacto.
 
 Mantener actualizados el roadmap y la documentación técnica con las decisiones aprobadas. Comunicar de forma concisa los cambios, las validaciones, los resultados, los riesgos y las decisiones pendientes. El cierre de una etapa y el inicio de la siguiente requieren autorización del usuario.
+
+## Prototipo HTML
+
+`prototype/cas.html` es un laboratorio visual de diseño, no una segunda aplicación. Reproduce la interfaz actual de CAS con datos y ejecuciones simulados, y se mantiene según `prototype/SYNC.md` (referencia de CAS, correspondencia componente → sección, limitaciones).
+
+- **Sincronía:** todo cambio visual o funcional aprobado que afecte a la interfaz de CAS se refleja también en el prototipo, en el mismo PR, y se actualiza la referencia de `SYNC.md`. El CSS de la sección 2 del HTML es el de CAS, copiado sin reescribir.
+- **Experimentos:** los experimentos visuales (tipografías, tamaños, paletas, espaciados, layout) se hacen primero en el HTML, solo en la sección «EXPERIMENTOS», y no se trasladan a CAS sin aprobación expresa. Mientras tanto el prototipo puede adelantarse a CAS; esa diferencia se registra en `SYNC.md` y no se considera una regresión de CAS. Un experimento descartado se borra de esa sección.
+- **Fidelidad:** el prototipo no inventa controles, textos ni etiquetas de simulación que CAS no tenga; las funciones que CAS mantiene deshabilitadas siguen deshabilitadas. No maneja credenciales ni secretos reales.
+- **Autonomía:** el HTML es un único archivo que abre sin servidor, red ni dependencias externas (las bibliotecas que necesite se incluyen en el propio archivo).
+- **Fuera del build:** el prototipo no forma parte del build ni del instalador. Hoy no hay empaquetador configurado y Vite solo compila `index.html` y `src/`; cualquier configuración futura de empaquetado (electron-builder, Forge, `files`, `.npmignore` u otra) debe excluir `prototype/` y verificarse antes de publicar un instalador.
