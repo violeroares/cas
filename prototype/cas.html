@@ -2312,7 +2312,7 @@ function replyHTML(c) {
   const code = c.kind === 'code', legacy = !!c.legacy, run = RUNS.get(c.id)
   const modelBtn = modelSelectHTML(c.id, 'model-select')
   const foot = code
-    ? `<span class="fl"><span class="fl code-foot">${fselBtn(c.workspaceId ? 'cube' : 'folder', c.env ?? 'proyecto', c.folder, 'foldermenu')}${fselBtn('laptop', c.where ?? 'Local', undefined, 'wheremenuc')}${c.branch ? fselBtn('branch', c.branch, undefined, 'branchmenu') : ''}</span></span><span class="r">${modelBtn}${modeChip(c)}${ctxHTML()}</span>`
+    ? `<span class="fl"><span class="fl code-foot">${fselBtn(c.workspaceId ? 'cube' : 'folder', !c.workspaceId && !c.folder && (!c.env || c.env === 'Sin proyecto') ? 'Sin carpeta' : c.env ?? 'proyecto', c.folder, 'foldermenu')}${fselBtn('laptop', c.where ?? 'Local', undefined, 'wheremenuc')}${c.branch ? fselBtn('branch', c.branch, undefined, 'branchmenu') : ''}</span></span><span class="r">${modelBtn}${modeChip(c)}${ctxHTML()}</span>`
     : `<span>${legacy ? 'Respuestas simuladas' : 'CAS es una IA y puede cometer errores'}</span><span class="r">${modelBtn}${legacy ? `<span class="m" style="color:var(--muted)">${c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>` : `<button class="sel plain${S.menu?.chatMode ? ' open' : ''}" aria-haspopup="menu" aria-expanded="false" data-act="chatmode">${esc(c.perm === 'Manual' ? 'Manual' : 'Automático')}</button>`}</span>`
   return `${c.archived && code ? `<div class="archived-bar"><span>Esta sesión está archivada.</span><button class="btn" data-act="unarchive">Desarchivar</button></div>` : composerHTML(c)}<div class="foot">${foot}</div>`
 }
