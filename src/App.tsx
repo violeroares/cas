@@ -16,6 +16,9 @@ export default function App() {
   const dark = theme === 'dark' || (theme === 'system' && sysDark)
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
   useEffect(() => { (window as any).desktop?.setTheme(theme) }, [theme])
+  // E5.1.4: «Ajustar bloques de código al ancho».
+  const wrap = useS(s => !!s.prefs.timeline?.wrap)
+  useEffect(() => { document.body.classList.toggle('tl-wrap', wrap) }, [wrap])
   useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'); const f = () => setSysDark(m.matches); f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [])
   useEffect(() => { const f = () => set({ w: innerWidth, drawerOpen: innerWidth >= 768 ? false : getState().drawerOpen, panelFull: innerWidth >= 768 ? false : getState().panelFull }); addEventListener('resize', f); f(); return () => removeEventListener('resize', f) }, [])
   useEffect(() => { (window as any).desktop?.setZoom(parseInt(zoom) / 100) }, [])

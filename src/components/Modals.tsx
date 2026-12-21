@@ -1,4 +1,5 @@
 import { DefaultModelSetting, ProvidersSettings } from './CatalogSettings'
+import { TimelineSettings } from './TimelineSettings'
 import { EnvModal } from './EnvModal'
 import { EnvEditor } from './EnvEditor'
 import { FolderSettings } from './FolderSettings'
@@ -181,7 +182,7 @@ export function SettingsModal({ section }: { section: string }) {
     'Tu CAS': <><h3>Tu CAS</h3><Row t="Instrucciones personales" d="Preferencias para tus chats"><span /></Row><textarea className="input" placeholder="Ej.: responde de forma concisa y con ejemplos…" value={p.instr} onChange={e => setPref('instr', e.target.value)} /><T k="memory" t="Memoria" d="Recordar detalles de tus chats" /><Row t="Borrar memoria"><button className="btn danger" onClick={() => toast('Memoria borrada')}>Borrar</button></Row></>,
     Capacidades: <CapabilitySettings />,
     Proveedores: <ProvidersSettings />,
-    General: <><h3>General</h3><DefaultModelSetting /></>,
+    General: <><h3>General</h3><DefaultModelSetting /><TimelineSettings /></>,
     Notificaciones: <><h3>Notificaciones</h3><T k="notif" t="Notificaciones de escritorio" d="Avisar cuando una respuesta termine" /><T k="sound" t="Sonidos" /><Row t="Probar notificación"><button className="btn" onClick={() => (window as any).desktop?.notify('CAS', 'Notificación de prueba')}>Enviar prueba</button></Row></>,
     Privacidad: <><h3>Privacidad</h3><T k="trainData" t="Ayudar a mejorar Chris Agent Studio" d="Permitir el uso de tus chats para entrenamiento" /><T k="location" t="Metadatos de ubicación" /><Row t="Exportar datos"><button className="btn" onClick={() => toast('Exportación solicitada')}>Exportar</button></Row><Row t="Eliminar todos los chats"><button className="btn danger" onClick={() => { set(s => ({ convs: s.convs.filter(c => c.kind !== 'chat') })); toast('Chats eliminados') }}>Eliminar</button></Row></>,
     Plugins: <><h3>Plugins</h3>{plugins.map(x => <Row key={x.id} t={x.name} d={x.desc}><Toggle on={x.on} onChange={v => set(s => ({ plugins: s.plugins.map(y => y.id === x.id ? { ...y, on: v } : y) }))} /></Row>)}</>,

@@ -91,19 +91,20 @@ export const UserBody = memo(forwardRef<HTMLDivElement, { text: string }>(functi
 const COLLAPSE_ABOVE = 14.5 * 21
 export const collapses = (height: number) => height > COLLAPSE_ABOVE
 
-export function UserText({ text }: { text: string }) {
+/** `fold` is «Plegar mensajes largos» (E5.1.4): off, the whole message is shown. */
+export function UserText({ text, fold = true }: { text: string; fold?: boolean }) {
   const body = useRef<HTMLDivElement>(null)
   const [long, setLong] = useState(false)
   const [open, setOpen] = useState(false)
   // The height on screen decides, so it follows the width of the window and whatever the message holds.
   useLayoutEffect(() => {
     const node = body.current!
-    const measure = () => setLong(collapses(node.offsetHeight))
+    const measure = () => setLong(fold && collapses(node.offsetHeight))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [text])
+  }, [text, fold])
   return <>
     <div className={'um-clip' + (long && !open ? ' on' : '')}><UserBody ref={body} text={text} /></div>
     {long && <button type="button" className="um-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Mostrar menos' : 'Mostrar más'}</button>}

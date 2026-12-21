@@ -75,6 +75,9 @@
 
 /* Bloques de código y árboles: tarjeta redondeada sin barra de título */
 .md .md-code{margin:0 0 1em;border-radius:12px;background:var(--md-card);overflow:hidden}
+/* E5.1.4: «Ajustar bloques de código al ancho». */
+body.tl-wrap .md .md-code pre{overflow-x:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+body.tl-wrap .md .md-code pre code{white-space:pre-wrap}
 .md .md-code-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 0 28px;min-height:44px}
 .md .md-lang{font-size:13px;color:var(--muted);letter-spacing:.005em}
 .md .md-code-acts{display:flex;gap:4px}

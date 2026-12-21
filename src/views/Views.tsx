@@ -21,6 +21,8 @@ import { ActivityLine } from '../components/ActivityLine'
 import { activityLabel, hasIndicator, hostsActivity, timerAfter } from '../activity-line'
 import { commandShown, PendingFile, StoppedCommand, ToolGroup, ToolLine } from '../components/ToolActivity'
 import { activityItems } from '../tool-activity'
+import { joinReasoning } from '../timeline'
+import { useTimeline } from '../components/open-state'
 import { MessageAttachments } from '../components/Attachments'
 import { ApprovalCard, DeniedOperation } from '../components/ApprovalCard'
 import { chatPermissionMode, codePermissionMode, looksLikeChatImage, type ApprovalDecision } from '../chat-contract'
@@ -107,6 +109,8 @@ export function ConvView({ id }: { id: string }) {
   const realCapable = piChat || c?.kind === 'code'
   const kind = c?.kind === 'code' ? 'code' : 'chat'
   const chat = useChat(live ? id : undefined, kind)
+  // E5.1.4: what the transcript shows of the activity. Only the drawing depends on it.
+  const timeline = useTimeline()
   const busy = live ? !!chat.busy : busyPrototype
   const messages = live ? chat.messages.map((message, i) => ({
     id: id + '-pi-' + i, role: message.role, blocks: message.text ? [{ t: 'text' as const, text: message.text }] : [], images: undefined,
@@ -165,24 +169,26 @@ export function ConvView({ id }: { id: string }) {
     retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c), kind)
   }
   const cardApproval = chat.approval?.tool === 'write' || chat.approval?.tool === 'edit' || chat.approval?.tool === 'powershell'
-  const activity = live && kind === 'code' ? activityItems(chat.messages,
-    chat.approval?.callId ? chat.approval.entry + ':' + chat.approval.callId : undefined) : undefined
+  const activity = live ? activityItems(chat.messages,
+    chat.approval?.callId ? chat.approval.entry + ':' + chat.approval.callId : undefined, timeline, kind === 'code') : undefined
   // E5.1.4: a run in progress has its activity line; a stopped or failed one keeps its notice.
   const run = live ? chat.execution : undefined
   const activePhase = run && run.phase !== 'completed' && run.phase !== 'cancelled' && run.phase !== 'error' ? run.phase : undefined
   const runningTools = activePhase ? chat.live?.turns.flatMap(turn => turn.tools).filter(tool => tool.status === 'running') ?? [] : []
   // With a tool in progress the activity is that tool's header; on its own it stands in the line below.
+  // When the line of that tool is not shown, the activity stands in the line below, whatever the setting hides.
   const inHeader = kind === 'code' && !!activePhase && hostsActivity(runningTools)
+    && !!activity?.some(items => items.some(item => item.kind === 'group' && item.calls.some(call => call.tool.status === 'running')))
   // Chat has the same line with its own start, a later clock and no chevron; it ends as the answer starts to be written.
   const indicator = run && activePhase && hasIndicator(kind, activePhase) ? { label: activityLabel(activePhase, runningTools, !!chat.approval, kind), phase: activePhase, clock: run,
     ...(kind === 'chat' ? { after: timerAfter('chat'), chevron: false } : {}) } : undefined
   const source = { session: id, outputs: chat.outputs, started: chat.started, activity: inHeader ? indicator : undefined }
-  const shown = (block: NonNullable<(typeof chat.messages)[number]['blocks']>[number], streaming: boolean) =>
+  const shown = (block: NonNullable<(typeof chat.messages)[number]['blocks']>[number], streaming: boolean, openKey?: string, more?: { text: string; durationMs?: number; receiving?: boolean }[]) =>
     block.kind === 'denied' ? <DeniedOperation key={block.kind + block.index} tool={block.tool} path={block.path} description={block.description} interrupted={block.interrupted}
         {...(kind === 'code' && block.tool === 'powershell' && block.interrupted === 'unknown' && block.entry && block.callId ? {
           initiallyOpen: commandShown(block.entry, block.callId), detail: <StoppedCommand source={source} entry={block.entry} callId={block.callId} command={block.path} /> } : {})} />
-      : block.kind === 'reasoning' ? <ReasoningBlock key={block.kind + block.index} text={block.text} durationMs={block.durationMs}
-          receiving={streaming && !!block.receiving && chat.execution?.phase === 'reasoning'} />
+      : block.kind === 'reasoning' ? <ReasoningBlock key={block.kind + block.index} openKey={openKey} {...(more?.length ? joinReasoning([block, ...more]) : { text: block.text, durationMs: block.durationMs })}
+          receiving={streaming && (more?.length ? [block, ...more].some(part => part.receiving) : !!block.receiving) && chat.execution?.phase === 'reasoning'} />
       : block.kind === 'text' ? <Markdown key={block.kind + block.index} text={block.text} streaming={streaming} /> : null
   // A mode option of the card changes this session only; the selector below the composer reads it from the session.
   const answerApproval = (decision: ApprovalDecision) => void decideChatApproval(id, chat.approval!.token, decision, kind).then(ok => {
@@ -207,16 +213,16 @@ export function ConvView({ id }: { id: string }) {
         const notice = response?.blocks?.find(block => block.kind === 'notice')
         if (notice?.kind === 'notice') return <div key={m.id} className="wt-notice"><Markdown text={notice.notice} streaming={false} /></div>
         const onlyDenied = live && !!assistantBlocks.length && assistantBlocks.every(block => block.kind === 'denied')
-        if (live && m.role === 'assistant' && !assistantBlocks.length && !items?.length) return null
+        if (live && m.role === 'assistant' && (items ? !items.length : !assistantBlocks.length)) return null
         return m.role === 'user' ? response?.attachments?.length ? <div key={m.id} className="um-group">
           <MessageAttachments attachments={response.attachments} />
-          {response.text && <><div className="um"><UserText text={response.text} /></div>{copyOriginal(response.text)}</>}</div> : <div key={m.id} className="um-wrap"><div className="um">
+          {response.text && <><div className="um"><UserText text={response.text} fold={timeline.fold} /></div>{copyOriginal(response.text)}</>}</div> : <div key={m.id} className="um-wrap"><div className="um">
           {m.images && <div className="um-imgs">{m.images.map((u, i) => <img key={i} src={u} alt="Imagen adjunta" />)}</div>}
-          <UserText text={response ? response.text : (m.blocks[0] as any).text} /></div>{copyOriginal(response ? response.text : (m.blocks[0] as any).text)}</div> :
+          <UserText text={response ? response.text : (m.blocks[0] as any).text} fold={timeline.fold} /></div>{copyOriginal(response ? response.text : (m.blocks[0] as any).text)}</div> :
         <div key={m.id} className="am">
           {live ? items ? items.map(item => item.kind === 'group' ? <ToolGroup key={item.key} source={source} calls={item.calls} />
               : item.kind === 'call' ? <ToolLine key={item.key} source={source} call={item.call} />
-              : shown(item.block, streaming))
+              : shown(item.block, streaming, id + ':' + (responseId ?? mi) + ':' + item.key, item.more))
             : assistantBlocks.map(block => shown(block, streaming))
             : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
           {!live && m.blocks.length === 0 && <span className="spinner" />}

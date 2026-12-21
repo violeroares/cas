@@ -7,7 +7,7 @@
 <!--
   PROTOTIPO DE CAS (laboratorio de diseño). Un único archivo: abrilo directamente en el navegador.
 
-  Referencia: réplica de `main` en 0fa815d76c73d68e917bb2954c1abe299e31890b. Estado: etapas A a E (ver SYNC.md).
+  Referencia: réplica de `main` en 18bd8a04690e1f7c272ba02b8dd8d63e6e12da6a más la rama feat/e5-1-4-chronology-settings (Cronología). Estado: etapas A a E (ver SYNC.md).
   Fuente de la fidelidad: el CSS de la sección 2 es el de CAS, copiado sin reescribir (mismas clases y mismo orden de cascada).
 
   Estructura del archivo
@@ -271,6 +271,9 @@
 
 /* Bloques de código y árboles: tarjeta redondeada sin barra de título */
 .md .md-code{margin:0 0 1em;border-radius:12px;background:var(--md-card);overflow:hidden}
+/* E5.1.4: «Ajustar bloques de código al ancho». */
+body.tl-wrap .md .md-code pre{overflow-x:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+body.tl-wrap .md .md-code pre code{white-space:pre-wrap}
 .md .md-code-hd{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 0 28px;min-height:44px}
 .md .md-lang{font-size:13px;color:var(--muted);letter-spacing:.005em}
 .md .md-code-acts{display:flex;gap:4px}
@@ -1115,6 +1118,29 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .menu-tip .sub{color:var(--tipfg);opacity:.65;font-size:12.5px;white-space:pre-line;overflow-wrap:anywhere}
 .mbtn{padding:4px 10px;border-radius:8px;background:var(--card);flex:none}
 
+/* ---------------- src/components/timeline-settings.css ---------------- */
+/* E5.1.4: Configuración → General → Cronología. Trasladado del Experimento 02 del prototipo. */
+.tl-sl{position:relative;display:flex;justify-content:space-between;align-items:center;height:28px;margin:8px 0 4px}
+.tl-sl::before{content:'';position:absolute;left:11px;right:11px;top:50%;height:2px;margin-top:-1px;background:var(--bd);border-radius:1px}
+.tl-sl::after{content:'';position:absolute;left:11px;top:50%;height:2px;margin-top:-1px;width:calc((100% - 22px) * var(--tl-fill,0));background:var(--blue);border-radius:1px}
+.tl-dot{position:relative;z-index:1;width:22px;height:22px;display:grid;place-items:center;border-radius:50%}
+.tl-dot i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:10px;height:10px;margin:0;border-radius:50%;background:var(--faint)}
+.tl-dot.tl-past i{background:var(--blue)}
+.tl-dot.tl-cur i{width:16px;height:16px;background:var(--comp);border:2px solid var(--blue);box-sizing:border-box}
+.tl-dot:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.tl-cap{margin:10px 0 18px;line-height:1.45}.tl-cap b{font-weight:600}
+.tl-hd{display:flex;align-items:center;gap:12px;padding:0 14px 8px 0;color:var(--muted)}
+.tl-adv-t{display:inline-flex;align-items:center;gap:8px;color:var(--fg);font-weight:600}.tl-adv-t svg{color:var(--muted)}
+.tl-adv{border:1px solid var(--bd2);border-radius:12px;background:var(--input);overflow:hidden}
+.tl-row{display:flex;align-items:center;gap:12px;height:44px;padding:0 14px 0 8px;border-top:1px solid var(--bd2)}.tl-row:first-child{border-top:0}
+.tl-n{flex:1;min-width:0}.tl-row.off .tl-n{color:var(--muted)}
+.tl-c{width:84px;flex:none;display:flex;justify-content:center;align-items:center}
+.tl-hd .tl-c{color:var(--muted)}
+.tl-eye{width:28px;height:28px;flex:none;display:grid;place-items:center;border:1px solid var(--bd);border-radius:8px;background:var(--comp);color:var(--fg)}
+.tl-row.off .tl-eye{color:var(--muted)}.tl-eye:disabled{cursor:default;opacity:.7}
+.tl-dash{width:22px;border-top:1px solid var(--faint)}
+.tl-after{margin-top:6px}
+
 /* ============================================================================================
    3. EXPERIMENTOS
    Vacía a propósito. Ejemplos de uso (descomentar para probar, borrar para volver a CAS):
@@ -1181,6 +1207,8 @@ const CONVS = [
   { id: 'c2', kind: 'chat', title: 'Verificar conexión PostgreSQL MCP', updated: NOW - 2 * H },
   { id: 'c3', kind: 'chat', title: 'Extensión de auditoría PostgreSQL', updated: NOW - 6 * H },
   { id: 'c4', kind: 'chat', title: 'Revisión del provider para una API', updated: NOW - 1 * D, projectId: 'p1' },
+  { id: 'sx1', kind: 'code', title: 'Ejemplo de Cronología (Code)', updated: NOW - 0.05 * H, env: 'web-app' },
+  { id: 'cx1', kind: 'chat', title: 'Ejemplo de razonamiento (Chat)', updated: NOW - 0.1 * H },
   { id: 's1', kind: 'code', title: 'Arreglar redirección tras login', updated: NOW - 0.2 * H, env: 'web-app' },
   { id: 's2', kind: 'code', title: 'Migrar endpoints a v2', updated: NOW - 3 * H, env: 'api-server', warn: true },
   { id: 's3', kind: 'code', title: 'Configurar CI con GitHub Actions', updated: NOW - 1 * D, env: 'web-app' },
@@ -1764,7 +1792,7 @@ function measureUserText() {
   document.querySelectorAll('.um-clip').forEach(clip => {
     const id = clip.dataset.um, body = clip.firstElementChild
     let btn = clip.nextElementSibling?.classList.contains('um-more') ? clip.nextElementSibling : null
-    const long = body.offsetHeight > COLLAPSE_ABOVE
+    const long = TLS().fold && body.offsetHeight > COLLAPSE_ABOVE
     clip.classList.toggle('on', long && !umOpen.has(id))
     if (long && !btn) { btn = document.createElement('button'); btn.type = 'button'; btn.className = 'um-more'; btn.dataset.act = 'ummore'; btn.dataset.um = id; clip.after(btn) }
     if (!long && btn) btn.remove()
@@ -1888,6 +1916,36 @@ const TEST_OUT = ' RUN  v1.6.0 /proyecto/web-app\n\n ✓ src/auth/redirect.test.
 
 function seedConversations() {
   const by = id => CONVS.find(c => c.id === id)
+  /* Conversaciones de ejemplo para validar Cronología (Experimento 02): se cambia de nivel sobre la misma conversación. */
+  const LOG = Array.from({ length: 18 }, (_, i) => `[${String(9 + (i >> 2)).padStart(2, '0')}:${String(10 + i * 3).padStart(2, '0')}] GET /login?next=/cuenta/pedidos/${1200 + i} 302 -> /`)
+  const LONG_LINE = "export const DESTINOS_PERMITIDOS = ['/cuenta', '/pedidos', '/pedidos/seguimiento', '/ajustes/privacidad', '/ajustes/notificaciones', '/ayuda/contacto', '/ayuda/preguntas-frecuentes']"
+  const FIX_ROWS = [{ type: 'ctx', line: 19, text: '  const siguiente = params.get("next")' }, { type: 'del', line: 20, text: '  if (!siguiente || !siguiente.startsWith("/") || siguiente.startsWith("//")) return "/"' }, { type: 'add', line: 20, text: '  if (!siguiente || !siguiente.startsWith("/") || siguiente.startsWith("//")) return DESTINO_INICIAL' }, { type: 'ctx', line: 21, text: '  return siguiente' }]
+  Object.assign(by('sx1'), { perm: 'Aceptar ediciones', msgs: [UM(['Arreglá la redirección tras el login y corré las pruebas. Este es el registro del servidor:', '', ...LOG].join('\n')), AM([
+    RS('Primero tengo que entender por qué el destino se pierde: el registro muestra que todas las rutas con `next` terminan en `/`.', 3200),
+    RS('También conviene revisar si hay otros consumidores de `destinoTrasLogin` antes de cambiar su contrato.', 2100),
+    TX('Voy a revisar primero cómo se calcula el destino después del login.'),
+    TL({ name: 'read', target: 'src/auth/login.ts', range: [1, 80], out: 'import { destinoTrasLogin } from "./redirect"\n\nexport function alIniciarSesion(params: URLSearchParams) {\n  return destinoTrasLogin(params)\n}' }),
+    TL({ name: 'read', target: 'src/auth/session.ts', range: [1, 60], out: 'export function crearSesion(usuario: string) {\n  return { usuario, creada: Date.now() }\n}' }),
+    TL({ name: 'read', target: 'src/auth/redirect.ts', range: [1, 64], out: 'export function destinoTrasLogin(params: URLSearchParams) {\n  return "/"\n}' }),
+    TL({ name: 'ls', target: 'src/auth', out: 'login.ts\nredirect.ts\nsession.ts' }),
+    RS('El origen está en `redirect.ts`: ignora `next`. Hay que validar que sea una ruta interna para no abrir redirecciones a sitios externos.', 1800),
+    TX('Encontré el origen: `destinoTrasLogin` ignora `next`. Creo el archivo de pruebas y edito la función.'),
+    TL({ name: 'write', target: 'src/auth/redirect.test.ts', created: true, added: WRITE_ROWS.length, rows: WRITE_ROWS, copy: WRITE_ROWS.map(r => r.text).join('\n') }),
+    TL({ name: 'edit', target: 'src/auth/redirect.ts', added: 5, removed: 2, rows: EDIT_ROWS, copy: EDIT_ROWS.filter(r => r.type === 'add').map(r => r.text).join('\n') }),
+    TL({ name: 'powershell', description: 'Ver los archivos modificados', target: 'git status --short', out: ' M src/auth/redirect.ts\n?? src/auth/redirect.test.ts' }),
+    TL({ name: 'powershell', description: 'Ejecutar las pruebas de redirección', target: 'npm test -- redirect', out: TEST_OUT }),
+    TL({ name: 'powershell', description: 'Revisar el estilo del código', target: 'npm run lint', out: 'Sin advertencias.' }),
+    TL({ name: 'powershell', description: 'Verificar los tipos', target: 'npm run typecheck', status: 'error', out: "src/auth/redirect.ts(20,5): error TS2322: El tipo 'string | null' no se puede asignar al tipo 'string'." }),
+    TX('El chequeo de tipos falló por el valor de retorno. Lo corrijo con una constante para el destino inicial.'),
+    TL({ name: 'edit', target: 'src/auth/redirect.ts', added: 1, removed: 1, rows: FIX_ROWS, copy: FIX_ROWS.filter(r => r.type === 'add').map(r => r.text).join('\n') }),
+    TL({ name: 'powershell', description: 'Verificar los tipos', target: 'npm run typecheck', out: 'Sin errores.' }),
+    TX('Listo. `destinoTrasLogin` respeta `next` y descarta destinos externos; las pruebas y el chequeo de tipos pasan.\n\n- **Cambio**: `src/auth/redirect.ts`\n- **Pruebas nuevas**: `src/auth/redirect.test.ts`\n\n```ts\n' + LONG_LINE + '\n```')])] })
+  Object.assign(by('cx1'), { msgs: [UM('Explicame cómo funciona la reintentación con espera exponencial.'), AM([
+    RS('El usuario quiere entender el concepto. Conviene empezar por el problema que resuelve: reintentos simultáneos que saturan un servicio caído.', 2600),
+    RS('Después un ejemplo corto con tiempos concretos y una advertencia sobre la variación aleatoria (jitter).', 1900),
+    TX('La **espera exponencial** duplica el tiempo entre intentos: 1 s, 2 s, 4 s, 8 s. Así un servicio caído no recibe todos los reintentos a la vez.\n\n```ts\n' + LONG_LINE + '\n```')]),
+    UM(['Gracias. Ahora te paso el contexto completo del cliente HTTP:', '', ...LOG].join('\n')),
+    AM([RS('El contexto muestra redirecciones repetidas; no hay reintentos, así que la espera exponencial no aplica a ese caso.', 2400), TX('Gracias. En ese registro no hay fallos de red: todas las respuestas son redirecciones `302`, así que la espera exponencial no ayudaría ahí.')])] })
   Object.assign(by('c1'), { msgs: [UM('¿Cómo puedo descargar un video de YouTube desde la terminal?'), AM([RS('El usuario pregunta por una descarga desde la terminal. La herramienta habitual es yt-dlp.\n\nConviene mencionar ffmpeg para unir pistas y recordar el tema de derechos de autor.', 3800), TX(MD_YT)])] })
   Object.assign(by('c2'), { msgs: [UM('Verificá la conexión con el servidor MCP de PostgreSQL'), AM([TX(MD_PG)])] })
   Object.assign(by('c3'), { msgs: [UM('Revisá la captura y las notas: quiero diseñar la extensión de auditoría.', [SEED_IMG, SEED_DOC]), AM([TX(MD_AUDIT)])] })
@@ -1909,6 +1967,17 @@ function seedConversations() {
   Object.assign(by('s2'), { notice: undefined })
   by('s2').msgs.splice(1, 0, { id: mid(), role: 'assistant', versions: [{ blocks: [{ k: 'notice', text: 'Esta sesión usa un **worktree** en `.cas/worktrees/migrar-v2`.' }] }], sel: 0 })
 }
+/* Ejemplo de Cronología: segundo turno con una autorización pendiente (la ejecución queda esperando hasta que se decida). */
+function sampleRun() {
+  const c = convOf('sx1'); if (!c || c._run) return
+  c._run = true
+  const am = AM([RS('Ahora hay que publicar la rama para abrir la revisión.', 1400), TX('Voy a publicar la rama en el remoto.')])
+  c.msgs.push(UM('Perfecto. Ahora publicá la rama.'), am)
+  const run = newRun(c, am), blocks = blocksOf(am)
+  const tPush = TL({ name: 'powershell', description: 'Publicar la rama en el remoto', target: 'git push origin fix/login-redirect', out: '', fullOut: 'To github.com:ejemplo/web-app.git\n * [new branch]      fix/login-redirect -> fix/login-redirect' })
+  toolAsk(c, run, blocks, tPush, { tool: 'powershell', command: tPush.target, description: tPush.description }, 1200, denied => respondRun(c, run, blocks, denied ? 'No publiqué la rama porque denegaste el permiso.' : 'Rama publicada: `fix/login-redirect` ya está en el remoto.'))
+}
+setTimeout(sampleRun, 0)
 function genericSeed(c) {
   if (c.msgs) return
   c.msgs = c.kind === 'code' ? [UM(c.title + '.'), AM([TL({ name: 'read', target: 'README.md', range: [1, 40], out: '# Proyecto' }), TX('Revisé el proyecto y no hace falta ningún cambio por ahora. Decime si querés que profundice en algo.')])]
@@ -1960,15 +2029,74 @@ function groupSegs(tools) {
 }
 const segsHTML = segs => segs.map(p => `<span${p.file ? ' class="ta-file"' : p.tone ? ` class="ta-${p.tone}"` : ''}>${esc(p.text)}</span>`).join('')
 const chevFor = open => ic(open ? 'chevD' : 'chevR', 11)
+/* ---------- E5.1.4 · Cronología: preferencias, niveles y filtro de la actividad (src/timeline.ts, src/tool-activity.ts) ---------- */
+Object.assign(P, { eye: 'M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8s-2.3 4.5-6.5 4.5S1.5 8 1.5 8zM8 9.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z', eyeOff: 'M1.5 8.5C3 10.5 5.3 11.5 8 11.5s5-1 6.5-3M3 10.2l-1 1.3M6 11.7l-.5 1.5M10 11.7l.5 1.5M13 10.2l1 1.3' })
+const tlRow = (v, g, c) => ({ v, g, c })
+const TL_ROWS = [['shell', 'Shell', true], ['edits', 'Ediciones', true], ['reasoning', 'Razonamiento', true], ['notices', 'Avisos', false], ['other', 'Otras herramientas', false], ['comments', 'Comentarios', false]]
+const TL_HIDDEN = tlRow(0, 0, 0), TL_FLAT = tlRow(1, 0, 0)
+const TL_LEVELS = [
+  ['Solo texto', 'Ocultar toda la actividad. Mostrar solo los mensajes.', { shell: TL_HIDDEN, edits: TL_HIDDEN, reasoning: TL_HIDDEN, notices: TL_HIDDEN, other: TL_HIDDEN }],
+  ['Discreto', 'Agrupar las ediciones. Ocultar el resto de la actividad.', { shell: TL_HIDDEN, edits: tlRow(1, 1, 1), reasoning: TL_HIDDEN, notices: TL_HIDDEN, other: TL_HIDDEN }],
+  ['Compacto', 'Agrupar la actividad con los detalles contraídos.', { shell: tlRow(1, 1, 1), edits: tlRow(1, 1, 1), reasoning: tlRow(1, 1, 1), notices: tlRow(1, 1, 0), other: tlRow(1, 1, 0) }],
+  ['Detallado', 'Expandir la salida de shell y las ediciones. Agrupar el resto de la actividad.', { shell: TL_FLAT, edits: TL_FLAT, reasoning: tlRow(1, 1, 1), notices: tlRow(1, 1, 0), other: tlRow(1, 1, 0) }],
+  ['Todo', 'Mostrar toda la actividad por separado. Expandir la salida de shell, las ediciones y el razonamiento.', { shell: TL_FLAT, edits: TL_FLAT, reasoning: TL_FLAT, notices: TL_FLAT, other: TL_FLAT }]]
+/* Valor inicial: el comportamiento actual de CAS (actividad agrupada y contraída) con el razonamiento oculto. */
+const tlDefault = () => ({ rows: { shell: tlRow(1, 1, 1), edits: tlRow(1, 1, 1), reasoning: tlRow(0, 1, 1), notices: tlRow(1, 1, 0), other: tlRow(1, 1, 0), comments: tlRow(1, 0, 0) }, fold: true, wrap: false, adv: true })
+const TLS = () => S.prefs.timeline ??= tlDefault()
+const TLR = () => TLS().rows
+const tlCat = call => call.name === 'powershell' ? 'shell' : call.name === 'write' || call.name === 'edit' ? 'edits' : 'other'
+const isOpen = (key, expandedByDefault) => S.open.has(key) !== !!expandedByDefault
+const tlNorm = (r, hasC) => r.v ? [1, r.g ? 1 : 0, hasC && r.c ? 1 : 0].join() : '0'
+const tlLevel = rows => TL_LEVELS.findIndex(([, , t]) => TL_ROWS.every(([k, , hasC]) => k === 'comments' || tlNorm(rows[k], hasC) === tlNorm(t[k], hasC)))
+function tlHTML() {
+  const T = TLS(), li = tlLevel(T.rows), cap = li < 0 ? ['Personalizado', 'Combinación propia de los ajustes avanzados.'] : [TL_LEVELS[li][0], TL_LEVELS[li][1]]
+  const dots = TL_LEVELS.map(([n], i) => `<button type="button" role="radio" aria-checked="${i === li}" aria-label="${n}" data-tip="${n}" class="tl-dot${i === li ? ' tl-cur' : i < li ? ' tl-past' : ''}" data-act="tl-level" data-i="${i}"><i></i></button>`).join('')
+  const rows = TL_ROWS.map(([k, name, hasC]) => {
+    const r = T.rows[k], fixed = k === 'comments', d = `data-k="${k}"`
+    const eye = `<button type="button" class="tl-eye" ${fixed ? 'disabled aria-label="Comentarios: el texto del asistente siempre es visible"' : `aria-pressed="${!!r.v}" aria-label="${r.v ? 'Ocultar' : 'Mostrar'} ${name}" data-act="tl-vis" ${d}`}>${ic(r.v ? 'eye' : 'eyeOff', 16)}</button>`
+    const dash = '<i class="tl-dash"></i>'
+    const g = fixed ? '' : r.v ? tgl(r.g, 'tl-grp', d, 'Agrupar ' + name) : dash, c = !hasC ? '' : r.v ? tgl(r.c, 'tl-col', d, 'Contraer ' + name) : dash
+    return `<div class="tl-row${r.v ? '' : ' off'}">${eye}<span class="tl-n">${name}</span><span class="tl-c">${g}</span><span class="tl-c">${c}</span></div>`
+  }).join('')
+  return `<h3 class="sec2">Cronología</h3>
+    <div class="tx" style="padding:4px 0 0">Detalle de la cronología<small style="display:block;color:var(--muted);font-size:13px;margin-top:2px">Elige cuánta actividad aparece en la cronología. Los mensajes permanecen visibles.</small></div>
+    <div class="tl-sl" role="radiogroup" aria-label="Detalle de la cronología" style="--tl-fill:${li < 0 ? 0 : li / 4}">${dots}</div>
+    <div class="tl-cap"><b>${cap[0]}:</b> <span style="color:var(--muted)">${cap[1]}</span></div>
+    <div class="tl-hd"><button type="button" class="tl-adv-t" aria-expanded="${T.adv}" data-act="tl-adv">Avanzado ${ic(T.adv ? 'chevD' : 'chevR', 11)}</button><span style="flex:1"></span><span class="tl-c">Grupo</span><span class="tl-c">Colapso</span></div>
+    ${T.adv ? `<div class="tl-adv">${rows}</div>` : ''}
+    <div class="tl-after">${SRow('Plegar mensajes largos', 'Contrae tus mensajes largos tras un botón «Mostrar más».', tgl(T.fold, 'tl-fold', '', 'Plegar mensajes largos'))}${SRow('Ajustar bloques de código al ancho', 'Divide las líneas largas de los bloques de código en lugar de desplazarlas horizontalmente.', tgl(T.wrap, 'tl-wrap', '', 'Ajustar bloques de código al ancho'))}</div>`
+}
+function tlApply() { document.body.classList.toggle('tl-wrap', !!TLS().wrap); paintOverlay(); renderConv({}); measureUserText() }
+const TL_ACTS = {
+  'tl-level': el => { const t = TL_LEVELS[+el.dataset.i][2], rows = TLR(); for (const [k] of TL_ROWS) if (k !== 'comments') rows[k] = t[k].v ? { ...t[k] } : { ...rows[k], v: 0 }; tlApply() },
+  'tl-vis': el => { const r = TLR()[el.dataset.k]; r.v = r.v ? 0 : 1; tlApply() },
+  'tl-grp': el => { const r = TLR()[el.dataset.k]; r.g = r.g ? 0 : 1; tlApply() },
+  'tl-col': el => { const r = TLR()[el.dataset.k]; r.c = r.c ? 0 : 1; tlApply() },
+  'tl-adv': () => { TLS().adv = !TLS().adv; paintOverlay() },
+  'tl-fold': () => { TLS().fold = !TLS().fold; tlApply() },
+  'tl-wrap': () => { TLS().wrap = !TLS().wrap; tlApply() }
+}
 function activityItems(blocks, waitingId) {
-  const items = []; let group
+  /* Mismas reglas que src/tool-activity.ts: nada se agrupa a través de otro evento, esté visible u oculto. */
+  const items = [], T = TLR(); let group, reasoning
+  const ends = () => { group = undefined; reasoning = undefined }
   for (const b of blocks) {
     if (b.k === 'tool') {
       if (b.id === waitingId) continue
-      if (!succeeded(b.status)) { group = undefined; items.push({ kind: 'call', b }) }
-      else if (group) group.push(b)
-      else items.push({ kind: 'group', calls: group = [b] })
-    } else if (b.text || b.k === 'denied') { group = undefined; items.push({ kind: 'block', b }) }
+      /* Siempre visibles: operaciones con error, bloqueadas, canceladas, interrumpidas o sin resultado. */
+      if (!succeeded(b.status)) { ends(); items.push({ kind: 'call', b }); continue }
+      const r = T[tlCat(b)]
+      if (!r.v) { ends(); continue }
+      reasoning = undefined
+      if (r.g && group) group.push(b)
+      else { items.push({ kind: 'group', calls: group = [b] }); if (!r.g) group = undefined }
+    } else if (b.k === 'reasoning') {
+      const r = T.reasoning, prev = reasoning
+      ends()
+      if (!r.v) continue
+      if (r.g && prev) { prev.more = [...(prev.more ?? []), b]; reasoning = prev }
+      else { const it = { kind: 'block', b }; items.push(it); if (r.g) reasoning = it }
+    } else if (b.text || b.k === 'denied') { ends(); items.push({ kind: 'block', b }) }
   }
   return items
 }
@@ -2028,9 +2156,9 @@ function detailHTML(call, titled) {
 const lineBtn = (segs, state, open, key) => `<button class="ta-line" aria-expanded="${open}" data-act="tl" data-key="${key}">${segsHTML(segs)}${state ? `<span>· ${esc(state)}</span>` : ''}${ic(open ? 'chevD' : 'chevR', 11)}</button>`
 const ACT_SLOT = '<span id="act-host" style="display:contents"></span>'
 function groupHTML(calls, hosted) {
-  const single = calls.length === 1 ? calls[0] : undefined, key = single ? single.id : 'g' + calls[0].id, open = S.open.has(key)
+  const single = calls.length === 1 ? calls[0] : undefined, key = single ? single.id : 'g' + calls[0].id, flat = c => tlCat(c) !== 'other' && !TLR()[tlCat(c)].c, open = isOpen(key, calls.every(flat))
   let content = ''
-  if (open) content = !single ? `<div class="ta-box">${calls.map(c => `<div class="ta-row">${lineBtn(callSegs(c), undefined, S.open.has(c.id), c.id)}${S.open.has(c.id) ? detailHTML(c, false) : ''}</div>`).join('')}</div>`
+  if (open) content = !single ? `<div class="ta-box">${calls.map(c => `<div class="ta-row">${lineBtn(callSegs(c), undefined, isOpen(c.id, flat(c)), c.id)}${isOpen(c.id, flat(c)) ? detailHTML(c, false) : ''}</div>`).join('')}</div>`
     : single.name === 'powershell' ? `<div class="ta-box">${detailHTML(single, true)}</div>` : detailHTML(single, false)
   return `<div>${hosted ? ACT_SLOT : lineBtn(groupSegs(calls), undefined, open, key)}${content}</div>`
 }
@@ -2046,7 +2174,7 @@ function pendingFileHTML(a) {
 /* ---------- Razonamiento, denegadas y avisos ---------- */
 const BULB = r => `<svg class="exec-bulb" data-receiving="${r}" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><path d="M6 11v-.7c0-.7-.4-1.1-.9-1.6A4 4 0 1 1 11 8.7c-.6.5-1 1-1 1.6v.7M6 11h4m-3 2h2"/></svg>`
 function reasoningHTML(key, b, receiving) {
-  const open = S.open.has(key), secs = b.ms === undefined ? undefined : b.ms / 1000
+  const open = isOpen(key, !TLR().reasoning.c), secs = b.ms === undefined ? undefined : b.ms / 1000
   const dur = secs === undefined ? '' : new Intl.NumberFormat('es', { style: 'unit', unit: 'second', unitDisplay: 'short', maximumFractionDigits: 1 }).format(secs)
   return `<div class="exec-reasoning"><button type="button" class="exec-reasoning-toggle" aria-expanded="${open}" data-act="rz" data-key="${key}">${BULB(receiving)}Razonamiento${secs !== undefined ? `<time class="exec-reasoning-duration" datetime="PT${secs}S">${dur}</time>` : ''}${ic(open ? 'chevD' : 'chevR', 11)}</button>${open ? `<div class="exec-reasoning-text">${mdLive(b.text, key + '-rz')}</div>` : ''}</div>`
 }
@@ -2350,14 +2478,14 @@ function convoHTML(c) {
     let parts = []
     if (legacy) parts = blocks.map((b, bi) => legacyBlockHTML(b, m.id + ':' + bi))
     else {
-      const items = kind === 'code' ? activityItems(blocks, run?.approval?.callId) : blocks.filter(b => b.text || b.k === 'denied').map(b => ({ kind: 'block', b }))
+      const items = activityItems(kind === 'code' ? blocks : blocks.filter(b => b.k !== 'tool'), run?.approval?.callId)
       if (!items.length) return
       items.forEach(it => {
         if (it.kind === 'group') parts.push(groupHTML(it.calls, inHeader && ('g' + it.calls[0].id === hostKey || it.calls[0].id === hostKey) && it.calls.some(t => t.status === 'running')))
         else if (it.kind === 'call') parts.push(callHTML(it.b, inHeader && it.b.status === 'running'))
         else {
           const b = it.b, key = m.id + ':' + blocks.indexOf(b)
-          parts.push(b.k === 'denied' ? deniedHTML(key, b) : b.k === 'reasoning' ? reasoningHTML(key, b, streaming && !!b.receiving && run.phase === 'reasoning') : mdLive(b.text, key))
+          parts.push(b.k === 'denied' ? deniedHTML(key, b) : b.k === 'reasoning' ? reasoningHTML(key, it.more ? { ...b, text: [b, ...it.more].map(x => x.text).join('\n\n'), ms: [b, ...it.more].some(x => x.ms === undefined) ? undefined : [b, ...it.more].reduce((n, x) => n + x.ms, 0) } : b, streaming && !!b.receiving && run.phase === 'reasoning') : mdLive(b.text, key))
         }
       })
     }
@@ -2371,6 +2499,7 @@ function convoHTML(c) {
   else if (a) out.push(`<div class="perm">${ic('lock', 16)}<span class="sp">CAS quiere usar <b>${esc(a.tool)}</b> <span class="gray" style="color:var(--muted)">${esc(a.scope ?? '')}</span></span><button class="btn" data-act="perm-deny">Denegar</button><button class="btn dark" data-act="perm-allow">Permitir</button></div>`)
   if (c.error) out.push(`<div class="empty" role="alert">${esc(c.error)}</div>`)
   if (c.exec) out.push(execStatusHTML(c.exec))
+  if (inHeader && !hostKey) out.push(ACT_SLOT)  /* el indicador sigue visible aunque la categoría en ejecución esté oculta */
   if (indicator && !inHeader) out.push(ACT_SLOT.replace('id="act-host"', 'id="act-host" data-key=""'))
   let html = out.join('')
   if (inHeader) html = html.replace('id="act-host" style="display:contents"', `id="act-host" data-key="${hostKey}" style="display:contents"`)
@@ -3653,7 +3782,7 @@ function settingsBody(cur) {
     'Tu CAS': `<h3>Tu CAS</h3>${SRow('Instrucciones personales', 'Preferencias para tus chats', '<span></span>')}<textarea class="input" data-pref="instr" data-fid="pf-instr" placeholder="Ej.: responde de forma concisa y con ejemplos…">${esc(P.instr)}</textarea>${STg('memory', 'Memoria', 'Recordar detalles de tus chats')}${SRow('Borrar memoria', '', '<button class="btn danger" data-act="simtoast" data-t="Memoria borrada">Borrar</button>')}`,
     Capacidades: capsHTML(),
     Proveedores: providersHTML(),
-    General: `<h3>General</h3>${SRow('Modelo predeterminado', '', modelSelectHTML('default', 'dd model-select'))}`,
+    General: `<h3>General</h3>${SRow('Modelo predeterminado', '', modelSelectHTML('default', 'dd model-select'))}${tlHTML()}`,
     Notificaciones: `<h3>Notificaciones</h3>${STg('notif', 'Notificaciones de escritorio', 'Avisar cuando una respuesta termine')}${STg('sound', 'Sonidos')}${SRow('Probar notificación', '', '<button class="btn" data-act="simtoast" data-t="Notificación de prueba">Enviar prueba</button>')}`,
     Privacidad: `<h3>Privacidad</h3>${STg('trainData', 'Ayudar a mejorar Chris Agent Studio', 'Permitir el uso de tus chats para entrenamiento')}${STg('location', 'Metadatos de ubicación')}${SRow('Exportar datos', '', '<button class="btn" data-act="simtoast" data-t="Exportación solicitada">Exportar</button>')}${SRow('Eliminar todos los chats', '', '<button class="btn danger" data-act="delchats">Eliminar</button>')}`,
     Plugins: `<h3>Plugins</h3>${S.plugins.map(x => SRow(esc(x.name), esc(x.desc), tgl(x.on, 'plugtoggle', `data-id="${x.id}"`))).join('')}`,
@@ -4340,6 +4469,7 @@ Object.assign(actions, {
     if (!S.profileAvatar) return pick()
     openMenu(el, [{ label: 'Cambiar foto', icon: 'pen', onClick: pick }, { label: 'Quitar foto', icon: 'trash', onClick: () => { S.profileAvatar = null; render(); paintOverlay() } }], 180)
   },
+  ...TL_ACTS,
   preft: el => { S.prefs[el.dataset.k] = !S.prefs[el.dataset.k]; if (el.dataset.k === 'greet') render(); paintOverlay() },
   prefdd: el => { const k = el.dataset.k; openMenu(el, DDOPTS[k].map(o => ({ label: o, checked: o === S.prefs[k], onClick: () => { S.prefs[k] = o; applyPrefs(k); paintOverlay() } })), 230) },
   settheme: el => set({ theme: el.dataset.v }),

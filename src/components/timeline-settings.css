@@ -1,0 +1,21 @@
+/* E5.1.4: Configuración → General → Cronología. Trasladado del Experimento 02 del prototipo. */
+.tl-sl{position:relative;display:flex;justify-content:space-between;align-items:center;height:28px;margin:8px 0 4px}
+.tl-sl::before{content:'';position:absolute;left:11px;right:11px;top:50%;height:2px;margin-top:-1px;background:var(--bd);border-radius:1px}
+.tl-sl::after{content:'';position:absolute;left:11px;top:50%;height:2px;margin-top:-1px;width:calc((100% - 22px) * var(--tl-fill,0));background:var(--blue);border-radius:1px}
+.tl-dot{position:relative;z-index:1;width:22px;height:22px;display:grid;place-items:center;border-radius:50%}
+.tl-dot i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:10px;height:10px;margin:0;border-radius:50%;background:var(--faint)}
+.tl-dot.tl-past i{background:var(--blue)}
+.tl-dot.tl-cur i{width:16px;height:16px;background:var(--comp);border:2px solid var(--blue);box-sizing:border-box}
+.tl-dot:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.tl-cap{margin:10px 0 18px;line-height:1.45}.tl-cap b{font-weight:600}
+.tl-hd{display:flex;align-items:center;gap:12px;padding:0 14px 8px 0;color:var(--muted)}
+.tl-adv-t{display:inline-flex;align-items:center;gap:8px;color:var(--fg);font-weight:600}.tl-adv-t svg{color:var(--muted)}
+.tl-adv{border:1px solid var(--bd2);border-radius:12px;background:var(--input);overflow:hidden}
+.tl-row{display:flex;align-items:center;gap:12px;height:44px;padding:0 14px 0 8px;border-top:1px solid var(--bd2)}.tl-row:first-child{border-top:0}
+.tl-n{flex:1;min-width:0}.tl-row.off .tl-n{color:var(--muted)}
+.tl-c{width:84px;flex:none;display:flex;justify-content:center;align-items:center}
+.tl-hd .tl-c{color:var(--muted)}
+.tl-eye{width:28px;height:28px;flex:none;display:grid;place-items:center;border:1px solid var(--bd);border-radius:8px;background:var(--comp);color:var(--fg)}
+.tl-row.off .tl-eye{color:var(--muted)}.tl-eye:disabled{cursor:default;opacity:.7}
+.tl-dash{width:22px;border-top:1px solid var(--faint)}
+.tl-after{margin-top:6px}

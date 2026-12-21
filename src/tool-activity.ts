@@ -4,6 +4,7 @@
  */
 import type { AssistantBlock, ChatMessage } from './chat-contract'
 import type { ToolRecord, ToolStatus } from './execution-model'
+import { categoryOf, classicTimeline, type TimelinePrefs } from './timeline'
 
 export type ToolBlock = Extract<AssistantBlock, { kind: 'tool' }>
 export const callKey = (call: Pick<ToolBlock, 'entry' | 'tool'>) => call.entry + ':' + call.tool.id
@@ -73,8 +74,10 @@ export function groupSegments(tools: ToolRecord[]): Segment[] {
   return [{ text: capital(parts.join(', ')) }]
 }
 
+export type ReasoningBlock = Extract<AssistantBlock, { kind: 'reasoning' }>
 export type ActivityItem =
-  | { kind: 'block'; key: string; block: Exclude<AssistantBlock, ToolBlock> }
+  /** `more` are the reasoning blocks that followed this one and are shown as one with it. */
+  | { kind: 'block'; key: string; block: Exclude<AssistantBlock, ToolBlock>; more?: ReasoningBlock[] }
   /** Consecutive calls that succeeded or are running. */
   | { kind: 'group'; key: string; calls: ToolBlock[] }
   /** A call that did not succeed keeps a line of its own, with its state. */
@@ -82,23 +85,40 @@ export type ActivityItem =
 
 /**
  * What each message shows, in order. Calls that follow one another form a group even across answers of the model, placed
- * where the first one is; text, reasoning and the other records end it. `waiting` is the call whose authorization is
- * on screen: its card already shows it.
+ * where the first one is; whatever else happens between them ends it, shown or not: text, reasoning, a call of another
+ * kind, a notice. `waiting` is the call whose authorization is on screen: its card already shows it, and it is an event that ends the group. `timeline` says what
+ * is shown and grouped (E5.1.4); a call that did not succeed, a denied operation and the text are always shown.
+ * Without `tools` (Chat) the calls are not part of what is drawn.
  */
-export function activityItems(messages: readonly ChatMessage[], waiting?: string): ActivityItem[][] {
+export function activityItems(messages: readonly ChatMessage[], waiting?: string, timeline: TimelinePrefs = classicTimeline(), tools = true): ActivityItem[][] {
   let group: ToolBlock[] | undefined
+  let reasoning: Extract<ActivityItem, { kind: 'block' }> | undefined
+  const rows = timeline.rows
+  const ends = () => { group = undefined; reasoning = undefined }
   return messages.map(message => {
-    if (message.role !== 'assistant') { group = undefined; return [] }
+    if (message.role !== 'assistant') { ends(); return [] }
     const items: ActivityItem[] = []
     for (const block of message.blocks ?? []) {
       if (block.kind === 'tool') {
+        if (!tools) continue
         const key = callKey(block)
-        if (key === waiting) continue
-        if (!succeeded(block.tool.status)) { group = undefined; items.push({ kind: 'call', key, call: block }) }
-        else if (group) group.push(block)
-        else items.push({ kind: 'group', key, calls: group = [block] })
-      } else if (block.text || block.kind === 'denied') {
-        group = undefined
+        if (key === waiting) { ends(); continue }
+        const row = rows[categoryOf(block.tool.name)]
+        if (!succeeded(block.tool.status)) { ends(); items.push({ kind: 'call', key, call: block }) }
+        else if (!row.v) ends()
+        else if (row.g && group) { reasoning = undefined; group.push(block) }
+        else { reasoning = undefined; items.push({ kind: 'group', key, calls: group = [block] }); if (!row.g) group = undefined }
+      } else if (block.kind === 'reasoning') {
+        if (!block.text) continue
+        const row = rows.reasoning
+        const previous = reasoning
+        ends()
+        if (!row.v) continue
+        if (row.g && previous) { previous.more = [...previous.more ?? [], block]; reasoning = previous }
+        else { const item: Extract<ActivityItem, { kind: 'block' }> = { kind: 'block', key: block.kind + block.index, block }; items.push(item); if (row.g) reasoning = item }
+      } else if (block.kind === 'notice') ends()
+      else if (block.text || block.kind === 'denied') {
+        ends()
         items.push({ kind: 'block', key: block.kind + block.index, block })
       }
     }
