@@ -65,6 +65,8 @@ async function main() {
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') {
       response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }, { id: 'fixture-text' }] }))
+    } else if (request.url === '/api/experimental/model-recommendations') {
+      response.writeHead(404).end()
     } else if (request.url === '/api/show') {
       let body = ''
       for await (const chunk of request) body += chunk
@@ -934,6 +936,8 @@ async function main() {
     const sessionFile = repo.chatFile(id)!
     assert((await readFile(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile), 'utf8')).includes(value.text))
     const nativeSession = SessionManager.open(path.join(profile, 'pi-cas-v1', 'chat', 'sessions', sessionFile))
+    // Pi records the level that was really chosen (it used to record `medium` for every level).
+    assert.equal(nativeSession.getEntries().filter(entry => entry.type === 'thinking_level_change').at(-1)?.thinkingLevel, 'high')
     const assistant = nativeSession.getBranch().reverse().find(entry => entry.type === 'message' && entry.message.role === 'assistant')
     assert(assistant?.type === 'message' && assistant.message.role === 'assistant')
     const ordered = SessionManager.inMemory(profile)

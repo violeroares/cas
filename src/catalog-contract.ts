@@ -9,6 +9,8 @@ export interface CatalogModel {
   retired: boolean
   context?: number
   effectiveContext?: number
+  /** Where `effectiveContext` comes from: `observed` is what the server reported with the model loaded; `served` is what the server says it serves the model with. */
+  effectiveContextSource?: 'observed' | 'served'
   output?: number
   input?: string[]
   outputModes?: string[]

@@ -62,6 +62,7 @@ function figures() {
   }
   assert.deepEqual(contextCapacity({ provider: 'cas-1', context: 32_000 }), { tokens: 32_000, theoretical: true })
   assert.deepEqual(contextCapacity({ provider: 'cas-1', context: 32_000, effectiveContext: 4_096 }), { tokens: 4_096, theoretical: false, observed: true })
+  assert.deepEqual(contextCapacity({ provider: 'cas-1', context: 32_000, effectiveContext: 8_192, effectiveContextSource: 'served' }), { tokens: 8_192, theoretical: false, served: true })
   assert.deepEqual(contextCapacity({ provider: 'anthropic', context: 200_000 }), { tokens: 200_000, theoretical: false })
   // A router declares a maximum, not the window of whatever ends up answering; a variant of a model is not a router.
   for (const modelId of ['auto', 'openrouter/auto', 'openrouter/free', 'vendor/nuevo-router']) {
@@ -174,6 +175,7 @@ async function capacities(base: string) {
     if (url === '/api/v1/models') return json({ models: [{ type: 'llm', key: 'estudio', max_context_length: 131_072,
       loaded_instances: server.loaded.estudio ? [{ id: 'estudio', config: { context_length: server.loaded.estudio } }] : [] }] })
     if (url === '/v1/models') return json({ data: Object.keys(trained).map(id => ({ id })) }, server.listStatus)
+    if (url === '/api/experimental/model-recommendations') return json({}, 404)
     if (url === '/api/show') return json({ capabilities: ['completion'], model_info: { 'general.architecture': 'x', 'x.context_length': trained[JSON.parse(input).model] } })
     if (url === '/api/ps') {
       server.psCalls++
@@ -363,6 +365,7 @@ async function main() {
     const requests: any[] = []
     const server = createServer(async (request, response) => {
       if (request.url === '/v1/models') return void response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }] }))
+      if (request.url === '/api/experimental/model-recommendations') return void response.writeHead(404).end()
       if (request.url === '/api/show') return void response.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: { 'general.architecture': 'x', 'x.context_length': 32000 } }))
       if (request.url === '/api/ps') return void response.end(JSON.stringify({ models: [] }))
       let input = ''

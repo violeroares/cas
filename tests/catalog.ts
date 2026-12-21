@@ -36,6 +36,9 @@ async function main() {
     }
     res.setHeader('Content-Type', 'application/json')
     if (req.url === '/v1/models') res.end(JSON.stringify({ data: ids.map(id => ({ id })) }))
+    else if (req.url === '/api/experimental/model-recommendations') res.end(JSON.stringify({ recommendations: [
+      { model: 'test-model', max_output_tokens: 16384 }, { model: 'fixed-model', max_output_tokens: 0 }, { model: 'undocumented-model', max_output_tokens: '9' }, { max_output_tokens: 5 },
+    ] }))
     else if (req.url === '/api/ps') res.end(JSON.stringify({ models: [{ name: 'test-model', context_length: 4096 }] }))
     else if (req.url === '/api/show' && req.method === 'POST') {
       let body = ''
@@ -43,13 +46,13 @@ async function main() {
       req.on('end', () => {
         const model = JSON.parse(body).model
         if (model === 'fixed-model') {
-          res.end(JSON.stringify({ capabilities: ['completion'], thinking: { values: [false], default: false } }))
+          res.end(JSON.stringify({ capabilities: ['completion'], thinking: { values: [false], default: false }, serving_context_length: 8192 }))
           return
         }
         if (model !== 'test-model') { res.writeHead(404).end(); return }
         res.end(JSON.stringify({
           capabilities: ['completion', 'vision', 'thinking', 'tools'],
-          thinking: { values: ['low', 'medium', 'high'], default: 'medium' },
+          thinking: { values: ['low', 'medium', 'high'], default: 'medium' }, serving_context_length: 131072,
           model_info: { 'general.architecture': 'fixture', 'fixture.context_length': 32768 },
         }))
       })
@@ -162,6 +165,14 @@ async function main() {
     const model = result.models.find(m => m.provider === provider.id && m.modelId === 'test-model')!
     assert.equal(model.context, 32768)
     assert.equal(model.effectiveContext, 4096)
+    // The loaded capacity Ollama reports wins over what it says it serves with; the output limit is the recommended one, only when it is valid.
+    assert.equal(model.effectiveContextSource, 'observed')
+    assert.equal(model.output, 16384)
+    const unloaded = result.models.find(m => m.provider === provider.id && m.modelId === 'fixed-model')!
+    assert.equal(unloaded.effectiveContext, 8192)
+    assert.equal(unloaded.effectiveContextSource, 'served')
+    assert.equal(unloaded.output, undefined)
+    assert.equal(result.models.find(m => m.modelId === 'undocumented-model')?.output, undefined)
     assert.equal(model.modelTools, true)
     assert.equal(model.tools, undefined)
     assert.equal(model.reasoning, true)
