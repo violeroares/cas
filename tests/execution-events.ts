@@ -278,7 +278,7 @@ async function main() {
     const fromTodo = deltas.length
     calls = [
       { name: 'todo', args: { action: 'set', title: 'Fixture plan', items: [{ text: 'One', status: 'in_progress' }, { text: 'Two', status: 'in_progress' }] } },
-      { name: 'todo', args: { action: 'set', title: 'Fixture plan', items: [{ id: 1, text: 'One', status: 'completed' }] } },
+      { name: 'todo', args: { action: 'set', title: 'Fixture plan', items: [{ text: 'One', status: 'completed' }] } },
       { name: 'read', args: { path: 'nuevo.txt' } },
     ]
     const taskReply = await service.code.request({ action: 'send', id: todoId, model, effort: 'high', text: 'Plan fixture', scope: { ...scope, mode: 'Manual' } })

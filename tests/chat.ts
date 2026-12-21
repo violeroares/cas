@@ -2353,7 +2353,7 @@ async function main() {
     hold = false
     assert.equal(taskUI, true)
     fixtureCalls = [{ name: 'todo', args: { action: 'set', title: 'Fixture task list', items: [
-      { id: 1, text: 'First task', status: 'completed' }, { id: 2, text: 'Second task', status: 'completed' }, { id: 3, text: 'Third task', status: 'pending' },
+      { text: 'First task', status: 'completed' }, { text: 'Second task', status: 'completed' }, { text: 'Third task', status: 'pending' },
     ] } }]
     const taskSuccess = await window.webContents.executeJavaScript(`(async () => {
       const box = document.querySelector('textarea[aria-label=Mensaje]')
