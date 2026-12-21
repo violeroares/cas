@@ -27,12 +27,20 @@ export function updateTodo(previous: TodoState, input: TodoUpdate): TodoState {
   if (input.action !== 'set' || !validText(input.title) || !Array.isArray(input.items) || !input.items.length || input.items.length > TODO_LIMIT) throw Error('Provide a title and a nonempty bounded list, or use clear.')
   const existing = new Map(previous.items.map(item => [item.id, item]))
   const drop = new Set(input.drop ?? [])
-  if (drop.size !== (input.drop?.length ?? 0) || [...drop].some(id => !existing.has(id))) throw Error('drop must contain unique existing IDs.')
+  if (drop.size !== (input.drop?.length ?? 0)) throw Error('Duplicate IDs in drop. Include each removed task ID only once.')
+  for (const id of drop) {
+    if (!existing.has(id)) throw Error(`ID ${id} in drop is not in the current list. Remove it from drop; only existing IDs can be dropped.`)
+  }
   const explicit = new Set<number>()
   for (const item of input.items) {
     if (!item || !validText(item.text) || !validStatus(item.status)) throw Error('Invalid task text or status.')
     if (item.id !== undefined) {
-      if (!existing.has(item.id) || drop.has(item.id) || explicit.has(item.id)) throw Error('Task IDs must be unique, existing and not dropped.')
+      if (!existing.has(item.id)) {
+        if (positive(item.id) && item.id < previous.nextId) throw Error(`Task ID ${item.id} was removed. Omit id to add it as a new task.`)
+        throw Error(`Unknown task ID ${item.id}. Omit id for new tasks; the tool assigns it. For existing tasks, use an ID returned by the tool.`)
+      }
+      if (drop.has(item.id)) throw Error(`Task ID ${item.id} is in drop. Remove it from drop to keep the task, or omit the task from items to remove it.`)
+      if (explicit.has(item.id)) throw Error(`Duplicate task ID ${item.id}. Include each existing ID only once; omit id for new tasks.`)
       explicit.add(item.id)
     }
   }
