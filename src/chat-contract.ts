@@ -55,9 +55,22 @@ export const chatPermissionMode = (mode: unknown): ChatPermissionMode => mode ==
 export type ChatTitleSource = 'provisional' | 'generated' | 'manual'
 export interface ChatTitle { title: string; titleSource: ChatTitleSource }
 export const MAX_CHAT_TITLE_CHARS = 120
+export const PROVISIONAL_TITLE_CHARS = 45
+/**
+ * The title a conversation has until Pi writes the real one (or for good if that never happens, as in a response that was stopped): the start of the
+ * message in one line, with no Markdown or list marks, cut between words at about 45 characters. It asks nothing of any model.
+ */
 export function provisionalChatTitle(text: string): string {
-  const normalized = text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()
-  return normalized.length > 80 ? normalized.slice(0, 77).trimEnd() + '…' : normalized || 'Chat con adjuntos'
+  const line = text.replace(/```[^\n]*/g, '\n').split(/\r?\n/).map(part => part.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).find(part => /[\p{L}\p{N}]/u.test(part)) ?? ''
+  const plain = line
+    .replace(/^(?:[#>]+|[-*+•]|\d+[.)])\s+/u, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ').trim().replace(/[\s.:;,\-–—]+$/u, '')
+  if (!plain) return 'Chat con adjuntos'
+  if (plain.length <= PROVISIONAL_TITLE_CHARS) return plain
+  const cut = plain.slice(0, PROVISIONAL_TITLE_CHARS + 1)
+  const end = cut.lastIndexOf(' ')
+  // A first word longer than the limit stays whole: a word is never cut.
+  return (end > 0 ? cut.slice(0, end) : plain.split(' ')[0]).replace(/[\s.:;,\-–—]+$/u, '')
 }
 
 export type ChatRequest =
@@ -71,7 +84,8 @@ export type ChatRequest =
   /** The user changed the permission mode of a running Code session: the pending authorization is decided again. It never accepts by itself. */
   | { action: 'mode'; id: string; mode: CodePermissionMode }
   | { action: 'select'; id: string; response: string; target: string }
-  | ({ action: 'retry'; id: string; response: string; scope?: AgentScope } & InferenceSelection)
+  /** Exactly one of `response` (an answer with text, which gets another alternative) and `user` (a message whose turn failed or was stopped without text). */
+  | ({ action: 'retry'; id: string; response?: string; user?: string; scope?: AgentScope } & InferenceSelection)
   | ({ action: 'send'; id: string; text: string; uploads?: ChatUpload[]; scope?: AgentScope } & InferenceSelection)
 
 export interface ToolResult { text: string; isError: boolean; truncated: boolean; images: number
@@ -80,6 +94,8 @@ export interface ToolResult { text: string; isError: boolean; truncated: boolean
 export interface FileCopy { copy?: string; copyCut?: boolean }
 export interface ChatReply {
   result?: ToolResult
+  /** Only for `send`: whether Pi kept the message of the user. Absent when it could not be determined, which the renderer settles against the saved history. */
+  persisted?: boolean
   messages?: ChatMessage[]
   title?: ChatTitle
   error?: string

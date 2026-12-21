@@ -668,6 +668,8 @@ body.tl-wrap .md .md-code pre code{white-space:pre-wrap}
   font-size: 12px;
 }
 .exec-status time { font-variant-numeric: tabular-nums; }
+.exec-status .ib { width: 22px; height: 22px; margin: -3px 0 -3px -2px; }
+.exec-status .ib[aria-disabled=true] { opacity: .45; cursor: default; }
 .exec-mark { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .exec-mark[data-active=true], .exec-bulb[data-receiving=true] { animation: exec-pulse 1.4s ease-in-out infinite; }
 .exec-status[data-phase=completed] .exec-mark { color: var(--green); }
@@ -874,6 +876,17 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .shint{display:flex;gap:18px;padding:12px 20px;border-top:1px solid var(--bd2);font-size:12.5px;color:var(--muted);align-items:center}.shint kbd{font-family:inherit;border:1px solid var(--bd);border-radius:4px;padding:0 5px;margin-left:5px;font-size:11.5px}.shint .r{margin-left:auto}
 .setm{width:min(1023px,100%);height:min(799px,100%);display:flex;flex-direction:column;overflow:hidden}.setm .hd{height:51px;flex:none;display:flex;align-items:center;padding:0 12px 0 20px;font-weight:600;font-size:15px}.setm .hd span{flex:1}.setm .bd{flex:1;display:flex;min-height:0;border-top:1px solid var(--bd2)}
 .snav{width:237px;flex:none;border-right:1px solid var(--bd2);display:flex;flex-direction:column;padding:12px 10px;overflow:auto}.snav .srch{display:flex;align-items:center;gap:8px;height:34px;background:var(--input);border-radius:8px;padding:0 10px;margin-bottom:8px;color:var(--muted)}.snav .srch input{flex:1;color:var(--fg)}.snav hr{border:0;border-top:1px solid var(--bd2);margin:8px 6px}.snav .row{height:34px;font-size:14px;gap:10px}
+.sres-menu{position:fixed;background:var(--menu);border-radius:14px;box-shadow:var(--shadow);padding:6px;z-index:400;max-height:min(420px,calc(100vh - 24px));overflow:auto;animation:pop .1s}
+.sres-menu .sres-row{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:0 10px;border-radius:9px;color:var(--fg);font-size:14px;text-align:left;cursor:pointer}
+.sres-menu .sres-row.on{background:var(--hover)}
+.sres-menu .sres-row>svg{flex:none;color:var(--fg)}
+.sres-menu .sres-row.opt{padding-left:36px}
+.sres-menu .sres-row .sres-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sres-menu .sres-row mark{background:none;color:var(--blue)}
+.sres-menu .sres-more{display:block;width:100%;min-height:34px;line-height:34px;padding:0 10px 0 36px;color:var(--muted);font-size:14px;text-align:left;cursor:pointer}
+.sres-menu .sres-none{display:grid;place-items:center;min-height:132px;padding:0 16px;color:var(--fg);font-size:15px;font-weight:600;text-align:center}
+.scont .sres-flash{background:#fff3cf;border-radius:8px;box-shadow:0 0 0 6px #fff3cf}
+[data-theme=dark] .scont .sres-flash{background:rgba(255,196,0,.2);box-shadow:0 0 0 6px rgba(255,196,0,.2)}
 .scont{flex:1;overflow:auto;padding:20px 22px 24px}.scont h3{font-size:15px;font-weight:600;margin:0 0 6px}.scont h3.sec2{margin-top:34px}.setrow{display:flex;align-items:center;gap:16px;min-height:50px;border-bottom:1px solid var(--bd2);padding:10px 0}.setrow .tx{flex:1;min-width:0}.setrow .tx small{display:block;color:var(--muted);font-size:13px;margin-top:2px;line-height:1.4}.setrow:last-child{border-bottom:0}
 .dd{display:flex;align-items:center;gap:6px;color:var(--muted);height:32px;padding:0 8px;border-radius:8px}.dd:hover{background:var(--hover);color:var(--fg)}.tg{width:42px;height:24px;border-radius:999px;background:#c8c8c8;position:relative;flex:none;transition:background .15s}.tg.on{background:var(--toggle)}.tg::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}.tg.on::after{transform:translateX(18px)}
 .seg3{display:inline-flex;background:var(--track);border-radius:9px;padding:2px}.seg3 button{width:34px;height:28px;display:grid;place-items:center;border-radius:7px}.seg3 button.on{background:var(--comp);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.08)}[data-theme=dark] .seg3 button.on{background:#4a4a4a}
@@ -1531,10 +1544,12 @@ function sidebarHTML() {
   const mine = CONVS.filter(c => c.kind === (code ? 'code' : 'chat') && !c.archived && !c.pinned).sort((a, b) => b.updated - a.updated)
   const pinnedConvs = CONVS.filter(c => c.kind === (code ? 'code' : 'chat') && !c.archived && c.pinned).sort((a, b) => b.updated - a.updated)
   const groups = code ? [...mine.reduce((m, c) => m.set(c.env ?? 'Sin proyecto', [...(m.get(c.env ?? 'Sin proyecto') ?? []), c]), new Map())] : []
+  // Las sesiones sin proyecto ni carpeta se agrupan como «Sin carpeta»; el entorno guardado sigue siendo «Sin proyecto».
+  const groupName = env => env === 'Sin proyecto' ? 'Sin carpeta' : env
   const groupHTML = ([env, cs]) => `<div class="sgroup${S.collapsed['g' + env] ? '' : ' open'}"><div class="sec grp">
-      <button class="glabel" aria-expanded="${!S.collapsed['g' + env]}" title="${esc(env)}" data-act="group" data-k="g${esc(env)}"><span class="gname">${esc(env)}</span>${ic(S.collapsed['g' + env] ? 'chevR' : 'chevD', 13)}</button>
-      <button class="ib more" aria-label="Opciones de ${esc(env)}" data-tip="Opciones" data-tipr="" data-act="groupmenu">${ic('filter', 17)}</button>
-      <button class="ib more" aria-label="Nueva sesión en ${esc(env)}" data-tip="Nueva sesión" data-tipr="" data-act="newingroup" data-env="${esc(env)}">${ic('plus', 17)}</button></div>
+      <button class="glabel" aria-expanded="${!S.collapsed['g' + env]}" title="${esc(groupName(env))}" data-act="group" data-k="g${esc(env)}"><span class="gname">${esc(groupName(env))}</span>${ic(S.collapsed['g' + env] ? 'chevR' : 'chevD', 13)}</button>
+      <button class="ib more" aria-label="Opciones de ${esc(groupName(env))}" data-tip="Opciones" data-tipr="" data-act="groupmenu">${ic('filter', 17)}</button>
+      <button class="ib more" aria-label="Nueva sesión en ${esc(groupName(env))}" data-tip="Nueva sesión" data-tipr="" data-act="newingroup" data-env="${esc(env)}">${ic('plus', 17)}</button></div>
       ${S.collapsed['g' + env] ? '' : cs.map(c => itemHTML(c, { sm: true, indent: true })).join('')}</div>`
   const pinnedProjects = PROJECTS.filter(p => p.pinned)
   return `${narrow && S.drawerOpen ? '<div class="scrim" data-act="scrim"></div>' : ''}
@@ -2308,7 +2323,7 @@ function replyHTML(c) {
   const code = c.kind === 'code', legacy = !!c.legacy, run = RUNS.get(c.id)
   const modelBtn = modelSelectHTML(c.id, 'model-select')
   const foot = code
-    ? `<span class="fl"><span class="fl code-foot">${fselBtn(c.workspaceId ? 'cube' : 'folder', c.env ?? 'proyecto', c.folder, 'foldermenu')}${fselBtn('laptop', c.where ?? 'Local', undefined, 'wheremenuc')}${c.branch ? fselBtn('branch', c.branch, undefined, 'branchmenu') : ''}</span></span><span class="r">${modelBtn}${modeChip(c)}${ctxHTML()}</span>`
+    ? `<span class="fl"><span class="fl code-foot">${fselBtn(c.workspaceId ? 'cube' : 'folder', !c.workspaceId && !c.folder && (!c.env || c.env === 'Sin proyecto') ? 'Sin carpeta' : c.env ?? 'proyecto', c.folder, 'foldermenu')}${fselBtn('laptop', c.where ?? 'Local', undefined, 'wheremenuc')}${c.branch ? fselBtn('branch', c.branch, undefined, 'branchmenu') : ''}</span></span><span class="r">${modelBtn}${modeChip(c)}${ctxHTML()}</span>`
     : `<span>${legacy ? 'Respuestas simuladas' : 'CAS es una IA y puede cometer errores'}</span><span class="r">${modelBtn}${legacy ? `<span class="m" style="color:var(--muted)">${c.perm === 'Manual' ? 'Manual' : c.perm ?? 'Automático'}</span>` : `<button class="sel plain${S.menu?.chatMode ? ' open' : ''}" aria-haspopup="menu" aria-expanded="false" data-act="chatmode">${esc(c.perm === 'Manual' ? 'Manual' : 'Automático')}</button>`}</span>`
   return `${c.archived && code ? `<div class="archived-bar"><span>Esta sesión está archivada.</span><button class="btn" data-act="unarchive">Desarchivar</button></div>` : composerHTML(c)}<div class="foot">${foot}</div>`
 }
@@ -2443,7 +2458,9 @@ function actAttach() {
 const EXEC_LABEL = { cancelled: 'Respuesta detenida.', error: 'Error de ejecución' }
 function execStatusHTML(x) {
   const s = Math.floor(Math.max(0, x.finishedAt - x.startedAt) / 1000)
-  return `<div class="exec-status" data-phase="${x.phase}"><span class="exec-mark" data-active="false" aria-hidden="true"></span><span role="status">${EXEC_LABEL[x.phase]}</span><time datetime="PT${s}S" aria-label="${s} segundos transcurridos">${mmss(s)}</time></div>`
+  const retry = x.phase === 'error' || x.phase === 'cancelled'
+    ? `<button class="ib" data-tip="${x.blocked ? 'Hubo cambios: continuá con un mensaje nuevo' : 'Reintentar'}" aria-label="Reintentar"${x.blocked ? ' aria-disabled="true"' : ' data-act="retryfail"'}>${ic('retry', 14)}</button>` : ''
+  return `<div class="exec-status" data-phase="${x.phase}"><span class="exec-mark" data-active="false" aria-hidden="true"></span><span role="status">${EXEC_LABEL[x.phase]}</span><time datetime="PT${s}S" aria-label="${s} segundos transcurridos">${mmss(s)}</time>${retry}</div>`
 }
 const textOfMsg = m => blocksOf(m).filter(b => b.k === 'text').map(b => b.text).join('\n')
 function actsHTML(c, m, locked, live) {
@@ -2569,7 +2586,7 @@ const paintSidebarIfNeeded = () => {}
 function endRun(c, run, phase, error) {
   if (!run.active) return
   run.active = false; run.timers.forEach(clearTimeout); run.finishedAt = nowMs(); run.phase = phase
-  if (phase === 'cancelled' || phase === 'error') c.exec = { phase, startedAt: run.startedAt, finishedAt: run.finishedAt }
+  if (phase === 'cancelled' || phase === 'error') c.exec = { phase, startedAt: run.startedAt, finishedAt: run.finishedAt, blocked: !!run.msg && blocksOf(run.msg).some(b => b.k === 'tool' && /^(write|edit|powershell)$/.test(b.name)) }
   if (error) c.error = error
   c.updated = Date.now()
   if (run.clock.pausedAt !== undefined) run.clock = { ...run.clock, paused: (run.clock.paused ?? 0) + nowMs() - run.clock.pausedAt, pausedAt: undefined }
@@ -2589,7 +2606,23 @@ function requestApproval(c, run, a, then) {
   refreshRun(run, { force: true })
 }
 // Título provisional: igual que provisionalChatTitle (src/chat-contract.ts); Pi lo reemplaza luego por uno generado, que aquí no existe.
-const provisionalTitle = text => { const n = text.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim(); return n.length > 80 ? n.slice(0, 77).trimEnd() + '…' : n || 'Chat con adjuntos' }
+const PROVISIONAL_TITLE_CHARS = 45
+/**
+ * The title a conversation has until Pi writes the real one (or for good if that never happens, as in a response that was stopped): the start of the
+ * message in one line, with no Markdown or list marks, cut between words at about 45 characters. It asks nothing of any model.
+ */
+function provisionalTitle(text) {
+  const line = text.replace(/```[^\n]*/g, '\n').split(/\r?\n/).map(part => part.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).find(part => /[\p{L}\p{N}]/u.test(part)) ?? ''
+  const plain = line
+    .replace(/^(?:[#>]+|[-*+•]|\d+[.)])\s+/u, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ').trim().replace(/[\s.:;,\-–—]+$/u, '')
+  if (!plain) return 'Chat con adjuntos'
+  if (plain.length <= PROVISIONAL_TITLE_CHARS) return plain
+  const cut = plain.slice(0, PROVISIONAL_TITLE_CHARS + 1)
+  const end = cut.lastIndexOf(' ')
+  // A first word longer than the limit stays whole: a word is never cut.
+  return (end > 0 ? cut.slice(0, end) : plain.split(' ')[0]).replace(/[\s.:;,\-–—]+$/u, '')
+}
 function sendUserText(c, text, attachments) {
   const run0 = RUNS.get(c.id); if (run0?.active) return false
   if (!text.trim() && !attachments?.length) return false
@@ -2712,6 +2745,17 @@ function stopRun(c) {
   run.tools = []
   if (c.legacy) { run.active = false; run.timers.forEach(clearTimeout); render(); return }
   endRun(c, run, 'cancelled')
+}
+/** Turno fallido o detenido: el mensaje del usuario ya está en la conversación, así que se vuelve a ejecutar sin duplicarlo. */
+function retryFailed(c) {
+  const run0 = RUNS.get(c.id); if (run0?.active || !c.exec || c.exec.blocked) return
+  const am = c.msgs[c.msgs.length - 1], um = c.msgs[c.msgs.length - 2]
+  if (am?.role !== 'assistant' || um?.role !== 'user') return
+  c.exec = null; c.error = null
+  am.versions = [{ blocks: [] }]; am.sel = 0
+  S.follow = S.prefs.scrollSend
+  startRunFor(c, am, (um.text ?? '').replace(/#error/gi, ''))
+  render(); renderConv({ force: S.prefs.scrollSend })
 }
 function retryMessage(c, id) {
   const run0 = RUNS.get(c.id); if (run0?.active) return
@@ -3149,6 +3193,7 @@ function closeModal() { S.modal = null; paintOverlay() }
 function modalEsc() {
   const m = S.modal; if (!m) return false
   const st = m.st
+  if (m.k === 'settings' && (st.q ?? '').trim()) { st.q = ''; paintOverlay(); return true }
   if (m.k === 'newProject') { if (st.repoOpen) { st.repoOpen = false; paintOverlay(); $('#np-plus')?.focus(); return true } if (st.layer) { st.layer = null; paintOverlay(); $('#np-plus')?.focus(); return true } }
   if (m.k === 'projectEdit' && st.pick) { st.pick = false; paintOverlay(); return true }
   if (m.k === 'settings') S.tfOpen = false
@@ -3792,11 +3837,83 @@ function settingsBody(cur) {
   }
   return body[cur] ?? ''
 }
+/* Búsqueda de Configuración: el mismo algoritmo que CAS (src/settings-search.ts) sobre el contenido real de todas las secciones, montado fuera de la vista. */
+const normalizeSearch = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
+const matchesSearch = (t, q) => { const w = normalizeSearch(q); return !!w && normalizeSearch(t).includes(w) }
+function readableText(el) {
+  const parts = [el.textContent ?? '']
+  for (const n of [el, ...el.querySelectorAll('[aria-label],[title],[placeholder]')]) for (const a of ['aria-label', 'title', 'placeholder']) { const v = n.getAttribute(a); if (v) parts.push(v) }
+  return parts.join(' ')
+}
+function matchRanges(label, q) {
+  const w = normalizeSearch(q); if (!w) return []
+  let plain = ''; const origin = [], widths = []
+  for (let at = 0; at < label.length;) {
+    const size = label.codePointAt(at) > 0xffff ? 2 : 1
+    for (const ch of label.slice(at, at + size).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s/g, ' ')) { plain += ch; origin.push(at); widths.push(size) }
+    at += size
+  }
+  const found = []
+  for (let from = plain.indexOf(w); from >= 0; from = plain.indexOf(w, from + w.length)) { const last = from + w.length - 1; found.push([origin[from], origin[last] + widths[last]]) }
+  return found
+}
+function contentChildren(el) {
+  const only = el.children.length === 1 ? el.firstElementChild : undefined
+  return [...(only?.classList.contains('cs') ? only.children : el.children)]
+}
+const cleanText = t => (t ?? '').replace(/\s+/g, ' ').trim()
+const auxiliaryNode = n => n.tagName === 'SMALL' || /badge|pill|tag/i.test(n.className?.toString() ?? '')
+function settingTitle(item) {
+  const own = item.matches('.tx') ? item : item.querySelector('.tx'); if (!own) return ''
+  const direct = cleanText([...own.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ')); if (direct) return direct
+  const first = [...own.children].find(n => !auxiliaryNode(n)); return first ? cleanText(first.textContent) : ''
+}
+function searchSettings(container, q) {
+  const groups = []
+  for (const section of container.querySelectorAll(':scope > section[data-section]')) {
+    const name = section.getAttribute('data-section'), body = section.querySelector(':scope > .sres-body'); if (!body) continue
+    const options = []
+    contentChildren(body).forEach((child, index) => { if (!matchesSearch(readableText(child), q)) return; const label = child.tagName === 'H3' ? cleanText(child.textContent) : settingTitle(child); if (label) options.push({ index, label }) })
+    if (options.length || matchesSearch(name, q)) groups.push({ section: name, options })
+  }
+  return groups
+}
+function revealSetting(index) {
+  const content = $('.setm .scont'); if (!content) return false
+  if (index === undefined) { content.scrollTo?.({ top: 0 }); return true }
+  const target = contentChildren(content)[index]; if (!target) return false
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' }); target.classList.add('sres-flash'); setTimeout(() => target.classList.remove('sres-flash'), 1800)
+  return true
+}
+const SHOWN_OPTIONS = 3
+const markedText = (text, q) => { let at = 0, out = ''; for (const [a, b] of matchRanges(text, q)) { out += esc(text.slice(at, a)) + '<mark>' + esc(text.slice(a, b)) + '</mark>'; at = b } return out + esc(text.slice(at)) }
+/** Rellena el menú de resultados con lo que coincide en el contenido montado y lo coloca bajo el campo, más ancho que él. */
+function placeSettingsSearch() {
+  const m = S.modal; if (m?.k !== 'settings') return
+  const menu = $('#sres-menu'), index = $('.sres-index'), field = $('.setm .snav .srch'); if (!menu || !index || !field) return
+  const st = m.st, groups = searchSettings(index, st.q), icons = Object.fromEntries(SNAV.flat()), selectable = []
+  let html = ''
+  for (const g of groups) {
+    selectable.push({ section: g.section }); html += `<button type="button" class="sres-row${selectable.length - 1 === st.act ? ' on' : ''}" data-act="sres-pick" data-s="${esc(g.section)}" data-k="${selectable.length - 1}">${ic(icons[g.section] ?? 'cog', 16)}<span class="sres-t">${markedText(g.section, st.q)}</span></button>`
+    const all = !!st.more?.[g.section]
+    for (const o of g.options.slice(0, all ? undefined : SHOWN_OPTIONS)) { selectable.push({ section: g.section, index: o.index }); html += `<button type="button" class="sres-row opt${selectable.length - 1 === st.act ? ' on' : ''}" data-act="sres-pick" data-s="${esc(g.section)}" data-i="${o.index}" data-k="${selectable.length - 1}"><span class="sres-t">${markedText(o.label, st.q)}</span></button>`}
+    if (!all && g.options.length > SHOWN_OPTIONS) html += `<button type="button" class="sres-more" data-act="sres-more" data-s="${esc(g.section)}">+${g.options.length - SHOWN_OPTIONS} más</button>`
+  }
+  st.rows = selectable
+  menu.innerHTML = html || '<div class="sres-none">No hay configuraciones coincidentes</div>'
+  const r = field.getBoundingClientRect()
+  Object.assign(menu.style, { left: r.left + 'px', top: r.bottom + 6 + 'px', width: Math.round(r.width * 1.5) + 'px', visibility: st.hide ? 'hidden' : 'visible' })
+}
+function pickSetting(section, index) {
+  const m = S.modal; if (m?.k !== 'settings') return
+  m.st.q = ''; actions.setsec({ dataset: { s: section } })
+  setTimeout(() => { if (!revealSetting(index)) setTimeout(() => revealSetting(index), 250) }, 80)
+}
 function settingsHTML(m) {
-  const st = m.st, cur = m.s === 'Modelos' ? 'Proveedores' : m.s === 'desktop' ? 'Aplicación de escritorio' : m.s, filt = n => !st.q || n.toLowerCase().includes(st.q.toLowerCase())
-  return ovl(`<div class="modal setm" role="dialog" aria-label="Configuración"><div class="hd"><span>Configuración</span>${xBtn}</div><div class="bd"><nav class="snav" aria-label="Secciones"><label class="srch">${ic('search', 15)}<input placeholder="Buscar" data-fid="setq" data-setq value="${esc(st.q)}"></label>
-    ${SNAV.map((g, i) => `<div>${i > 0 ? '<hr>' : ''}${g.map(([n, i2]) => filt(n) ? `<button class="row${n === cur ? ' on' : ''}" data-act="setsec" data-s="${n}">${ic(i2, 16)}<span>${n}</span></button>` : '').join('')}</div>`).join('')}
-    </nav><div class="scont">${settingsBody(cur)}</div></div></div>${S.tfOpen ? trustedDialogHTML() : ''}`)
+  const st = m.st, cur = m.s === 'Modelos' ? 'Proveedores' : m.s === 'desktop' ? 'Aplicación de escritorio' : m.s, searching = (st.q ?? '').trim() !== ''
+  return ovl(`<div class="modal setm" role="dialog" aria-label="Configuración"><div class="hd"><span>Configuración</span>${xBtn}</div><div class="bd"><nav class="snav" aria-label="Secciones"><label class="srch">${ic('search', 15)}<input placeholder="Buscar" data-fid="setq" data-setq data-af value="${esc(st.q)}"></label>
+    ${SNAV.map((g, i) => `<div>${i > 0 ? '<hr>' : ''}${g.map(([n, i2]) => `<button class="row${n === cur ? ' on' : ''}" data-act="setsec" data-s="${n}">${ic(i2, 16)}<span>${n}</span></button>`).join('')}</div>`).join('')}
+    </nav><div class="scont">${settingsBody(cur)}</div></div>${searching ? `<div hidden aria-hidden="true" class="sres-index">${SNAV.flat().map(([n]) => `<section data-section="${n}"><div class="sres-body">${settingsBody(n === 'Modelos' ? 'Proveedores' : n)}</div></section>`).join('')}</div>` : ''}</div>${S.tfOpen ? trustedDialogHTML() : ''}`) + (searching ? '<div class="sres-menu" id="sres-menu" role="listbox" aria-label="Resultados de la búsqueda" style="visibility:hidden"></div>' : '')
 }
 
 /* ============================================================================================
@@ -3962,8 +4079,8 @@ function actShowMenu(el) {
 function activityHTML() {
   const v = S.view; if (v.n !== 'conv' || S.mode !== 'code' || !S.prefs.actOpen) return ''
   const c = convOf(v.id); if (!c) return ''
-  const hidden = actArr('actHidden'), show = n => !hidden.includes(n), pv = panelVisible(), nar = isNarrow(), pop = pv || nar, folder = c.env ?? 'proyecto', branch = c.branch ?? 'main'
-  const loc = `<span class="t loc"><span class="fname">${esc(folder)}</span><small class="floc">· C:\\Users\\…\\repos</small></span>`
+  const hidden = actArr('actHidden'), show = n => !hidden.includes(n), pv = panelVisible(), nar = isNarrow(), pop = pv || nar, noFolder = !c.workspaceId && (!c.env || c.env === 'Sin proyecto'), folder = noFolder ? 'Elegir carpeta...' : c.env ?? 'proyecto', branch = c.branch ?? 'main'
+  const loc = `<span class="t loc"><span class="fname">${esc(folder)}</span>${noFolder ? '' : '<small class="floc">· C:\\Users\\…\\repos</small>'}</span>`
   const entorno = (c.where === 'Nube' ? `<div class="actrow">${ic('cube', 19)}<span class="t">${esc(folder)}</span><button class="ib" aria-label="Configurar entorno" data-act="setsec-open" data-s="Entorno">${ic('gear2', 16)}</button></div>`
     : `<div class="actrow">${ic('laptop', 19)}<span class="t">Local</span><button class="ulink" data-act="simtoast" data-t="Entorno guardado">Guardar</button></div>`)
     + `<div class="actrow">${ic('folder', 19)}${loc}</div><div class="actrow">${ic('branch', 19)}<span class="t">${esc(branch)}</span></div>`
@@ -4036,7 +4153,7 @@ function paintOverlay() {
     left = Math.max(8, Math.min(left, VW() - r.width - 8))
     sub.style.left = left + 'px'; sub.style.top = Math.max(8, Math.min(m.sub.y, VH() - r.height - 8)) + 'px'; sub.style.visibility = 'visible'
   }
-  placePops(); placeNpRp(); quietRepaint()
+  placePops(); placeNpRp(); placeSettingsSearch(); quietRepaint()
   const dlg = $('dialog.folder-trust'); if (dlg && !dlg.open) { dlg.showModal(); dlg.querySelector('[autofocus]')?.focus() }
   const tfd = $('dialog.tf'); if (tfd && !tfd.open) { tfd.showModal(); tfd.querySelector('[autofocus]')?.focus() }
   // El foco sobrevive a los repintados: el campo que se estaba escribiendo se recupera por su identificador.
@@ -4147,6 +4264,7 @@ Object.assign(actions, {
   copyam: el => { const c = curConv(), m = c?.msgs.find(x => x.id === el.dataset.id); if (m) clip(textOfMsg(m), () => toast('Copiado'), () => toast('No se pudo copiar.')) },
   copyum: el => { const c = curConv(), m = c?.msgs.find(x => x.id === el.dataset.id); if (m) clip(m.text ?? '', () => toast('Copiado'), () => toast('No se pudo copiar.')) },
   legacytoast: el => toast(el.dataset.t),
+  retryfail: () => { const c = curConv(); if (c) retryFailed(c) },
   retry: el => { const c = curConv(); if (c && !RUNS.get(c.id)?.active) retryMessage(c, el.dataset.id) },
   altprev: el => { const m = curConv()?.msgs.find(x => x.id === el.dataset.id); if (m && m.sel > 0) { m.sel--; renderConv() } },
   altnext: el => { const m = curConv()?.msgs.find(x => x.id === el.dataset.id); if (m && m.sel < m.versions.length - 1) { m.sel++; renderConv() } },
@@ -4356,6 +4474,10 @@ document.addEventListener('keydown', e => {
   if (S.menu && e.key === 'ArrowRight' && t.matches?.('.menu .mi[aria-haspopup]')) { e.preventDefault(); t.click(); requestAnimationFrame(() => $('.msub .mi:not(:disabled)')?.focus()); return }
   if (!S.modal) return
   const st = mst()
+  if (S.modal.k === 'settings' && t.dataset?.setq !== undefined && (st.q ?? '').trim() && st.rows) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); st.hide = false; if (st.rows.length) st.act = ((st.act ?? 0) + (e.key === 'ArrowDown' ? 1 : st.rows.length - 1)) % st.rows.length; paintOverlay(); return }
+    if (e.key === 'Enter') { e.preventDefault(); const row = st.rows[Math.min(st.act ?? 0, st.rows.length - 1)]; if (row) pickSetting(row.section, row.index); return }
+  }
   if (t.dataset?.sq !== undefined) {
     const { all } = searchState()
     if (e.key === 'ArrowDown') { e.preventDefault(); st.sel = Math.min(st.sel + 1, all.length - 1); paintOverlay() }
@@ -4458,6 +4580,8 @@ Object.assign(actions, {
   asec: el => { const id = el.dataset.id, c = actArr('actCollapsed'); S.prefs.actCollapsed = c.includes(id) ? c.filter(x => x !== id) : [...c, id]; render() },
   actremote: () => { S.prefs.actRemote = !S.prefs.actRemote; render() },
   /* ---------- Configuración ---------- */
+  'sres-more': el => { const st = S.modal.st; st.more = { ...st.more, [el.dataset.s]: true }; placeSettingsSearch(); $('[data-setq]')?.focus() },
+  'sres-pick': el => pickSetting(el.dataset.s, el.dataset.i === undefined ? undefined : +el.dataset.i),
   setsec: el => { S.modal.s = el.dataset.s; Object.assign(S.modal.st, { page: { type: 'list' }, tab: 'General', pq: '', confirm: false, auth: null, exp: null }); paintOverlay(); const sc = $('.setm .scont'); if (sc) sc.scrollTop = 0 },
   'setsec-open': el => openModal({ k: 'settings', s: el.dataset.s }),
   // Foto de perfil: en CAS la elige Electron (nativo); aquí el selector del navegador. Solo vive en la sesión del prototipo.
@@ -4547,7 +4671,7 @@ document.addEventListener('input', e => {
   else if (d.purl !== undefined) S.url = t.value
   else if (d.term !== undefined) S.term.v = t.value
   else if (d.pref !== undefined) { S.prefs[d.pref] = t.value; if (d.pref === 'fullName' || d.pref === 'callMe') { const av = $('.setm .av'); if (av) av.innerHTML = profAvatar(24); render() } }
-  else if (d.setq !== undefined) { mst().q = t.value; paintOverlay() }
+  else if (d.setq !== undefined) { const st = mst(); st.q = t.value; st.act = 0; st.hide = false; st.more = {}; paintOverlay() }
   else if (d.provq !== undefined) { mst().pq = t.value; paintOverlay() }
   else if (d.provmq !== undefined) { mst().mq = t.value; paintOverlay() }
   else if (d.pjf !== undefined && S.modal?.k === 'projectEdit') { projOf(S.modal.id)[d.pjf] = t.value; renderKeep() }
@@ -4661,6 +4785,15 @@ addEventListener('resize', () => {
 darkQuery.addEventListener('change', render)
 applyPrefs()
 render()
+/* Menú de resultados de Configuración: fila activa con el ratón, foco del campo y clic fuera. */
+document.addEventListener('mouseover', e => {
+  const row = e.target.closest?.('.sres-row'); if (!row || S.modal?.k !== 'settings') return
+  S.modal.st.act = +row.dataset.k; document.querySelectorAll('.sres-row').forEach(r => r.classList.toggle('on', r === row))
+})
+document.addEventListener('mousedown', e => { if (e.target.closest?.('.sres-menu')) e.preventDefault() })
+const showSettingsMenu = on => { const st = S.modal?.k === 'settings' ? S.modal.st : null; const menu = $('#sres-menu'); if (!st || !menu) return; st.hide = !on; menu.style.visibility = on ? 'visible' : 'hidden' }
+document.addEventListener('pointerdown', e => { if (!e.target.closest?.('.sres-menu, .srch')) showSettingsMenu(false) }, true)
+document.addEventListener('focusin', e => { if (e.target.dataset?.setq !== undefined) showSettingsMenu(true) })
 </script>
 </body>
 </html>

@@ -2,7 +2,7 @@ import { unarchiveConv } from '../session-close'
 import '../components/close-session.css'
 import { folderIsTrusted, folderRegistry } from '../environment'
 import { profileGreeting } from '../profile-contract'
-import { changeCodeMode, decideChatApproval, retryChat, selectChatReply, useChat } from '../chat-state'
+import { changeCodeMode, decideChatApproval, retryChat, retryFailedTurn, selectChatReply, useChat } from '../chat-state'
 import { modelEffort, selectableModels } from '../catalog'
 import { ModelSelector } from '../components/ModelSelector'
 import { ContextMeter } from '../components/Context'
@@ -168,6 +168,14 @@ export function ConvView({ id }: { id: string }) {
     if (!entry) { toast('Seleccioná un modelo habilitado y disponible.'); return }
     retryChat(id, response, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c), kind)
   }
+  const retryTurn = () => {
+    const entry = selectableModels().find(item => item.id === model)
+    if (!entry) { toast('Seleccioná un modelo habilitado y disponible.'); return }
+    retryFailedTurn(id, model, modelEffort(entry, c.effort, getState().prefs.modelEfforts?.[model]), chatScope(c), kind)
+  }
+  // The message of a turn that ended without an answer: Pi kept it, so it can be run again without sending it twice.
+  const lastUser = chat.messages.length - 1 - [...chat.messages].reverse().findIndex(message => message.role === 'user')
+  const failedUser = chat.messages[lastUser]?.id && !chat.messages.slice(lastUser + 1).some(message => message.role === 'assistant' && message.text) ? chat.messages[lastUser] : undefined
   const cardApproval = chat.approval?.tool === 'write' || chat.approval?.tool === 'edit' || chat.approval?.tool === 'powershell'
   const activity = live ? activityItems(chat.messages,
     chat.approval?.callId ? chat.approval.entry + ':' + chat.approval.callId : undefined, timeline, kind === 'code') : undefined
@@ -222,7 +230,7 @@ export function ConvView({ id }: { id: string }) {
         <div key={m.id} className="am">
           {live ? items ? items.map(item => item.kind === 'group' ? <ToolGroup key={item.key} source={source} calls={item.calls} />
               : item.kind === 'call' ? <ToolLine key={item.key} source={source} call={item.call} />
-              : shown(item.block, streaming, id + ':' + (responseId ?? mi) + ':' + item.key, item.more))
+              : shown(item.block, streaming, id + ':' + mi + ':' + (chat.messages[mi - 1]?.text ?? '').slice(0, 40) + ':' + item.key, item.more))
             : assistantBlocks.map(block => shown(block, streaming))
             : m.blocks.map((b, i) => <BlockView key={i} b={b} cid={id} mid={m.id} streaming={false} idx={i} />)}
           {!live && m.blocks.length === 0 && <span className="spinner" />}
@@ -241,7 +249,7 @@ export function ConvView({ id }: { id: string }) {
       {live && chat.approval && cardApproval && <ApprovalCard key={chat.approval.token} approval={chat.approval} decide={answerApproval} />}
       {live && chat.approval && !cardApproval && <BlockView b={{ t: 'perm', tool: chat.approval.tool, arg: chat.approval.requestedPath ? `${chat.approval.scope} · Archivo: ${chat.approval.requestedPath}` : chat.approval.requestedCommand ? `${chat.approval.scope} · Comando: ${chat.approval.requestedCommand}` : chat.approval.scope }} cid={id} mid='' idx={0} streaming={false} decide={accept => answerApproval({ accept })} />}
       {live && chat.error && <div className="empty" role="alert">{chat.error}</div>}
-      {run && (run.phase === 'cancelled' || run.phase === 'error') && <ExecutionStatus {...run} />}
+      {run && (run.phase === 'cancelled' || run.phase === 'error') && <ExecutionStatus {...run} retry={failedUser && !locked ? { blocked: failedUser.retryable === false, run: retryTurn } : undefined} />}
       {indicator && !inHeader && <ActivityLine key={run!.startedAt} {...indicator} />}
     </div></div>
     <div className={'reply' + cw}>{c.archived && c.kind === 'code' ? <div className="archived-bar"><span>Esta sesión está archivada.</span><button className="btn" onClick={() => unarchiveConv(c.id)}>Desarchivar</button></div> : <Composer kind={c.kind} conv={c} draftKey={id} placeholder={c.kind === 'code' ? 'Escribe / para comandos' : 'Responder'} busy={busy} onSubmit={(t, imgs) => send(id, t, imgs)}

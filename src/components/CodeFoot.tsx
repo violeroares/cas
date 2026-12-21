@@ -42,12 +42,16 @@ export function folderMenuItems(c: Conv, busy: boolean | undefined, wt: object |
   ]
 }
 
+/** A session with no workspace and no folder selected (it works in the directory CAS manages for it). */
+export const withoutFolder = (c: Conv) => !c.workspaceId && !c.folder && !c.folderId && !c.folderIds?.length
+
 // Selectores del pie de una sesión de Code: carpeta o entorno, dónde se ejecuta y rama.
 // Las acciones que todavía no tienen servicio real quedan visibles y deshabilitadas.
 export function CodeFoot({ c, busy }: { c: Conv; busy?: boolean }) {
   const envs = useS(s => s.prefs.envs ?? []) as ReturnType<typeof savedEnvs>
   const workspace = c.workspaceId ? envs.find(env => env.id === c.workspaceId) : undefined
-  const label = c.env ?? 'proyecto'
+  // «Sin proyecto» is the reserved name stored for these sessions; what is shown is «Sin carpeta».
+  const label = withoutFolder(c) && (!c.env || c.env === 'Sin proyecto') ? 'Sin carpeta' : c.env ?? 'proyecto'
   // Sesiones reales: la rama sale de Git. Sin repositorio o sin datos confirmados no se muestra ninguna rama.
   const live = c.runtime === 'pi'
   const git = useGit(live ? c : undefined, { branches: true })

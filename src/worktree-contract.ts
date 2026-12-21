@@ -16,7 +16,11 @@ export interface PendingFile { path: string; status: 'new' | 'modified' | 'delet
 export type RetainedReason = 'ignored' | 'processes' | 'in-progress' | 'submodules' | 'nested-repository' | 'links' | 'hidden' | 'locked' | 'pointer' | 'unknown-operations'
 export type CloseAction = 'archive' | 'delete'
 /** What closing a Code session would discard, as last read by Main. */
-export interface ClosePreview { linked: boolean; files: PendingFile[]; total: number; fingerprint: string; blocked?: RetainedReason }
+export interface ClosePreview {
+  linked: boolean; files: PendingFile[]; total: number; fingerprint: string; blocked?: RetainedReason
+  /** The files are the ones in the directory CAS made for a session without a folder, which go to the Recycle Bin. */
+  folder?: true
+}
 export type CloseResult = { done: true; retained?: RetainedReason } | { done: false; preview: ClosePreview }
 export type WorktreeOpenTarget = 'explorer' | 'terminal'
 export type WorktreeRequest =

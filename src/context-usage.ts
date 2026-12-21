@@ -9,14 +9,15 @@ export interface ContextSnapshot {
   /** Pi's estimate of each part, used only to divide the total. */
   parts?: { messages: number; system: number; tools: number }
 }
-/** `observed`: reported by the server when it last had the model loaded. */
-export interface ContextCapacity { tokens?: number; theoretical: boolean; observed?: boolean }
+/** `observed`: reported by the server when it last had the model loaded. `served`: what the server says it serves the model with. */
+export interface ContextCapacity { tokens?: number; theoretical: boolean; observed?: boolean; served?: boolean }
 export type ContextPart = keyof NonNullable<ContextSnapshot['parts']>
 export interface ContextFigures {
   capacity?: number
   /** The capacity is the model's maximum, not the one it is really running with. */
   theoretical: boolean
   observed?: boolean
+  served?: boolean
   used?: number
   usedApproximate: boolean
   /** Percentage and free space depend on an estimate or on a theoretical capacity. */
@@ -34,11 +35,11 @@ export interface ContextFigures {
 const routed = (provider: string, modelId = '') => provider === 'openrouter' && (modelId === 'auto' || modelId.startsWith('openrouter/') || modelId.endsWith('-router'))
 
 /** Only the catalog says a capacity: never the bound CAS gives Pi to operate with a model that declares none. */
-export function contextCapacity(model?: { provider: string; modelId?: string; context?: number; effectiveContext?: number }): ContextCapacity {
+export function contextCapacity(model?: { provider: string; modelId?: string; context?: number; effectiveContext?: number; effectiveContextSource?: 'observed' | 'served' }): ContextCapacity {
   const tokens = model?.effectiveContext ?? model?.context
   // An endpoint that does not say what it loaded only tells the maximum of the model.
   const endpoint = !!model?.provider.startsWith('cas-')
-  return { tokens, theoretical: !!tokens && !model!.effectiveContext && (endpoint || routed(model!.provider, model!.modelId)), ...(endpoint && model!.effectiveContext ? { observed: true } : {}) }
+  return { tokens, theoretical: !!tokens && !model!.effectiveContext && (endpoint || routed(model!.provider, model!.modelId)), ...(endpoint && model!.effectiveContext ? model!.effectiveContextSource === 'served' ? { served: true } : { observed: true } : {}) }
 }
 
 /** Whole units that add up exactly to `total`, in proportion to `weights`. */
@@ -60,7 +61,7 @@ export function percentText(rounded: number, exact: number) {
 
 const UNIT = 100
 export function contextFigures(snapshot: ContextSnapshot | undefined, model: string, capacity: ContextCapacity): ContextFigures {
-  const base = { capacity: capacity.tokens, theoretical: capacity.theoretical, ...(capacity.observed ? { observed: true } : {}) }
+  const base = { capacity: capacity.tokens, theoretical: capacity.theoretical, ...(capacity.observed ? { observed: true } : {}), ...(capacity.served ? { served: true } : {}) }
   // A measurement taken with another model says nothing about this one.
   if (snapshot?.model !== model || snapshot.tokens === undefined) return { ...base, usedApproximate: false, approximate: false }
   const units = Math.round(snapshot.tokens / UNIT), used = units * UNIT

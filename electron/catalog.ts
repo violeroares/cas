@@ -1,5 +1,6 @@
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { clampThinkingLevel, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
+import { defaultThinking } from './thinking'
 import type { AuthInteraction, CredentialStore, ModelThinkingLevel } from '@earendil-works/pi-ai'
 import { app, shell } from 'electron'
 import { mkdir } from 'node:fs/promises'
@@ -141,11 +142,23 @@ async function discover(endpoint: Endpoint, credentials: CredentialStore): Promi
   }
   if (endpoint.kind === 'ollama') {
     const active = await get(root + '/api/ps').catch(() => undefined)
+    // E5.1.8B: what Ollama itself recommends for its models. It is experimental and may be missing: then nothing is known from it.
+    const recommended = new Map<string, number>()
+    const recommendations = await get(root + '/api/experimental/model-recommendations').catch(() => undefined)
+    for (const item of Array.isArray(recommendations?.recommendations) ? recommendations.recommendations : []) {
+      const limit = positive(item?.max_output_tokens)
+      if (typeof item?.model === 'string' && limit) recommended.set(item.model, limit)
+    }
     for (let i = 0; i < models.length && !signal.aborted; i += 6) {
       await Promise.all(models.slice(i, i + 6).map(async model => {
         const details = await get(root + '/api/show', { model: model.modelId }).catch(() => undefined)
         model.effectiveContext = ollamaContext(active, model.modelId)
+        if (model.effectiveContext) model.effectiveContextSource = 'observed'
+        const limit = recommended.get(model.modelId)
+        if (limit) model.output = limit
         if (!details) return
+        const served = positive(details.serving_context_length)
+        if (!model.effectiveContext && served) { model.effectiveContext = served; model.effectiveContextSource = 'served' }
         const architecture = details.model_info?.['general.architecture']
         if (typeof architecture === 'string') model.context = positive(details.model_info[architecture + '.context_length'])
         if (Array.isArray(details.capabilities)) {
@@ -216,20 +229,22 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
   // E5.1.8A: the loaded capacity of an endpoint model is remembered only while CAS is open, never stored. Every query
   // takes a number when it is asked: an answer older than the one already held, or than the configuration, is ignored.
   let asked = 0
-  const observed = new Map<string, { value: number; at: number }>()
+  const observed = new Map<string, { value: number; at: number; source: 'observed' | 'served' }>()
   const reset = new Map<string, number>()
-  const observe = (model: string, provider: string, value: number | undefined, at: number) => {
+  const observe = (model: string, provider: string, value: number | undefined, at: number, source: 'observed' | 'served' = 'observed') => {
     const known = observed.get(model)
     if (!value || at < (reset.get(provider) ?? 0) || (known && at < known.at)) return false
-    observed.set(model, { value, at })
-    return known?.value !== value
+    // What the server says it serves the model with is where it starts: it never replaces what the server reported with the model loaded.
+    if (source === 'served' && known?.source === 'observed') return false
+    observed.set(model, { value, at, source })
+    return known?.value !== value || known.source !== source
   }
   const forget = (provider: string) => {
     reset.set(provider, ++asked)
     for (const id of observed.keys()) if (modelIdentity(id)?.[0] === provider) observed.delete(id)
   }
   const withObserved = (model: CatalogModel): CatalogModel =>
-    model.provider.startsWith('cas-') ? { ...model, effectiveContext: observed.get(model.id)?.value } : model
+    model.provider.startsWith('cas-') ? { ...model, effectiveContext: observed.get(model.id)?.value, effectiveContextSource: observed.get(model.id)?.source } : model
   let cached = new Map(settings.models.map(({ effectiveContext: _, ...model }) => [model.id, { ...model, available: false } as CatalogModel]))
   let chain = Promise.resolve()
   const enqueue = <T>(fn: () => Promise<T>) => {
@@ -255,8 +270,9 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
         const at = ++asked
         const models = await discover(p, credentials)
         for (const model of models) {
-          observe(model.id, model.provider, model.effectiveContext, at)
+          observe(model.id, model.provider, model.effectiveContext, at, model.effectiveContextSource)
           delete model.effectiveContext
+          delete model.effectiveContextSource
         }
         for (const model of cached.values()) if (model.provider === p.id) cached.set(model.id, { ...model, retired: true, available: false })
         for (const model of models) cached.set(model.id, model)
@@ -300,6 +316,8 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
         output: m.maxTokens > 0 ? m.maxTokens : undefined, input: [...m.input], outputModes: ['text'], reasoning: m.reasoning,
         cache: m.promptCache ? true : undefined, streaming: true, cost: m.cost,
         levels: getSupportedThinkingLevels(m),
+        // Pi's own default level, moved to one this model supports (only where there is a choice).
+        defaultEffort: m.reasoning && getSupportedThinkingLevels(m).length > 1 ? defaultThinking(m) : undefined,
       })
     }
     for (const m of cached.values()) {
@@ -440,7 +458,7 @@ export async function createCatalog(send: (reply: CatalogReply) => void, repo: R
     }
     const levels = getSupportedThinkingLevels(model)
     if (effort && !levels.some(level => level === effort)) return { error: 'El nivel de esfuerzo ya no está disponible para este modelo.' }
-    return { model, runtime, level: clampThinkingLevel(model, (effort || levels[0] || 'off') as ModelThinkingLevel) }
+    return { model, runtime, level: clampThinkingLevel(model, (effort || (model.reasoning ? defaultThinking(model) : levels[0]) || 'off') as ModelThinkingLevel) }
   }
 
   return { request, chatModel, close: async () => { closing = true; clearInterval(timer); await cancelCatalogLogin(); await chain; await runtime.settleCredentialWrites() } }

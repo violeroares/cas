@@ -1,6 +1,7 @@
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
+import { endpointThinking } from './thinking'
+import { endpointOutputLimit } from './output-limit'
 import type { CatalogModel } from '../src/catalog-contract'
 import type { Endpoint } from './repositories'
 import { streamUsageFetch } from './endpoint-usage'
@@ -15,7 +16,8 @@ const transport: typeof fetch = (input, init) => {
 }
 
 export function registerChatEndpoint(runtime: ModelRuntime, endpoint: Endpoint, entry: CatalogModel, effort: string) {
-  const level: ModelThinkingLevel = !effort || effort === 'off' ? 'off' : 'medium'
+  // Pi registers the real level; its map turns it into what the server is sent (`high` into `high`, `off` into `none`).
+  const thinking = endpointThinking(entry.levels, effort)
   const api = openAICompletionsApi()
   const contextWindow = entry.effectiveContext ?? entry.context ?? 16_384
   const send = streamUsageFetch([endpoint.id, endpoint.url, endpoint.kind, entry.modelId], transport)
@@ -26,13 +28,12 @@ export function registerChatEndpoint(runtime: ModelRuntime, endpoint: Endpoint, 
       id: entry.modelId, name: entry.name, input: entry.input?.includes('image') ? ['text', 'image'] : ['text'],
       // Operational bounds for Pi. Unknown limits remain unknown in the catalog.
       contextWindow,
-      maxTokens: entry.output ?? Math.min(4_096, Math.max(1, contextWindow - 1)),
+      maxTokens: endpointOutputLimit(endpoint.kind, entry.output, contextWindow),
       cost: entry.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      reasoning: !!effort,
-      thinkingLevelMap: effort === 'off' ? { off: 'none' } :
-        effort ? { medium: effort === 'on' ? 'medium' : effort } : undefined,
-      compat: { supportsReasoningEffort: !!effort, supportsStore: false },
+      reasoning: thinking.reasoning,
+      thinkingLevelMap: thinking.map,
+      compat: { supportsReasoningEffort: thinking.reasoning, supportsStore: false },
     }],
   })
-  return { model: runtime.getModel(endpoint.id, entry.modelId), level }
+  return { model: runtime.getModel(endpoint.id, entry.modelId), level: thinking.level }
 }

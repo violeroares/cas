@@ -36,6 +36,9 @@ async function main() {
     }
     res.setHeader('Content-Type', 'application/json')
     if (req.url === '/v1/models') res.end(JSON.stringify({ data: ids.map(id => ({ id })) }))
+    else if (req.url === '/api/experimental/model-recommendations') res.end(JSON.stringify({ recommendations: [
+      { model: 'test-model', max_output_tokens: 16384 }, { model: 'fixed-model', max_output_tokens: 0 }, { model: 'undocumented-model', max_output_tokens: '9' }, { max_output_tokens: 5 },
+    ] }))
     else if (req.url === '/api/ps') res.end(JSON.stringify({ models: [{ name: 'test-model', context_length: 4096 }] }))
     else if (req.url === '/api/show' && req.method === 'POST') {
       let body = ''
@@ -43,13 +46,13 @@ async function main() {
       req.on('end', () => {
         const model = JSON.parse(body).model
         if (model === 'fixed-model') {
-          res.end(JSON.stringify({ capabilities: ['completion'], thinking: { values: [false], default: false } }))
+          res.end(JSON.stringify({ capabilities: ['completion'], thinking: { values: [false], default: false }, serving_context_length: 8192 }))
           return
         }
         if (model !== 'test-model') { res.writeHead(404).end(); return }
         res.end(JSON.stringify({
           capabilities: ['completion', 'vision', 'thinking', 'tools'],
-          thinking: { values: ['low', 'medium', 'high'], default: 'medium' },
+          thinking: { values: ['low', 'medium', 'high'], default: 'medium' }, serving_context_length: 131072,
           model_info: { 'general.architecture': 'fixture', 'fixture.context_length': 32768 },
         }))
       })
@@ -162,6 +165,14 @@ async function main() {
     const model = result.models.find(m => m.provider === provider.id && m.modelId === 'test-model')!
     assert.equal(model.context, 32768)
     assert.equal(model.effectiveContext, 4096)
+    // The loaded capacity Ollama reports wins over what it says it serves with; the output limit is the recommended one, only when it is valid.
+    assert.equal(model.effectiveContextSource, 'observed')
+    assert.equal(model.output, 16384)
+    const unloaded = result.models.find(m => m.provider === provider.id && m.modelId === 'fixed-model')!
+    assert.equal(unloaded.effectiveContext, 8192)
+    assert.equal(unloaded.effectiveContextSource, 'served')
+    assert.equal(unloaded.output, undefined)
+    assert.equal(result.models.find(m => m.modelId === 'undocumented-model')?.output, undefined)
     assert.equal(model.modelTools, true)
     assert.equal(model.tools, undefined)
     assert.equal(model.reasoning, true)
@@ -176,6 +187,8 @@ async function main() {
     assert(!persistenceRequest(repo, { action: 'save', changes: { prefs: { apiKey: fakeKey } } }).error)
     assert(!JSON.stringify(repo.ui()).includes(fakeKey))
     ipcMain.handle('theme:set', () => false)
+    // The search of Configuración mounts every section, among them the one of folders, which asks Main for its registry.
+    ipcMain.handle('environment:request', () => ({ error: 'Registro de carpetas no disponible.' }))
     ipcMain.handle('win:zoom', () => {})
     window = new BrowserWindow({
       width: 1280, height: 800, show: false,
@@ -200,6 +213,69 @@ async function main() {
       await frame()
       window.dispatchEvent(new KeyboardEvent('keydown', {key: ',', ctrlKey: true}))
       await frame()
+      // Búsqueda de Configuración: sobre lo que las secciones muestran de verdad, sin tildes ni mayúsculas.
+      {
+        const box = document.querySelector('.setm')
+        const field = box.querySelector('.snav .srch input')
+        const type = async value => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })); await frame(); await frame() }
+        const menu = () => document.querySelector('.sres-menu')
+        const labels = () => [...(menu()?.querySelectorAll('.sres-row') ?? [])].map(row => row.innerText.trim())
+        const navNames = () => [...box.querySelectorAll('.snav .row')].map(row => row.innerText.trim())
+        const before = navNames(), content = box.querySelector('.scont').innerText
+        const label = box.querySelector('.snav .srch')
+        if (document.activeElement !== field || document.querySelector('.sres-menu')) throw new Error('Opening Configuración must focus the search field with no results shown')
+        await type('ZOOM')
+        if (!labels().includes('Apariencia') || !labels().includes('Zoom')) throw new Error('Search by title failed: ' + labels().join(' | '))
+        if (menu().querySelector('.tgl, button.btn, input')) throw new Error('A result must not hold controls')
+        if (menu().querySelector('mark')?.innerText.toLowerCase() !== 'zoom') throw new Error('The match must be highlighted')
+        if (menu().getBoundingClientRect().width < label.getBoundingClientRect().width * 1.4) throw new Error('The menu must be wider than the field')
+        if (navNames().join() !== before.join() || box.querySelector('.scont').innerText !== content) throw new Error('Searching must leave the navigation and the section as they are')
+        await type('conversacion')
+        if (!labels().includes('Ancho de la conversación')) throw new Error('Search without accents failed: ' + labels().join(' | '))
+        await type('desplazarse al final')
+        if (!labels().some(text => text.startsWith('Desplazarse al final'))) throw new Error('Search by title failed: ' + labels().join(' | '))
+        await type('quedarte en la parte que estás leyendo')
+        if (!labels().some(text => text.startsWith('Desplazarse al final'))) throw new Error('Search by description failed: ' + labels().join(' | '))
+        await type('e')
+        if (![...menu().querySelectorAll('.sres-more')].some(item => item.innerText.trim().startsWith('+') && item.innerText.trim().endsWith(' más'))) throw new Error('A category with more results must say how many are left')
+        {
+          const rowsBefore = menu().querySelectorAll('.sres-row').length, more = menu().querySelector('.sres-more'), left = Number(more.innerText.trim().slice(1).split(' ')[0])
+          const heightBefore = menu().scrollHeight
+          more.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); more.click()
+          await new Promise(resolve => setTimeout(resolve, 150))
+          if (menu().querySelectorAll('.sres-row').length !== rowsBefore + left) throw new Error('«+N más» must show every remaining result of its category')
+          if (more.isConnected && more.innerText.trim() === '+' + left + ' más') throw new Error('The counter must disappear once expanded')
+          if (menu().scrollHeight < heightBefore) throw new Error('The menu must fit what was expanded')
+          if (field.value !== 'e' || document.activeElement !== field) throw new Error('Expanding must keep the text and the focus of the field')
+          if (!menu() || box.querySelector('.scont').innerText !== content) throw new Error('Expanding must neither close the menu nor navigate')
+          if (menu().innerText.includes('Mostrar menos')) throw new Error('No «Mostrar menos» in the references')
+        }
+        for (const query of ['x', 'cronologia']) {
+          await type(query)
+          const rows = [...menu().querySelectorAll('.sres-row')]
+          if (rows.some(row => !row.innerText.trim())) throw new Error('A result must have a title: ' + query)
+          if (rows.some(row => row.innerText.length > 60 || row.innerText.includes('Elige cuánta') || row.innerText.includes('Solo local') || row.innerText.includes('ShellEdiciones'))) throw new Error('A result must show only its title: ' + rows.map(row => row.innerText.trim()).join(' | '))
+          if (menu().lastElementChild.getBoundingClientRect().bottom + 8 < menu().getBoundingClientRect().bottom) throw new Error('The menu must fit its content')
+        }
+        await type('zzzz')
+        if (menu().innerText.trim() !== 'No hay configuraciones coincidentes' || navNames().join() !== before.join() || box.querySelector('.scont').innerText !== content) throw new Error('Empty result is wrong: ' + menu().innerText)
+        await type('zoom')
+        const zoom = [...menu().querySelectorAll('.sres-row.opt')].find(row => row.innerText.trim() === 'Zoom')
+        zoom.click()
+        await frame(); await frame()
+        await new Promise(resolve => setTimeout(resolve, 400))
+        const marked = () => [...box.querySelectorAll('.scont .sres-flash')]
+        if (menu() || field.value !== '' || !box.querySelector('.scont').innerText.includes('Fuente de la interfaz')) throw new Error('Opening a result must close the menu, clear the field and show its section')
+        if (!marked().some(item => item.innerText.startsWith('Zoom')) || navNames().join() !== before.join()) throw new Error('The chosen setting must be marked')
+        await new Promise(resolve => setTimeout(resolve, 2200))
+        if (marked().length) throw new Error('The mark must go away')
+        await type('tema'); await type('')
+        if (menu() || !box.querySelector('.scont').innerText.includes('Fuente de la interfaz')) throw new Error('Clearing must leave the section as it was')
+        document.querySelector('.setm .hd [aria-label=Cerrar]').click()
+        await frame()
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: ',', ctrlKey: true}))
+        await frame()
+      }
       await click(document, 'Proveedores')
       const settings = document.querySelector('.setm')
       const content = settings.querySelector('.scont')

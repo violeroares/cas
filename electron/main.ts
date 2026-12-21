@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, dialog, shell, Notification, Tray } from 'electron'
+import os from 'node:os'
 import path from 'node:path'
+import { sessionFolders } from './session-folders'
 import { appLifecycle } from './app-lifecycle'
 import { APP_ID, DEVELOPMENT_WINDOW_ID, registerWindowsIdentity } from './windows-identity'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -64,8 +66,10 @@ const getCredentials = () => {
   }
   return credentialStore
 }
-const protection = executionProtection(profilePath, getCredentials)
+const protection = executionProtection(profilePath, getCredentials, path.join(os.homedir(), '.cas'))
 let worktreeStore: ReturnType<typeof worktreeLinks> | undefined
+/** The directories of Code sessions that start without a folder. Created once the database is open. */
+let sessionDirs: ReturnType<typeof sessionFolders> | undefined
 const processes = localExecutionService(protection, { worktrees: () => worktreeStore, grantStore: () => database && sqliteGrantStore(database) })
 const worktreeOperations = worktreeService(protection, () => worktreeStore)
 const lifecycleOfWorktrees = worktreeLifecycle({ links: () => worktreeStore, service: () => worktreeOperations,
@@ -73,7 +77,7 @@ const lifecycleOfWorktrees = worktreeLifecycle({ links: () => worktreeStore, ser
 const worktreeSession = worktreeSessions({ spaces: () => spaces, links: () => worktreeStore, service: () => worktreeOperations,
   claim: (conversationId, repoKey, baseRef) => lifecycleOfWorktrees.claim(conversationId, repoKey, baseRef),
   explorer: directory => shell.openPath(directory), terminal: directory => openExternalTerminal(directory) })
-const closingOfSessions = sessionClosing({ lifecycle: lifecycleOfWorktrees, links: () => worktreeStore, code: () => codeService(repo!), closeProcesses: id => processes.closeSession(id) })
+const closingOfSessions = sessionClosing({ lifecycle: lifecycleOfWorktrees, links: () => worktreeStore, code: () => codeService(repo!), closeProcesses: id => processes.closeSession(id), folder: () => sessionDirs })
 const worktreeIpc = worktreeController(() => worktreeSession, () => repo && spaces ? closingOfSessions : undefined)
 const git = gitService(protection)
 const gitChanges = gitWatcher(() => {
@@ -280,7 +284,7 @@ function codeService(repositories: NonNullable<typeof repo>) {
     (await getCatalog(repositories)).chatModel(id, effort, signal), delta => {
       if (win && !win.isDestroyed()) win.webContents.send('chat:delta', delta)
       if (delta.kind === 'approval') lifecycle.approval(delta.id, 'code', delta.approval?.token)
-    }, { prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession,
+    }, { sessionFolder: async id => (await sessionDirs!.ensure(id)).folderId, prepare: (id, folderIds, workspaceId) => processes.prepare(spaces!, id, { environmentId: 'local', mode: 'local-trusted', ...(workspaceId ? { workspaceId } : { folderIds }) }, false, true), closeSession: processes.closeSession,
       ensureWorktree: input => worktreeSession.ensure({ conversationId: input.conversationId, selection: input.workspaceId ? { workspaceId: input.workspaceId } : { folderIds: input.folderIds },
         baseRef: input.baseRef, hasHistory: input.hasHistory, signal: input.signal }),
       secrets: () => protection.secrets(),
@@ -305,6 +309,7 @@ else void app.whenReady().then(async () => {
   repo = repositories(database)
   folders = localFolders(database, cancelFolderSelection, notifyFolderTrustChanged, id => { processes.revokeFolder(id); chat?.revokeFolder(id); code?.revokeFolder(id) })
   spaces = workspaces(database, folders, id => { processes.invalidateWorkspace(id); code?.invalidateWorkspace(id) })
+  sessionDirs = sessionFolders(database, folders, { home: () => os.homedir(), trash: target => shell.trashItem(target) })
   await importFiles(profile, repo)
   await importBrowser(repo, pathToFileURL(appPage).href, devPage)
   // Before any notification. CAS still works if Windows refuses; only the header would show Electron's name.

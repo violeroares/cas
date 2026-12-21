@@ -24,7 +24,7 @@ export function ContextMeter({ cid, pending = false }: { cid?: string; pending?:
   const na = '—'
   const amount = (v: number | undefined) => v === undefined ? na : fmt(v / 1000)
   const usedTip = real.used === undefined ? undefined : real.usedApproximate ? 'Estimado' : 'Informado por el proveedor'
-  const capacityTip = real.capacity === undefined ? undefined : real.theoretical ? 'Capacidad máxima teórica del modelo' : real.observed ? 'Capacidad efectiva observada en la última carga' : 'Capacidad efectiva'
+  const capacityTip = real.capacity === undefined ? undefined : real.theoretical ? 'Capacidad máxima teórica del modelo' : real.observed ? 'Capacidad efectiva observada en la última carga' : real.served ? 'Capacidad con la que el servidor sirve el modelo' : 'Capacidad efectiva'
   const derivedTip = real.percent === undefined ? undefined : real.theoretical ? 'Estimado sobre la capacidad máxima teórica del modelo'
     : real.usedApproximate ? 'Calculado con una ocupación estimada' : 'Calculado con el consumo informado por el proveedor'
   const partTip = 'Estimado: reparto proporcional del total'

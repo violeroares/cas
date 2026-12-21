@@ -142,6 +142,7 @@ async function main() {
   let calls: Call[] = [], hold = false, ids = 0, held = () => {}, answered = 0
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') return void response.end(JSON.stringify({ data: [{ id: 'fixture-chat' }] }))
+    if (request.url === '/api/experimental/model-recommendations') return void response.writeHead(404).end()
     if (request.url === '/api/show') return void response.end(JSON.stringify({ capabilities: ['completion', 'thinking', 'tools'], thinking: { values: ['low', 'medium', 'high'] } }))
     if (request.url === '/api/ps') return void response.end(JSON.stringify({ models: [] }))
     let input = ''

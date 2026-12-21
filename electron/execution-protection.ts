@@ -12,14 +12,24 @@ function comparable(value: string) {
 }
 
 /** Main owns the private profile and the same credential store used by ModelRuntime. */
-export function executionProtection(profile: string, credentialStore?: () => CredentialStore) {
+export function executionProtection(profile: string, credentialStore?: () => CredentialStore, casHome?: string) {
   const protectedRoot = path.resolve(profile)
   function inside(target: string, root: string) {
     const relative = path.relative(comparable(root), comparable(target))
     return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))
   }
+  /**
+   * The folder of CAS in the user's home (`.cas`) is CAS's own: everything in it is internal except the directory of a session, which is where that
+   * session works. Another session's directory is not in the scope of this one.
+   */
+  const casRoot = casHome ? path.resolve(casHome) : undefined
+  const internalCas = (target: string) => {
+    if (!casRoot || !inside(target, casRoot)) return false
+    const parts = path.relative(comparable(casRoot), comparable(target)).split(path.sep).filter(Boolean)
+    return !(parts[0] === 'sessions' && parts.length >= 2)
+  }
   const protectedPath = (target: string) => {
-    if (inside(target, protectedRoot)) return true
+    if (inside(target, protectedRoot) || internalCas(target)) return true
     // A profile can itself be redirected. Check its current canonical location as well.
     try { return inside(target, realpathSync(protectedRoot)) }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error }

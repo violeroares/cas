@@ -27,6 +27,14 @@ export function recoverRetry(manager: SessionManager, persist = true) {
   }
 }
 
+/** A user message of the active branch that has no answer with text after it: its turn failed or was stopped. */
+export function unansweredUser(manager: SessionManager, user: string) {
+  const branch = manager.getBranch()
+  const index = branch.findIndex(entry => entry.id === user)
+  return isUserEntry(branch[index]) && !branch.slice(index + 1).some(entry => entry.type === 'message' && entry.message.role === 'assistant' && !!messageText(entry.message.content))
+}
+const isUserEntry = (entry?: SessionEntry) => entry?.type === 'message' && entry.message.role === 'user'
+
 export function beginRetry(manager: SessionManager, user: string, previous: string) {
   manager.branch(user)
   return manager.appendCustomEntry(attempt, previous)

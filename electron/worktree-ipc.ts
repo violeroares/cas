@@ -5,6 +5,7 @@ import type { WorktreeSessions } from './worktree-session'
 import { WorktreeSessionError } from './worktree-session'
 import type { SessionClosing } from './session-close'
 import { WorktreeLifecycleError } from './worktree-lifecycle'
+import { SessionFolderError } from './session-folders'
 
 const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every(key => keys.includes(key))
 
@@ -41,7 +42,7 @@ export function worktreeController(sessions: () => WorktreeSessions | undefined,
         await active.open(value.conversationId, value.target)
         return { opened: true }
       } catch (error) {
-        return { error: error instanceof WorktreeSessionError || error instanceof WorktreeLifecycleError ? error.message : 'No se pudo completar la operación de worktree.' }
+        return { error: error instanceof WorktreeSessionError || error instanceof WorktreeLifecycleError || error instanceof SessionFolderError ? error.message : 'No se pudo completar la operación de worktree.' }
       }
     },
   }

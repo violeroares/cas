@@ -179,9 +179,9 @@ export function Sidebar() {
         <div style={{ height: 20 }} />
         {code ? groups.map(([env, cs]) => <div key={env} className={'sgroup' + (s.collapsed['g' + env] ? '' : ' open')}>
           <div className="sec grp">
-            <button className="glabel" aria-expanded={!s.collapsed['g' + env]} title={env} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}><span className="gname">{env}</span><Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
-            <button className="ib more" aria-label={'Opciones de ' + env} data-tip="Opciones" data-tipr="" onClick={e => groupMenu(e.currentTarget)}><Icon n="filter" s={17} /></button>
-            <button className="ib more" aria-label={'Nueva sesión en ' + env} data-tip="Nueva sesión" data-tipr="" onClick={() => void startInGroup(cs[0])}><Icon n="plus" s={17} /></button>
+            <button className="glabel" aria-expanded={!s.collapsed['g' + env]} title={groupName(env)} onClick={() => set(x => ({ collapsed: { ...x.collapsed, ['g' + env]: !x.collapsed['g' + env] } }))}><span className="gname">{groupName(env)}</span><Icon n={s.collapsed['g' + env] ? 'chevR' : 'chevD'} s={13} /></button>
+            <button className="ib more" aria-label={'Opciones de ' + groupName(env)} data-tip="Opciones" data-tipr="" onClick={e => groupMenu(e.currentTarget)}><Icon n="filter" s={17} /></button>
+            <button className="ib more" aria-label={'Nueva sesión en ' + groupName(env)} data-tip="Nueva sesión" data-tipr="" onClick={() => void startInGroup(cs[0])}><Icon n="plus" s={17} /></button>
           </div>
           {!s.collapsed['g' + env] && cs.map(c => <Item key={c.id} c={c} sm indent on={v.n === 'conv' && v.id === c.id} />)}</div>)
           : <>{sec('recents', 'Recientes', <span className="ib" style={{ width: 24, height: 24 }} role="button" aria-label="Filtrar" onClick={e => { e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, [{ label: 'Todos los chats', checked: true }, { label: 'Solo proyectos' }, { label: 'Favoritos' }], 200) }}><Icon n="filter" s={17} /></span>)}
@@ -200,4 +200,6 @@ export function Sidebar() {
       {docked && <div className="resizer" onMouseDown={e => { const mv = (ev: MouseEvent) => set({ sidebarW: Math.max(240, Math.min(480, ev.clientX)) }); const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up) }; addEventListener('mousemove', mv); addEventListener('mouseup', up) }} onDoubleClick={() => set({ sidebarW: 320 })} />}
     </aside></>
 }
+// Sessions without a project or folder are grouped under «Sin carpeta»; the stored environment name stays «Sin proyecto».
+const groupName = (env: string) => env === 'Sin proyecto' ? 'Sin carpeta' : env
 function ENV_GROUPS(list: Conv[]): [string, Conv[]][] { const m = new Map<string, Conv[]>(); list.forEach(c => { const k = c.env ?? 'Sin proyecto'; m.set(k, [...(m.get(k) ?? []), c]) }); return [...m.entries()] }
