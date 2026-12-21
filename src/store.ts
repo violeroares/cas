@@ -11,7 +11,7 @@ export interface ChatDraftFile { id: string; name: string; file: File; url?: str
 
 export interface State {
   theme: Theme; mode: Mode; view: View; history: View[]; fwd: View[]
-  sidebarPref: boolean; drawerOpen: boolean; sidebarW: number; w: number; maximized: boolean
+  sidebarPref: boolean; drawerOpen: boolean; sidebarPeek: boolean; sidebarW: number; w: number; maximized: boolean
   convs: Conv[]; projects: Project[]; plugins: typeof PLUGINS
   panel: { open: boolean; w: number; tabs: PanelTab[]; active: PanelTab | null }
   modal: Modal | null; menu: MenuState | null; toasts: { id: string; text: string }[]
@@ -25,7 +25,7 @@ export interface State {
   unread: boolean; panelFull: boolean
 }
 const defaults: State = {
-  theme: 'system', mode: 'chat', view: { n: 'home' }, history: [], fwd: [], sidebarPref: true, drawerOpen: false,
+  theme: 'system', mode: 'chat', view: { n: 'home' }, history: [], fwd: [], sidebarPref: true, drawerOpen: false, sidebarPeek: false,
   sidebarW: Math.min(420, Math.max(260, Math.round(innerWidth * 0.19))), w: innerWidth, maximized: false,
   convs: [], projects: [], plugins: [],
   panel: { open: false, w: 480, tabs: [], active: null }, modal: null, menu: null, toasts: [], running: {}, drafts: {}, chatDraftFiles: {},
@@ -114,7 +114,7 @@ export const isNarrow = (s: State) => s.w < NARROW
 export const isDocked = (s: State) => s.sidebarPref && !isNarrow(s)
 
 export function go(v: View, mode?: Mode) {
-  set(s => ({ panel: v.n === 'project' && !isNarrow(s) ? { ...s.panel, open: true, w: Math.max(s.panel.w, 480) } : s.view.n === 'project' ? { ...s.panel, open: false } : s.panel, view: v, mode: mode ?? s.mode, history: [...s.history, s.view].slice(-60), fwd: [], menu: null, drawerOpen: false }))
+  set(s => ({ panel: v.n === 'project' && !isNarrow(s) ? { ...s.panel, open: true, w: Math.max(s.panel.w, 480) } : s.view.n === 'project' ? { ...s.panel, open: false } : s.panel, view: v, mode: mode ?? s.mode, history: [...s.history, s.view].slice(-60), fwd: [], menu: null, drawerOpen: false, sidebarPeek: false }))
 }
 // A clicked notification opens its conversation, closing whatever dialog was on top.
 desktop?.onOpenConversation?.((id, kind) => {
@@ -125,7 +125,20 @@ desktop?.onOpenConversation?.((id, kind) => {
 export const back = () => set(s => s.history.length ? { view: s.history[s.history.length - 1], history: s.history.slice(0, -1), fwd: [s.view, ...s.fwd], menu: null } : {})
 export const forward = () => set(s => s.fwd.length ? { view: s.fwd[0], fwd: s.fwd.slice(1), history: [...s.history, s.view], menu: null } : {})
 export function setMode(m: Mode) { set(s => ({ mode: m, view: { n: 'home' }, history: [...s.history, s.view], panel: { ...s.panel, open: false }, menu: null })) }
-export function toggleSidebar() { set(s => isNarrow(s) ? { drawerOpen: !s.drawerOpen } : { sidebarPref: !s.sidebarPref }) }
+export function toggleSidebar() { peekCancel(); set(s => isNarrow(s) ? { drawerOpen: !s.drawerOpen, sidebarPeek: false } : { sidebarPref: !s.sidebarPref, sidebarPeek: false }) }
+/** Sidebar cerrada: al pasar el mouse sobre su botón se muestra encima del contenido y se oculta al salir; el clic la deja abierta. */
+let peekTimer: ReturnType<typeof setTimeout> | undefined
+const peekCancel = () => { if (peekTimer) clearTimeout(peekTimer); peekTimer = undefined }
+export function peekStart() { peekCancel(); set(s => isDocked(s) || s.drawerOpen ? {} : { sidebarPeek: true }) }
+export const peekHold = peekCancel
+export function peekEnd() {
+  peekCancel()
+  peekTimer = setTimeout(function close() {
+    // Con un menú o diálogo abierto desde la barra no se oculta debajo de ellos.
+    if (getState().menu || getState().modal) { peekTimer = setTimeout(close, 300); return }
+    peekTimer = undefined; set({ sidebarPeek: false })
+  }, 220)
+}
 export function toast(text: string) {
   const id = uid(); set(s => ({ toasts: [...s.toasts, { id, text }] }))
   setTimeout(() => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })), 3000)

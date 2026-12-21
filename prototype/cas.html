@@ -276,7 +276,7 @@
 .md .md-code-acts{display:flex;gap:4px}
 .md .md-code pre{margin:0;padding:12px 28px 20px;overflow-x:auto;font-family:var(--mono);font-size:14px;line-height:1.65;tab-size:4;color:var(--fg)}
 .md .md-code pre code{font:inherit;background:none;border:0;padding:0;color:inherit;white-space:pre}
-.md .md-code pre::-webkit-scrollbar,.md .md-table-scroll::-webkit-scrollbar{height:10px}
+.md .md-code pre::-webkit-scrollbar,.md .md-table-scroll::-webkit-scrollbar{height:12px}
 
 
 /* En las respuestas, como en Claude Desktop: tarjeta con borde, del ancho del código, sin etiqueta y con copiar en la esquina.
@@ -785,7 +785,7 @@ button.act-line { padding: 0; border: 0; background: none; font: inherit; font-s
 body{font-family:var(--sans);font-size:14px;line-height:1.4;background:var(--main);color:var(--fg);overflow:hidden;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:8px}input,textarea,select{font:inherit;color:inherit;outline:none;background:none;border:0}
 :focus-visible{outline:2px solid var(--blue);outline-offset:1px}input:focus-visible,textarea:focus-visible{outline:none}
-::selection{background:rgba(26,111,214,.25)}*::-webkit-scrollbar{width:12px;height:12px}*::-webkit-scrollbar-thumb{background:var(--faint);opacity:.5;border-radius:8px;border:4px solid transparent;background-clip:content-box}*::-webkit-scrollbar-thumb:hover{background-color:var(--muted)}
+::selection{background:rgba(26,111,214,.25)}/* Barras de desplazamiento como Claude Desktop: 12 px, pista transparente (mismo fondo que su contenedor), pulgar redondeado y flechas arriba/abajo */*::-webkit-scrollbar{width:12px;height:12px;background:transparent}*::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}*::-webkit-scrollbar-thumb{background:#aaa;border-radius:8px;border:3px solid transparent;background-clip:content-box}[data-theme=dark] *::-webkit-scrollbar-thumb{background:var(--faint)}*::-webkit-scrollbar-thumb:hover{background-color:var(--muted)}*::-webkit-scrollbar-button:single-button{display:block;background-color:transparent;background-repeat:no-repeat;background-position:center;background-size:8px}*::-webkit-scrollbar-button:vertical{height:12px}*::-webkit-scrollbar-button:horizontal{width:12px}*::-webkit-scrollbar-button:single-button:vertical:decrement{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 6l3-4 3 4z' fill='%23767676'/%3E%3C/svg%3E")}*::-webkit-scrollbar-button:single-button:vertical:increment{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 2l3 4 3-4z' fill='%23767676'/%3E%3C/svg%3E")}*::-webkit-scrollbar-button:single-button:horizontal:decrement{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M6 1L2 4l4 3z' fill='%23767676'/%3E%3C/svg%3E")}*::-webkit-scrollbar-button:single-button:horizontal:increment{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M2 1l4 3-4 3z' fill='%23767676'/%3E%3C/svg%3E")}[data-theme=dark] *::-webkit-scrollbar-button:single-button:vertical:decrement{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 6l3-4 3 4z' fill='%239a9a9a'/%3E%3C/svg%3E")}[data-theme=dark] *::-webkit-scrollbar-button:single-button:vertical:increment{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 2l3 4 3-4z' fill='%239a9a9a'/%3E%3C/svg%3E")}[data-theme=dark] *::-webkit-scrollbar-button:single-button:horizontal:decrement{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M6 1L2 4l4 3z' fill='%239a9a9a'/%3E%3C/svg%3E")}[data-theme=dark] *::-webkit-scrollbar-button:single-button:horizontal:increment{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M2 1l4 3-4 3z' fill='%239a9a9a'/%3E%3C/svg%3E")}
 @keyframes fade{from{opacity:0}}@keyframes pop{from{opacity:0;transform:translateY(-2px) scale(.985)}}@keyframes spin{to{transform:rotate(360deg)}}@keyframes blink{50%{opacity:.35}}
 .app{height:100%;display:flex;position:relative;overflow:hidden}
 .tb{position:absolute;top:0;left:0;right:0;height:44px;z-index:30;display:flex;align-items:center;pointer-events:none}
@@ -803,7 +803,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .sb-nav{padding:8px 8px 0;display:flex;flex-direction:column;gap:2px}
 .row{display:flex;align-items:center;gap:12px;height:32px;padding:0 11px;border-radius:8px;width:100%;text-align:left;color:var(--fg);position:relative}.row:hover{background:var(--hover)}.row.on{background:var(--pill)}
 .row .lbl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.badge{font-size:11.5px;background:#f0f0f0;color:var(--fg2);border-radius:999px;padding:1px 8px;margin-left:-4px}[data-theme=dark] .badge{background:#333}
-.sb-scroll{flex:1;overflow:auto;padding:18px 8px 8px}.sec{display:flex;align-items:center;gap:4px;height:28px;padding:0 11px;border-radius:8px;color:var(--muted);font-size:12.5px;width:100%;text-align:left;font-weight:500}.sec:hover{background:var(--hover)}.sec .sp{flex:1}.sec .more{opacity:0}.sec:hover .more{opacity:1}
+.sb-body{flex:1;min-height:0;overflow:auto}.sidebar.sb-scrolled::before{content:'';position:absolute;top:44px;left:0;right:0;height:1px;background:var(--bd2);z-index:1;pointer-events:none}.sb-scroll{padding:18px 8px 8px}.sec{display:flex;align-items:center;gap:4px;height:28px;padding:0 11px;border-radius:8px;color:var(--muted);font-size:12.5px;width:100%;text-align:left;font-weight:500}.sec:hover{background:var(--hover)}.sec .sp{flex:1}.sec .more{opacity:0}.sec:hover .more{opacity:1}
 .item{text-align:left;display:flex;align-items:center;gap:8px;height:32px;padding:0 11px;border-radius:8px;cursor:pointer;color:var(--fg);position:relative;width:100%}.item:hover{background:var(--hover)}.item.on{background:var(--pill)}.item .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .dots{opacity:0;width:24px;height:24px;display:grid;place-items:center;border-radius:6px;position:absolute;right:6px;background:inherit}.item:hover .dots,.item.on .dots{opacity:1}.item .dots:hover{background:var(--active,#d5d5d5)}
 .item.small{font-size:14px;height:30px;color:var(--fg)}.item.indent{padding-left:30px}.dot{width:7px;height:7px;border-radius:50%;flex:none}.dot.run{background:var(--accent);animation:blink 1.2s infinite}.dot.done{background:var(--green)}.dot.idle{background:var(--faint)}
@@ -817,7 +817,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .main{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;padding-top:44px;position:relative;background:var(--main)}
 .ctx{position:absolute;top:0;height:44px;display:flex;align-items:center;gap:6px;color:var(--muted);z-index:25;font-size:14px;white-space:nowrap;max-width:50%;pointer-events:none}.ctx>*{pointer-events:auto}
 /* The Chat menu must receive clicks above the titlebar drag region; the title remains draggable. */
-.ctx.chat-context{z-index:51}.ctx.chat-context>span{pointer-events:none}
+.ctx.chat-context{z-index:51}.ctx.under,.ctx.chat-context.under{z-index:30}.ctx.chat-context>span{pointer-events:none}
 .tb-right{display:flex;align-items:center;gap:6px;margin-right:146px;height:100%}.link{color:var(--blue);font-size:14px;padding:4px 6px;border-radius:6px}.link:hover{background:var(--hover)}
 .panel{flex:none;border-left:1px solid var(--bd);height:100%;background:var(--main);display:flex;flex-direction:column;position:relative;padding-top:0}
 .panel .ph{height:44px;display:flex;align-items:center;gap:4px;padding:0 8px;flex:none}.ptab{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;color:var(--muted)}.ptab.on{background:var(--hover);color:var(--fg)}.ptab:hover{background:var(--hover)}
@@ -837,7 +837,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .arts{margin-top:44px}.arts .hd{display:flex;justify-content:space-between;color:var(--muted);padding:0 10px 8px}.arts .hd button{color:var(--muted)}.artgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:0 4px}
 .artc{border:1px solid var(--bd);border-radius:12px;overflow:hidden;background:var(--card);text-align:left;display:block;width:100%}.artc:hover{box-shadow:var(--shadow)}.artc .th{height:106px;display:flex;justify-content:center;align-items:flex-end;overflow:hidden;background:#efefef}[data-theme=dark] .artc .th{background:#222}.artc .th i{width:60%;height:64%;background:var(--main);border-radius:6px 6px 0 0;border:1px solid var(--bd)}
 .artc .ft{display:flex;justify-content:space-between;padding:9px 11px;background:var(--main);gap:8px}.artc .ft span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.artc .ft span:last-child{color:var(--muted)}
-.convo{max-width:748px;margin:0 auto;width:100%;padding:40px 24px 24px;display:flex;flex-direction:column;gap:22px}.conv-wide .convo{max-width:900px}
+.convo{max-width:784px;margin:0 auto;width:100%;padding:40px 24px 24px;display:flex;flex-direction:column;gap:22px}.cw-mid .convo{max-width:976px}.cw-wide .convo{max-width:1296px}
 .um{align-self:flex-end;max-width:88%;background:var(--card);border-radius:16px;padding:10px 16px;white-space:pre-wrap;line-height:1.5;font-size:14px}[data-theme=dark] .um{background:#2c2c2c}
 .am{display:flex;flex-direction:column;gap:12px;font-size:15px;line-height:1.6}
 .gray{color:var(--muted)}.line{display:flex;align-items:center;gap:6px;color:var(--muted);text-align:left;border-radius:6px;padding:2px 0;width:fit-content}.line:hover{color:var(--fg)}.lineb{color:var(--muted);padding:6px 0 6px 14px;border-left:2px solid var(--bd);font-size:13.5px;white-space:pre-wrap}
@@ -847,7 +847,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border
 .perm{border:1px solid var(--bd);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px}.perm .sp{flex:1}
 .artcard{display:flex;align-items:center;gap:12px;border:1px solid var(--bd);border-radius:12px;padding:10px 14px;width:100%;text-align:left}.artcard:hover{background:var(--hover)}
 .spinner{width:13px;height:13px;border:2px solid var(--bd);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;flex:none}
-.reply{padding:0 24px;max-width:748px;margin:0 auto;width:100%}.reply .composer{min-height:0;padding:8px 12px;flex-direction:row;align-items:center;border-radius:16px}.reply .composer textarea{min-height:24px;padding:0 8px;flex:1}.reply .comp-act{margin:0}.reply.big .composer{min-height:0}
+.reply{padding:0 24px;max-width:816px;margin:0 auto;width:100%}
+/* Conversación: la zona de desplazamiento ocupa todo el alto y el composer flota abajo, como Claude; el relleno inferior lo mide --replyh. */
+.main>.scroll.cv{position:absolute;top:44px;left:0;right:0;bottom:0;flex:none}.main>.scroll.cv .convo{padding-bottom:calc(var(--replyh,120px) + 24px)}.main>.reply{position:absolute;left:0;right:0;bottom:0;pointer-events:none}.main>.reply>*{pointer-events:auto}.main>.reply .foot{background:var(--main)}.reply.cw-mid{max-width:1008px}.reply.cw-wide{max-width:1328px}.reply .composer{min-height:0;padding:8px 12px;flex-direction:row;align-items:center;border-radius:16px}.reply .composer textarea{min-height:24px;padding:0 8px;flex:1}.reply .comp-act{margin:0}.reply.big .composer{min-height:0}
 .foot{display:flex;justify-content:space-between;color:var(--muted);padding:8px 8px 10px;font-size:13px}.foot .r{display:flex;gap:14px}.foot .r button{color:var(--fg);padding:0 4px}.foot .r .m{color:var(--muted)}
 .page{max-width:760px;margin:0 auto;width:100%;padding:56px 24px 40px}.page.wide{max-width:900px}.page h1{font-family:var(--serif);font-weight:500;font-size:28px;letter-spacing:-.01em}.phd{display:flex;align-items:center;gap:6px;margin-bottom:28px}.phd h1{flex:1}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;background:var(--hover);color:var(--fg);white-space:nowrap}.btn:hover{filter:brightness(.95)}.btn.dark{background:#141414;color:#fff}[data-theme=dark] .btn.dark{background:#ececec;color:#111}.btn:disabled{opacity:.45;cursor:default}.btn.line{background:none;border:1px solid var(--bd)}.btn.danger{color:var(--red)}
@@ -926,7 +928,7 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .pcol{display:flex;gap:10px;justify-content:space-between;padding:14px 14px;border-top:1px solid var(--bd2);margin-top:8px}.pcol button{width:26px;height:26px;border-radius:50%;border:2px solid transparent}.pcol button.on{outline:2px solid var(--fg);outline-offset:2px}.prst{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:46px;border-top:1px solid var(--bd2);border-radius:0 0 14px 14px}.prst:hover{background:var(--hover)}
 .psel{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:220px;height:40px;padding:0 14px;border-radius:10px;background:var(--input)}.psel:hover{filter:brightness(.97)}.lnk{text-decoration:underline;color:var(--fg2);margin-right:auto;margin-left:10px}
 .envbox{border:1px solid var(--bd);border-radius:12px;padding:6px 14px;margin-top:10px}.envh{display:flex;justify-content:space-between;align-items:center;min-height:42px}.agr{display:flex;align-items:center;gap:6px;padding:4px 8px}.envr{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--bd2)}.envr code{font-family:var(--mono);font-size:13px}.defp{background:rgba(26,111,214,.14);color:var(--blue);border-radius:999px;padding:2px 12px;font-size:13px}
-.arow::-webkit-scrollbar{height:0}
+.arow::-webkit-scrollbar{height:0}.arow::-webkit-scrollbar-button{display:none}
 .pv-top{z-index:40!important;-webkit-app-region:no-drag}
 .pv-head{height:44px;flex:none;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:8px;padding:0 10px 0 16px}.pv-head .nm{font-size:14.5px}
 .panel.proj{padding-top:44px}.panel.proj .ph{padding:0 8px;border-bottom:1px solid var(--bd)}.panel.proj .ph .ex{position:static;margin-left:auto;margin-right:4px}.panel.full.proj .ph{padding-left:8px}
@@ -953,9 +955,9 @@ table.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-weigh
 .aln{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin:6px 0 14px}.aln button{display:flex;align-items:center;gap:4px;color:var(--fg)}
 .abar{margin-bottom:14px}.ar,.ar2{display:flex;justify-content:space-between}.ar span:last-child,.ar2 span:last-child{color:var(--muted)}.trk{height:4px;background:var(--bd);border-radius:3px;margin:8px 0 8px;overflow:hidden}.trk i{display:block;height:100%;border-radius:3px}.asub{color:var(--muted);font-size:13px}.asub2{color:var(--muted);margin:22px 0 8px}.ar2{height:33px;align-items:center}
 .cbx{width:20px;height:20px;border-radius:5px;border:1.5px solid var(--bd);display:grid;place-items:center;flex:none}.cbx.on{background:#2c6bd8;border-color:#2c6bd8;color:#fff}
-.panel{margin-top:44px;height:calc(100% - 44px)}.panel.proj{padding-top:0}.panel.full{inset:44px 0 0 0;height:auto}.panel.full .ph{padding-left:8px}.panel.full.proj .ph{padding-left:8px}
+.panel{margin-top:44px;height:calc(100% - 44px)}.panel.top{margin-top:0;height:100%}.panel.top .ph{padding-right:200px}.tb-pbtn{position:absolute;top:0;right:0;height:44px;z-index:50;pointer-events:auto}.panel.proj{padding-top:0}.panel.full{inset:44px 0 0 0;height:auto}.panel.full .ph{padding-left:8px}.panel.full.proj .ph{padding-left:8px}
 .act:not(.pop){margin-top:44px;height:calc(100% - 44px);padding-top:0}.act:not(.pop) .asec:first-of-type{padding-top:7px;padding-bottom:7px}
-.tbline{position:absolute;right:0;bottom:0;height:1px;background:var(--bd);pointer-events:none}
+.tbline{position:absolute;right:0;bottom:0;height:0;border-bottom:1px solid var(--bd);pointer-events:none}
 .pv-head{border-bottom:0}.panel.proj .ph{border-bottom:0}
 .ulink{text-decoration:underline;text-underline-offset:4px;color:var(--fg)}
 .ctxw{position:relative;display:flex;align-items:center;margin-left:2px}
@@ -1310,7 +1312,7 @@ const attr = (name, v) => v === undefined || v === false || v === null ? '' : ` 
 const NARROW = 768
 const S = {
   theme: 'system', mode: 'chat', view: { n: 'home' }, history: [], fwd: [],
-  sidebarPref: true, drawerOpen: false, sidebarW: Math.min(420, Math.max(260, Math.round(innerWidth * 0.19))), w: innerWidth,
+  sidebarPref: true, drawerOpen: false, sidebarPeek: false, sidebarW: Math.min(420, Math.max(260, Math.round(innerWidth * 0.19))), w: innerWidth,
   panel: { open: false, w: 480, tabs: [], active: null }, panelFull: false,
   collapsed: { pinned: false, recents: false }, drafts: { chat: '', code: '' }, codeEnv: null,
   menu: null, toasts: [], tip: null,
@@ -1323,12 +1325,23 @@ const darkQuery = matchMedia('(prefers-color-scheme: dark)')
 
 function set(patch) { Object.assign(S, patch); render() }
 function go(v, mode) {
-  set({ view: v, mode: mode ?? S.mode, history: [...S.history, S.view].slice(-60), fwd: [], menu: null, drawerOpen: false })
+  set({ view: v, mode: mode ?? S.mode, history: [...S.history, S.view].slice(-60), fwd: [], menu: null, drawerOpen: false, sidebarPeek: false })
 }
 const back = () => S.history.length && set({ view: S.history[S.history.length - 1], history: S.history.slice(0, -1), fwd: [S.view, ...S.fwd], menu: null })
 const forward = () => S.fwd.length && set({ view: S.fwd[0], fwd: S.fwd.slice(1), history: [...S.history, S.view], menu: null })
 const setMode = m => set({ mode: m, view: { n: 'home' }, history: [...S.history, S.view], panel: { ...S.panel, open: false }, menu: null })
-const toggleSidebar = () => set(isNarrow() ? { drawerOpen: !S.drawerOpen } : { sidebarPref: !S.sidebarPref })
+const toggleSidebar = () => { peekCancel(); set(isNarrow() ? { drawerOpen: !S.drawerOpen, sidebarPeek: false } : { sidebarPref: !S.sidebarPref, sidebarPeek: false }) }
+/** Sidebar cerrada: al pasar el mouse sobre su botón se muestra encima del contenido y se oculta al salir; el clic la deja abierta. */
+let peekTimer
+const peekCancel = () => { clearTimeout(peekTimer); peekTimer = undefined }
+const peekStart = () => { peekCancel(); if (!isDocked() && !S.drawerOpen && !S.sidebarPeek) set({ sidebarPeek: true }) }
+const peekEnd = () => {
+  peekCancel()
+  peekTimer = setTimeout(function close() {
+    if (S.menu || S.modal) { peekTimer = setTimeout(close, 300); return }
+    peekTimer = undefined; if (S.sidebarPeek) set({ sidebarPeek: false })
+  }, 220)
+}
 function togglePanel(tab) {
   if (!tab) return set(isNarrow() ? { panelFull: !S.panelFull, drawerOpen: false } : { panel: { ...S.panel, open: !S.panel.open } })
   const has = S.panel.tabs.includes(tab)
@@ -1430,8 +1443,8 @@ function showMenuTip(text, row, placement = 'right') {
    JS 4. VISTAS
    ============================================================================================ */
 /** Botón de icono de la barra de título y de los paneles (IB de CAS). */
-const IB = (action, icon, { tip, kbd, on, disabled, s = 16, tipr, data = '' } = {}) =>
-  `<button class="ib${on ? ' on' : ''}" data-act="${action}"${data}${attr('data-tip', tip)}${attr('data-kbd', kbd)}${attr('data-tipr', tipr)}${attr('aria-label', tip)}${attr('disabled', disabled)}>${ic(icon, s)}</button>`
+const IB = (action, icon, { tip, kbd, on, disabled, s = 16, tipr, tipl, data = '' } = {}) =>
+  `<button class="ib${on ? ' on' : ''}" data-act="${action}"${data}${attr('data-tip', tip)}${attr('data-kbd', kbd)}${attr('data-tipr', tipr)}${attr('data-tipl', tipl)}${attr('aria-label', tip)}${attr('disabled', disabled)}>${ic(icon, s)}</button>`
 
 /* ---------- Barra de título y subcabecera ---------- */
 function titlebarHTML() {
@@ -1441,22 +1454,25 @@ function titlebarHTML() {
   const title = isProj ? '' : v.n === 'home' ? (code ? 'Nueva sesión' : '') : v.n === 'conv' ? (conv?.title ?? '') : ''
   const ctxLeft = docked ? S.sidebarW + 20 : 157
   const dragMargin = sbVisible ? Math.max(0, (narrow ? Math.min(390, VW() * 0.85) : S.sidebarW) - 140) : 0
-  return `<div class="tb">
-    ${pv ? `<div class="tbline" style="left:${docked ? S.sidebarW : 0}px"></div>` : ''}
+  // Con el panel lateral abierto el panel ocupa toda la altura (como Claude): la cabecera termina donde empieza el panel y solo el botón del panel queda sobre él.
+  const split = pv && !isProj && !isPage && !narrow
+  return `<div class="tb"${split ? ` style="right:${S.panel.w}px"` : ''}>
+    ${(pv || v.n === 'conv') && !isProj && !isPage ? `<div class="tbline" style="left:${docked ? S.sidebarW : 0}px"></div>` : ''}
     <div class="tb-left">
       ${IB('appmenu', 'menu', { tip: 'Menú', s: 15 })}
-      ${IB('sidebar', 'panelL', { tip: sbVisible ? 'Ocultar barra lateral' : 'Mostrar barra lateral', kbd: 'Ctrl+B', s: 16 })}
+      ${IB('sidebar', 'panelL', { tip: sbVisible ? 'Ocultar barra lateral' : 'Mostrar barra lateral', kbd: 'Ctrl+B', s: 16, tipl: '' })}
       ${IB('back', 'back', { tip: 'Atrás', kbd: 'Alt+←', disabled: !S.history.length, s: 14 })}${IB('fwd', 'fwd', { tip: 'Adelante', kbd: 'Alt+→', disabled: !S.fwd.length, s: 14 })}
     </div>
     <div class="drag" style="margin-right:0;margin-left:${dragMargin}px"></div>
-    ${!isProj && !isPage ? `<div class="tb-right">
+    ${!isProj && !isPage ? `<div class="tb-right"${split ? ' style="margin-right:8px"' : ''}>
       ${code && !narrow && !pv ? '<button class="link" data-act="whatsnew">Novedades</button>' : ''}
-      ${v.n === 'conv' && code ? `<button class="ib" data-act="share" style="width:auto;padding:0 8px;gap:6px;display:flex;align-items:center;white-space:nowrap">${ic('share', 15)}${!narrow ? 'Compartir' : ''}</button>` : ''}
+      ${v.n === 'conv' && code ? IB('share', 'share', { tip: 'Compartir' }) : ''}
       ${v.n === 'conv' ? (code ? IB('activity', 'list', { tip: 'Panel de actividad', on: !!S.prefs.actOpen }) : IB('outline', 'list', { tip: 'Esquema de la conversación' })) : ''}${v.n === 'home' && !code ? IB('temp', 'user', { tip: 'Chat temporal' }) : ''}
-      ${IB('panel', 'panelR', { tip: pv ? 'Ocultar panel lateral' : 'Mostrar panel lateral', kbd: 'Ctrl+.', on: pv, tipr: true })}
+      ${split ? '' : IB('panel', 'panelR', { tip: pv ? 'Ocultar panel lateral' : 'Mostrar panel lateral', kbd: 'Ctrl+.', on: pv, tipr: true })}
     </div>` : ''}
   </div>
-  ${title && !S.drawerOpen ? `<div class="ctx${conv ? ' chat-context' : ''}" style="left:${ctxLeft}px">
+  ${split ? `<div class="tb-right tb-pbtn">${IB('panel', 'panelR', { tip: 'Ocultar panel lateral', kbd: 'Ctrl+.', on: true, tipr: true })}</div>` : ''}
+  ${title && !S.drawerOpen ? `<div class="ctx${conv ? ' chat-context' : ''}${S.sidebarPeek ? ' under' : ''}" style="left:${ctxLeft}px">
     ${docked ? '<span style="position:absolute;left:-20px;top:12px;bottom:12px"></span>' : ''}<span style="overflow:hidden;text-overflow:ellipsis;min-width:0">${esc(title)}</span>
     ${conv ? `<button class="ib" aria-label="Opciones" data-act="convmenu" style="color:var(--fg)">${ic('more', 15)}</button>` : ''}
   </div>` : ''}`
@@ -1475,7 +1491,7 @@ const itemHTML = (c, { sm, indent } = {}) => `<div class="item${S.view.n === 'co
 const secHTML = (k, label, right = '') => `<button class="sec" data-act="sec" data-k="${k}">${esc(label)}${ic(S.collapsed[k] ? 'chevR' : 'chevD', 13)}<span class="sp"></span>${right}</button>`
 function sidebarHTML() {
   const docked = isDocked(), narrow = isNarrow()
-  if (!docked && !(narrow && S.drawerOpen)) return ''
+  if (!docked && !(narrow && S.drawerOpen) && !S.sidebarPeek) return ''
   const code = S.mode === 'code', v = S.view
   const row = (to, icon, label, { badge, node } = {}) => `<button class="row${v.n === to || (to === 'projects' && v.n === 'project') ? ' on' : ''}" data-act="nav" data-to="${to}">${node ?? ic(icon, 16)}<span class="lbl">${label}</span>${badge ? `<span class="badge">${badge}</span>` : ''}</button>`
   const mine = CONVS.filter(c => c.kind === (code ? 'code' : 'chat') && !c.archived && !c.pinned).sort((a, b) => b.updated - a.updated)
@@ -1487,11 +1503,12 @@ function sidebarHTML() {
       <button class="ib more" aria-label="Nueva sesión en ${esc(env)}" data-tip="Nueva sesión" data-tipr="" data-act="newingroup" data-env="${esc(env)}">${ic('plus', 17)}</button></div>
       ${S.collapsed['g' + env] ? '' : cs.map(c => itemHTML(c, { sm: true, indent: true })).join('')}</div>`
   const pinnedProjects = PROJECTS.filter(p => p.pinned)
-  return `${narrow ? '<div class="scrim" data-act="scrim"></div>' : ''}
-  <aside class="sidebar${narrow ? ' drawer' : ''}" style="width:${narrow ? Math.min(390, VW() * 0.85) : S.sidebarW}px" aria-label="Barra lateral">
+  return `${narrow && S.drawerOpen ? '<div class="scrim" data-act="scrim"></div>' : ''}
+  <aside class="sidebar${docked ? '' : ' drawer'}" style="width:${narrow ? Math.min(390, VW() * 0.85) : S.sidebarW}px" aria-label="Barra lateral">
     <div class="sb-top"><div class="mode" role="tablist">
       <button class="${S.mode === 'chat' ? 'on' : ''}" role="tab" aria-selected="${S.mode === 'chat'}" data-tip="Chat" data-act="mode" data-m="chat">${ic('chat', 16)}</button>
       <button class="${S.mode === 'code' ? 'on' : ''}" role="tab" aria-selected="${S.mode === 'code'}" data-tip="Code" data-act="mode" data-m="code">${ic('code', 16)}</button></div></div>
+    <div class="sb-body">
     <nav class="sb-nav">
       <button class="row${v.n === 'home' ? ' on' : ''}" data-act="nav" data-to="home" title="Ctrl+N">${ic('plus', 16)}<span class="lbl">Crear</span></button>
       <button class="row" data-act="search">${ic('search', 16)}<span class="lbl">Buscar</span></button>
@@ -1507,7 +1524,7 @@ function sidebarHTML() {
       ${code ? groups.map(groupHTML).join('')
         : secHTML('recents', 'Recientes', `<span class="ib" style="width:24px;height:24px" role="button" aria-label="Filtrar" data-act="filtermenu">${ic('filter', 17)}</span>`)
           + (!S.collapsed.recents ? mine.slice(0, 5).map(c => itemHTML(c)).join('') + '<button class="viewall" data-act="viewall">Ver todo</button>' : '')}
-    </div>
+    </div></div>
     <div class="sb-foot">
       <button class="user" aria-label="Menú de usuario" data-act="usermenu"><span class="av" aria-hidden="true">${profAvatar(14)}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(profName() || 'Usuario')}</span>${ic('chevD', 12)}</button>
       <div class="sp"></div>
@@ -1537,7 +1554,7 @@ function panelHTML() {
         <button style="margin-top:22px" data-act="tab" data-t="browser"><span class="sq" style="background:var(--hover)">${ic('globe', 15)}</span>Navegador<span class="k">Ctrl+Mayús+B</span></button>
         <div class="cap" style="margin-top:34px">Abre un archivo, artefacto o página para verlo aquí.</div></div></div>`
     : !active ? `<div class="pempty"><div class="lst">${Object.keys(TABS).slice(0, 6).map(k => `<button data-act="tab" data-t="${k}">${ic(TABS[k][1], 19)}${TABS[k][0]}<span class="k">${TABS[k][2]}</span></button>`).join('')}</div></div>` : panelBodyHTML(active)
-  return `<div class="panel${nar ? ' full' : ''}" style="${nar ? '' : `width:${p.w}px`}">${nar ? '' : '<div class="prs" data-act="panelresize"></div>'}
+  return `<div class="panel${nar ? ' full' : ''}${!nar && !['library', 'projects', 'plugins', 'explore', 'scheduled'].includes(S.view.n) ? ' top' : ''}" style="${nar ? '' : `width:${p.w}px`}">${nar ? '' : '<div class="prs" data-act="panelresize"></div>'}
     <div class="ph">${IB('newtab', 'plus', { tip: 'Nueva pestaña' })}${p.tabs.map(t => `<button class="ptab${t === active ? ' on' : ''}" data-act="tab" data-t="${t}">${ic(TABS[t][1], 14)}${TABS[t][0]}<span role="button" aria-label="Cerrar pestaña" data-act="closetab" data-t="${t}">${ic('x', 11)}</span></button>`).join('')}</div>
     <div class="pb">${body}</div></div>`
 }
@@ -2356,14 +2373,16 @@ function convoHTML(c) {
 
 /* ---------- Pintado de la conversación ---------- */
 const paintIn = (el, html) => { if (!el || el._html === html) return false; el.innerHTML = html; el._html = html; return true }
-function convShell() { return '<div class="scroll' + (S.prefs.width === 'Ancho' ? ' conv-wide' : '') + '" id="cv-scroll"><div class="convo" id="cv-convo"></div></div><div class="reply" id="cv-reply"></div>' }
+function convShell() { return '<div class="scroll cv' + cwClass() + '" id="cv-scroll"><div class="convo" id="cv-convo"></div></div><div class="reply' + cwClass() + '" id="cv-reply"></div>' }
+const replyRO = new ResizeObserver(() => { const r = $('#cv-reply'); if (r) r.parentElement.style.setProperty('--replyh', r.offsetHeight + 'px') })
+const cwClass = () => S.prefs.width === 'Ancho' ? ' cw-wide' : S.prefs.width === 'Mediano' ? ' cw-mid' : ''
 S.follow = true
 function renderConv(opts = {}) {
   const c = S.view.n === 'conv' ? convOf(S.view.id) : null
   if (!c) { actDestroy(); return }
   genericSeed(c)
   const sc = $('#cv-scroll'), convo = $('#cv-convo'), reply = $('#cv-reply'); if (!sc || !convo) return
-  actSync(c)
+  actSync(c); replyRO.observe(reply)
   const changed = paintIn(convo, convoHTML(c))
   if (changed) { actAttach(); measureUserText(); layoutOutputs() } else actAttach()
   const ta = document.activeElement?.id === 'draft' ? document.activeElement : null, sel = ta ? [ta.selectionStart, ta.selectionEnd] : null
@@ -3460,7 +3479,7 @@ const projAddChat = (id, m) => { const p = projOf(id); p.chat = [...p.chat, { id
 Object.assign(S.prefs, Object.fromEntries(Object.entries({ uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
   virtual: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
   startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', work: 'Seleccionar', twoStep: false, breaks: true }).filter(([k]) => S.prefs[k] === undefined)))
-const DDOPTS = { work: ['Seleccionar', 'Desarrollo', 'Diseño', 'Investigación', 'Otro'], uiFont: ['Predeterminada · Sistema', 'Serif', 'Monoespaciada'], respFont: ['Coincidir con la interfaz', 'Serif', 'Sans'], width: ['Estrecho', 'Ancho'],
+const DDOPTS = { work: ['Seleccionar', 'Desarrollo', 'Diseño', 'Investigación', 'Otro'], uiFont: ['Predeterminada · Sistema', 'Serif', 'Monoespaciada'], respFont: ['Coincidir con la interfaz', 'Serif', 'Sans'], width: ['Estrecho', 'Mediano', 'Ancho'],
   zoom: ['90%', '100%', '110%', '125%'], motion: ['Sistema', 'Reducido', 'Completo'], contrast: ['Sistema', 'Normal', 'Alto'], toasts: ['Cerrar automáticamente', 'Mantener abiertos'] }
 const SNAV = [[['General', 'cog'], ['Cuenta', 'user'], ['Facturación', 'card'], ['Uso', 'gauge']], [['Apariencia', 'palette'], ['Tu CAS', 'bellhop'], ['Capacidades', 'bag'], ['Notificaciones', 'bell'], ['Privacidad', 'shield'], ['Bienestar', 'heart']],
   [['Proveedores', 'plugin'], ['Plugins', 'plugin'], ['Code', 'code']], [['Aplicación de escritorio', 'monitor']]]
@@ -3878,11 +3897,13 @@ function paintOverlay() {
   else if (S.modal?.fresh) { S.modal.fresh = false; const f = $('.overlay [data-af]'); if (f) { f.focus(); f.setSelectionRange?.(f.value.length, f.value.length) } }
   else if (fid && document.activeElement !== act || (fid && !document.activeElement?.dataset?.fid)) { const n = document.querySelector(`[data-fid="${CSS.escape(fid)}"]`); if (n) { n.focus(); if (sel && n.setSelectionRange) n.setSelectionRange(sel[0], sel[1]) } }
 }
+/** Línea bajo la cabecera de la sidebar: solo con la barra fijada y desplazada; nunca en el peek por hover. */
+function syncSbLine() { const a = $('.sidebar'), b = $('.sb-body'); if (a && b) a.classList.toggle('sb-scrolled', b.scrollTop > 0 && !S.sidebarPeek) }
 function render() {
   const dark = S.theme === 'dark' || (S.theme === 'system' && darkQuery.matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   paint('r-tb', titlebarHTML()); fitContext()
-  paint('r-sb', sidebarHTML(), '.sb-scroll')
+  paint('r-sb', sidebarHTML(), '.sb-body'); syncSbLine()
   const v = S.view
   if (v.n === 'library' && S.prevN !== 'library') { S.lib = { tab: null, view: 'grid', q: '', folder: null, state: 'Activos', tpl: 'Plantilla', who: 'Cualquier persona', pinnedOnly: false, more: {}, owner: 'De cualquier persona', rstate: 'Activos', ctype: 'Todos', grp: 'Carpeta', sort: 'Última actualización', envF: 'Todo', arts: [] } }
   if (v.n === 'project' && (S.prevN !== 'project' || S.prevId !== v.id)) S.proj = { tab: 'hilos', extra: [], q: '', col: { resolved: true }, fq: null, desc: true, art: true, draft: '', open: {} }
@@ -4224,11 +4245,11 @@ function projScrollFix() {
   if (S.pvKey !== key) { S.pvKey = key; const el = $('#pvscroll'); if (el) el.scrollTop = el.scrollHeight }
 }
 const setPrefKeep = (k, v) => { S.prefs[k] = v }
-// Efectos vivos de las preferencias, los mismos que tiene CAS: Zoom (Electron), Ancho (clase .conv-wide) y el nombre de perfil.
+// Efectos vivos de las preferencias, los mismos que tiene CAS: Zoom (Electron), Ancho y Mediano (clases .cw-wide y .cw-mid) y el nombre de perfil.
 // Fuente de la interfaz, fuente de las respuestas, Movimiento y Contraste solo se guardan en CAS; aquí también.
 function applyPrefs(k) {
   if (k === undefined || k === 'zoom') { document.documentElement.style.zoom = ZF() === 1 ? '' : ZF(); document.documentElement.style.setProperty('--zf', ZF()); if (k) { S.w = VW(); if (S.w >= NARROW) { S.drawerOpen = false; S.panelFull = false } if (S.menu) closeMenu(true); render() } }
-  if (k === 'width') $('#cv-scroll')?.classList.toggle('conv-wide', S.prefs.width === 'Ancho')
+  if (k === 'width') for (const e of [$('#cv-scroll'), $('#cv-reply')]) if (e) { e.classList.remove('cw-mid', 'cw-wide'); const c = cwClass().trim(); if (c) e.classList.add(c) }
 }
 const getPath = (o, path) => path.split('.').reduce((a, k) => a?.[k], o)
 const setPath = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v }
@@ -4449,6 +4470,9 @@ document.addEventListener('mousedown', e => {
 })
 document.addEventListener('dblclick', e => { if (e.target.closest('[data-act=resizer]')) set({ sidebarW: 320 }) })
 document.addEventListener('contextmenu', e => e.preventDefault())
+// Sidebar cerrada: hover sobre su botón (o sobre la barra ya visible) la muestra y la oculta al salir (peek de CAS).
+document.addEventListener('mouseover', e => { if (e.target.closest?.('[data-act=sidebar]')) peekStart(); else if (e.target.closest?.('.sidebar')) peekCancel() })
+document.addEventListener('mouseout', e => { const from = e.target.closest?.('[data-act=sidebar], .sidebar'); if (from && !e.relatedTarget?.closest?.('[data-act=sidebar], .sidebar')) peekEnd() })
 document.addEventListener('mouseover', e => {
   const mi = e.target.closest('.menu .mi')
   if (mi && S.menu) {
@@ -4464,7 +4488,7 @@ document.addEventListener('mouseover', e => {
   } else if (S.tip) { S.tip = null; paintOverlay() }
 })
 document.addEventListener('mouseleave', () => { if (S.tip) { S.tip = null; paintOverlay() } })
-document.addEventListener('scroll', () => { if (S.tip) { S.tip = null; paintOverlay() } }, true)
+document.addEventListener('scroll', e => { if (e.target.classList?.contains('sb-body')) syncSbLine(); if (S.tip) { S.tip = null; paintOverlay() } }, true)
 document.addEventListener('keydown', e => {
   const c = e.ctrlKey || e.metaKey, key = e.key.toLowerCase()
   if (e.key === 'Escape') { if (S.trust) return; if (S.menu) closeMenu(); else if (S.modal) modalEsc(); else if (S.drawerOpen) set({ drawerOpen: false }); return }

@@ -80,7 +80,7 @@
 .md .md-code-acts{display:flex;gap:4px}
 .md .md-code pre{margin:0;padding:12px 28px 20px;overflow-x:auto;font-family:var(--mono);font-size:14px;line-height:1.65;tab-size:4;color:var(--fg)}
 .md .md-code pre code{font:inherit;background:none;border:0;padding:0;color:inherit;white-space:pre}
-.md .md-code pre::-webkit-scrollbar,.md .md-table-scroll::-webkit-scrollbar{height:10px}
+.md .md-code pre::-webkit-scrollbar,.md .md-table-scroll::-webkit-scrollbar{height:12px}
 
 
 /* En las respuestas, como en Claude Desktop: tarjeta con borde, del ancho del código, sin etiqueta y con copiar en la esquina.
