@@ -223,6 +223,7 @@ async function main() {
         const navNames = () => [...box.querySelectorAll('.snav .row')].map(row => row.innerText.trim())
         const before = navNames(), content = box.querySelector('.scont').innerText
         const label = box.querySelector('.snav .srch')
+        if (document.activeElement !== field || document.querySelector('.sres-menu')) throw new Error('Opening Configuración must focus the search field with no results shown')
         await type('ZOOM')
         if (!labels().includes('Apariencia') || !labels().includes('Zoom')) throw new Error('Search by title failed: ' + labels().join(' | '))
         if (menu().querySelector('.tgl, button.btn, input')) throw new Error('A result must not hold controls')
@@ -237,6 +238,13 @@ async function main() {
         if (!labels().some(text => text.startsWith('Desplazarse al final'))) throw new Error('Search by description failed: ' + labels().join(' | '))
         await type('e')
         if (![...menu().querySelectorAll('.sres-more')].some(item => item.innerText.trim().startsWith('+') && item.innerText.trim().endsWith(' más'))) throw new Error('A category with more results must say how many are left')
+        for (const query of ['x', 'cronologia']) {
+          await type(query)
+          const rows = [...menu().querySelectorAll('.sres-row')]
+          if (rows.some(row => !row.innerText.trim())) throw new Error('A result must have a title: ' + query)
+          if (rows.some(row => row.innerText.length > 60 || row.innerText.includes('Elige cuánta') || row.innerText.includes('Solo local') || row.innerText.includes('ShellEdiciones'))) throw new Error('A result must show only its title: ' + rows.map(row => row.innerText.trim()).join(' | '))
+          if (menu().lastElementChild.getBoundingClientRect().bottom + 8 < menu().getBoundingClientRect().bottom) throw new Error('The menu must fit its content')
+        }
         await type('zzzz')
         if (menu().innerText.trim() !== 'No hay configuraciones coincidentes' || navNames().join() !== before.join() || box.querySelector('.scont').innerText !== content) throw new Error('Empty result is wrong: ' + menu().innerText)
         await type('zoom')

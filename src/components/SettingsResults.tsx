@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
-import { matchRange, searchSettings, type SearchGroup, type SearchOption } from '../settings-search'
+import { matchRanges, searchSettings, type SearchGroup, type SearchOption } from '../settings-search'
 import './settings-search.css'
 
 /**
@@ -34,8 +34,10 @@ export const menuRows = (groups: SearchGroup[]): MenuRow[] => groups.flatMap((gr
 export const selectableRows = (groups: SearchGroup[]) => menuRows(groups).filter((row): row is Exclude<MenuRow, { kind: 'more' }> => row.kind !== 'more')
 
 function Marked({ text, query }: { text: string; query: string }) {
-  const range = matchRange(text, query)
-  return range ? <>{text.slice(0, range[0])}<mark>{text.slice(range[0], range[1])}</mark>{text.slice(range[1])}</> : <>{text}</>
+  const parts: ReactNode[] = []
+  let at = 0
+  for (const [start, end] of matchRanges(text, query)) { parts.push(text.slice(at, start), <mark key={start}>{text.slice(start, end)}</mark>); at = end }
+  return <>{parts}{text.slice(at)}</>
 }
 
 /** The results of searching Configuración, in a menu under the search field: by category, with the settings found under each. */

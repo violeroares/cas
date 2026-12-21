@@ -211,7 +211,7 @@ export function SettingsModal({ section }: { section: string }) {
   }
   return <Overlay><div className="modal setm" role="dialog" aria-label="Configuración">
     <div className="hd"><span>Configuración</span><button className="ib" aria-label="Cerrar" onClick={closeModal}><Icon n="x" s={16} /></button></div>
-    <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch" ref={field}><Icon n="search" s={15} /><input placeholder="Buscar" value={q} onChange={e => { setQ(e.target.value); setMenu(true); setAct(0) }} onKeyDown={key} onFocus={() => setMenu(true)} onBlur={() => setMenu(false)} /></label>
+    <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch" ref={field}><Icon n="search" s={15} /><input placeholder="Buscar" autoFocus value={q} onChange={e => { setQ(e.target.value); setMenu(true); setAct(0) }} onKeyDown={key} onFocus={() => setMenu(true)} onBlur={() => setMenu(false)} /></label>
       {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => open(n as string)}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
       </nav>
       <div className="scont">{body[cur]}</div></div>{searching && <SettingsSearchIndex query={q} sections={names.map(name => ({ name, content: body[name === 'Modelos' ? 'Proveedores' : name] }))} onGroups={next => setGroups(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next)} />}{searching && menu && <SettingsSearchMenu anchor={field.current} query={q} groups={groups} active={act} icons={icons} onActive={setAct} onPick={pick} />}</div></Overlay>

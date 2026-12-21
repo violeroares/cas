@@ -13,22 +13,25 @@ export function readableText(element: Element) {
   return parts.join(' ')
 }
 
-/** The part of `label` that matches `query` (without accents or case), as positions in `label`, to show it highlighted. */
-export function matchRange(label: string, query: string): [number, number] | undefined {
+/** Where `label` matches `query` (without accents or case), as positions in `label`, to show every match highlighted. */
+export function matchRanges(label: string, query: string): [number, number][] {
   const wanted = normalizeSearch(query)
-  if (!wanted) return
+  if (!wanted) return []
   let plain = ''
   const origin: number[] = []
+  const widths: number[] = []
   for (let at = 0; at < label.length;) {
-    const point = label.codePointAt(at)!, size = point > 0xffff ? 2 : 1
+    const size = label.codePointAt(at)! > 0xffff ? 2 : 1
     const folded = label.slice(at, at + size).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s/g, ' ')
-    for (const char of folded) { plain += char; origin.push(at) }
+    for (const char of folded) { plain += char; origin.push(at); widths.push(size) }
     at += size
   }
-  const found = plain.indexOf(wanted)
-  if (found < 0) return
-  const last = found + wanted.length - 1
-  return [origin[found], origin[last] + (label.codePointAt(origin[last])! > 0xffff ? 2 : 1)]
+  const found: [number, number][] = []
+  for (let from = plain.indexOf(wanted); from >= 0; from = plain.indexOf(wanted, from + wanted.length)) {
+    const last = from + wanted.length - 1
+    found.push([origin[from], origin[last] + widths[last]])
+  }
+  return found
 }
 
 /** One thing to open in a section: a heading or a setting, by its position among the children of the section's content. */
@@ -41,15 +44,20 @@ export function contentChildren(element: Element): Element[] {
   return [...(only?.classList.contains('cs') ? only.children : element.children)]
 }
 
+const clean = (text: string | null) => (text ?? '').replace(/\s+/g, ' ').trim()
+const auxiliary = (node: Element) => node.tagName === 'SMALL' || /badge|pill|tag/i.test(node.className?.toString() ?? '')
+
+/**
+ * The title of a setting: the text of its own title element, never its description, its badges or what its controls show. Without one the
+ * element is not an entry of its own (its text can still make the section match).
+ */
 function titleOf(item: Element) {
-  const text = item.querySelector('.tx')
-  if (text) {
-    const copy = text.cloneNode(true) as Element
-    copy.querySelectorAll('small').forEach(node => node.remove())
-    const title = (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
-    if (title) return title
-  }
-  return (item.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  const own = item.matches('.tx') ? item : item.querySelector('.tx')
+  if (!own) return ''
+  const direct = clean([...own.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join(' '))
+  if (direct) return direct
+  const first = [...own.children].find(node => !auxiliary(node))
+  return first ? clean(first.textContent) : ''
 }
 
 /**
@@ -65,7 +73,9 @@ export function searchSettings(container: Element, query: string): SearchGroup[]
     const options: SearchOption[] = []
     contentChildren(body).forEach((child, index) => {
       if (!matchesSearch(readableText(child), query)) return
-      options.push({ index, kind: child.tagName === 'H3' ? 'heading' : 'item', label: child.tagName === 'H3' ? (child.textContent ?? '').trim() : titleOf(child) })
+      const heading = child.tagName === 'H3'
+      const label = heading ? clean(child.textContent) : titleOf(child)
+      if (label) options.push({ index, kind: heading ? 'heading' : 'item', label })
     })
     if (options.length || matchesSearch(name, query)) groups.push({ section: name, options })
   }

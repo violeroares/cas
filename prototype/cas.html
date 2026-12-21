@@ -3829,33 +3829,35 @@ function readableText(el) {
   for (const n of [el, ...el.querySelectorAll('[aria-label],[title],[placeholder]')]) for (const a of ['aria-label', 'title', 'placeholder']) { const v = n.getAttribute(a); if (v) parts.push(v) }
   return parts.join(' ')
 }
-function matchRange(label, q) {
-  const w = normalizeSearch(q); if (!w) return
-  let plain = ''; const origin = []
+function matchRanges(label, q) {
+  const w = normalizeSearch(q); if (!w) return []
+  let plain = ''; const origin = [], widths = []
   for (let at = 0; at < label.length;) {
     const size = label.codePointAt(at) > 0xffff ? 2 : 1
-    for (const ch of label.slice(at, at + size).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s/g, ' ')) { plain += ch; origin.push(at) }
+    for (const ch of label.slice(at, at + size).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s/g, ' ')) { plain += ch; origin.push(at); widths.push(size) }
     at += size
   }
-  const found = plain.indexOf(w); if (found < 0) return
-  const last = found + w.length - 1
-  return [origin[found], origin[last] + (label.codePointAt(origin[last]) > 0xffff ? 2 : 1)]
+  const found = []
+  for (let from = plain.indexOf(w); from >= 0; from = plain.indexOf(w, from + w.length)) { const last = from + w.length - 1; found.push([origin[from], origin[last] + widths[last]]) }
+  return found
 }
 function contentChildren(el) {
   const only = el.children.length === 1 ? el.firstElementChild : undefined
   return [...(only?.classList.contains('cs') ? only.children : el.children)]
 }
+const cleanText = t => (t ?? '').replace(/\s+/g, ' ').trim()
+const auxiliaryNode = n => n.tagName === 'SMALL' || /badge|pill|tag/i.test(n.className?.toString() ?? '')
 function settingTitle(item) {
-  const tx = item.querySelector('.tx')
-  if (tx) { const c = tx.cloneNode(true); c.querySelectorAll('small').forEach(n => n.remove()); const t = (c.textContent ?? '').replace(/\s+/g, ' ').trim(); if (t) return t }
-  return (item.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  const own = item.matches('.tx') ? item : item.querySelector('.tx'); if (!own) return ''
+  const direct = cleanText([...own.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ')); if (direct) return direct
+  const first = [...own.children].find(n => !auxiliaryNode(n)); return first ? cleanText(first.textContent) : ''
 }
 function searchSettings(container, q) {
   const groups = []
   for (const section of container.querySelectorAll(':scope > section[data-section]')) {
     const name = section.getAttribute('data-section'), body = section.querySelector(':scope > .sres-body'); if (!body) continue
     const options = []
-    contentChildren(body).forEach((child, index) => { if (matchesSearch(readableText(child), q)) options.push({ index, label: child.tagName === 'H3' ? (child.textContent ?? '').trim() : settingTitle(child) }) })
+    contentChildren(body).forEach((child, index) => { if (!matchesSearch(readableText(child), q)) return; const label = child.tagName === 'H3' ? cleanText(child.textContent) : settingTitle(child); if (label) options.push({ index, label }) })
     if (options.length || matchesSearch(name, q)) groups.push({ section: name, options })
   }
   return groups
@@ -3868,7 +3870,7 @@ function revealSetting(index) {
   return true
 }
 const SHOWN_OPTIONS = 3
-const markedText = (text, q) => { const r = matchRange(text, q); return r ? esc(text.slice(0, r[0])) + '<mark>' + esc(text.slice(r[0], r[1])) + '</mark>' + esc(text.slice(r[1])) : esc(text) }
+const markedText = (text, q) => { let at = 0, out = ''; for (const [a, b] of matchRanges(text, q)) { out += esc(text.slice(at, a)) + '<mark>' + esc(text.slice(a, b)) + '</mark>'; at = b } return out + esc(text.slice(at)) }
 /** Rellena el menú de resultados con lo que coincide en el contenido montado y lo coloca bajo el campo, más ancho que él. */
 function placeSettingsSearch() {
   const m = S.modal; if (m?.k !== 'settings') return
@@ -3892,7 +3894,7 @@ function pickSetting(section, index) {
 }
 function settingsHTML(m) {
   const st = m.st, cur = m.s === 'Modelos' ? 'Proveedores' : m.s === 'desktop' ? 'Aplicación de escritorio' : m.s, searching = (st.q ?? '').trim() !== ''
-  return ovl(`<div class="modal setm" role="dialog" aria-label="Configuración"><div class="hd"><span>Configuración</span>${xBtn}</div><div class="bd"><nav class="snav" aria-label="Secciones"><label class="srch">${ic('search', 15)}<input placeholder="Buscar" data-fid="setq" data-setq value="${esc(st.q)}"></label>
+  return ovl(`<div class="modal setm" role="dialog" aria-label="Configuración"><div class="hd"><span>Configuración</span>${xBtn}</div><div class="bd"><nav class="snav" aria-label="Secciones"><label class="srch">${ic('search', 15)}<input placeholder="Buscar" data-fid="setq" data-setq data-af value="${esc(st.q)}"></label>
     ${SNAV.map((g, i) => `<div>${i > 0 ? '<hr>' : ''}${g.map(([n, i2]) => `<button class="row${n === cur ? ' on' : ''}" data-act="setsec" data-s="${n}">${ic(i2, 16)}<span>${n}</span></button>`).join('')}</div>`).join('')}
     </nav><div class="scont">${settingsBody(cur)}</div></div>${searching ? `<div hidden aria-hidden="true" class="sres-index">${SNAV.flat().map(([n]) => `<section data-section="${n}"><div class="sres-body">${settingsBody(n === 'Modelos' ? 'Proveedores' : n)}</div></section>`).join('')}</div>` : ''}</div>${S.tfOpen ? trustedDialogHTML() : ''}`) + (searching ? '<div class="sres-menu" id="sres-menu" role="listbox" aria-label="Resultados de la búsqueda" style="visibility:hidden"></div>' : '')
 }
