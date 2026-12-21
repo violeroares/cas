@@ -33,7 +33,7 @@ const defaults: State = {
   profileAvatar: null,
   prefs: { uiFont: 'Predeterminada · Sistema', respFont: 'Coincidir con la interfaz', width: 'Estrecho', zoom: '100%', motion: 'Sistema', contrast: 'Sistema', toasts: 'Cerrar automáticamente',
     virtual: true, scrollSend: true, hotkeys: true, memory: true, trainData: false, location: false, webSearch: true, artifacts: true, thinking: true, notif: true, sound: false, greet: true,
-    startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', work: 'Seleccionar', twoStep: false, breaks: true },
+    startup: false, tray: true, quick: true, autoUpdate: true, keepAwake: false, remote: false, branchPrefix: 'claude/', autoArchive: true, hooks: true, instr: '', fullName: '', callMe: '', twoStep: false },
   scheduled: [], unread: true, panelFull: false,
 }
 let state: State = defaults

@@ -56,3 +56,9 @@
 .cs-prow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:6px 0 0}
 .cs-prow .tx{min-width:0}.cs-prow code{font-family:var(--mono);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .cs-prow time{color:var(--muted);font-size:12px;white-space:nowrap}
+
+/* Capacidades (etapa B): selectores sin caja, aviso informativo y descripción de grupo. */
+.cs-dd{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:8px;color:var(--fg);flex:none}.cs-dd svg{color:var(--muted)}.cs-dd:disabled{opacity:.6;cursor:default}
+.cs-desc{color:var(--muted);font-size:13px;line-height:1.4;margin:0 0 6px}
+.cs-note{display:flex;align-items:center;gap:10px;border:1px solid var(--bd2);border-radius:12px;padding:14px 16px;margin:18px 0;color:var(--fg2)}.cs-note svg{flex:none;color:var(--muted)}
+.cs-sel.wide{width:270px}.cs-link.blk{display:inline-flex;align-items:center;margin:10px 0 4px}

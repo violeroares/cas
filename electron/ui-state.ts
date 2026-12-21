@@ -4,8 +4,8 @@ import { modelIdentity, record } from '../src/persistence-contract'
 const themes = ['light', 'dark', 'system']
 const boolPrefs = ['vshort', 'virtual', 'scrollSend', 'hotkeys', 'memory', 'trainData', 'location', 'webSearch', 'artifacts',
   'thinking', 'notif', 'sound', 'greet', 'startup', 'tray', 'quick', 'autoUpdate', 'keepAwake', 'remote', 'autoArchive',
-  'hooks', 'actOpen', 'actRemote', 'designBanner', 'showTips', 'breaks']
-const textPrefs = ['uiFont', 'respFont', 'width', 'zoom', 'motion', 'contrast', 'toasts', 'branchPrefix', 'instr', 'work']
+  'hooks', 'actOpen', 'actRemote', 'designBanner', 'showTips']
+const textPrefs = ['uiFont', 'respFont', 'width', 'zoom', 'motion', 'contrast', 'toasts', 'branchPrefix', 'instr']
 const tabs = ['changes', 'browser', 'files', 'terminal', 'tasks', 'doc', 'sheet', 'slides', 'data', 'design', 'board', 'sidechat']
 const text = (value: unknown, max = 200000): value is string => typeof value === 'string' && value.length <= max
 const num = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)

@@ -38,7 +38,7 @@ export function Titlebar() {
   const title = proj ? '' : s.view.n === 'home' ? (s.mode === 'code' ? 'Nueva sesión' : '') : s.view.n === 'conv' ? conv?.title ?? '' : ''
   const ctxLeft = s.docked ? s.sw + 20 : 157
   const appMenu = (e: React.MouseEvent<HTMLButtonElement>) => openMenu(e.currentTarget, [
-    { label: 'Nueva sesión', kbd: 'Ctrl+N', onClick: () => go({ n: 'home' }) }, { label: 'Buscar', kbd: 'Ctrl+K', onClick: () => openModal({ k: 'search', tab: 'Todo' }) }, { label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Cuenta' }) }, { sep: true },
+    { label: 'Nueva sesión', kbd: 'Ctrl+N', onClick: () => go({ n: 'home' }) }, { label: 'Buscar', kbd: 'Ctrl+K', onClick: () => openModal({ k: 'search', tab: 'Todo' }) }, { label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Perfil' }) }, { sep: true },
     { label: 'Ver', items: [{ label: 'Alternar barra lateral', kbd: 'Ctrl+B', onClick: toggleSidebar }, { label: 'Alternar panel lateral', kbd: 'Ctrl+.', onClick: () => togglePanel() }, { label: 'Tema claro', onClick: () => set({ theme: 'light' }) }, { label: 'Tema oscuro', onClick: () => set({ theme: 'dark' }) }, { label: 'Tema del sistema', onClick: () => set({ theme: 'system' }) }] },
     { label: 'Ayuda', items: [{ label: 'Atajos de teclado', kbd: 'Ctrl+/', onClick: () => openModal({ k: 'shortcuts' }) }, { label: 'Novedades', onClick: () => openModal({ k: 'whatsnew' }) }] }, { sep: true }, { label: 'Salir', onClick: () => window.close() }], 240)
   return <>
@@ -189,7 +189,7 @@ export function Sidebar() {
       </div></div>
       <div className="sb-foot">
         <button className="user" aria-label="Menú de usuario" onClick={e => openMenu(e.currentTarget, [
-          { header: name }, { icon: 'gear2', label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Cuenta' }) }, { icon: 'gauge', label: 'Uso', onClick: () => openModal({ k: 'settings', s: 'Uso' }) },
+          { header: name }, { icon: 'gear2', label: 'Configuración', kbd: 'Ctrl+,', onClick: () => openModal({ k: 'settings', s: 'Perfil' }) }, { icon: 'gauge', label: 'Uso', onClick: () => openModal({ k: 'settings', s: 'Uso' }) },
           { icon: 'globe', label: 'Idioma', onClick: () => toast('Idioma: Español') }, { icon: 'help', label: 'Ayuda', items: [{ label: 'Atajos de teclado', kbd: 'Ctrl+/', onClick: () => openModal({ k: 'shortcuts' }) }, { label: 'Novedades', onClick: () => openModal({ k: 'whatsnew' }) }, { label: 'Enviar comentarios', onClick: () => openModal({ k: 'feedback' }) }] }, { icon: 'chat', label: 'Enviar comentarios', onClick: () => toast('Comentarios (simulado)') },
           { sep: true },
           { icon: 'devices', label: 'Obtén apps y extensiones', onClick: () => toast('Abriría claude.com/download') }, { icon: 'key', label: 'Obtener claves de API', ext: true, onClick: () => toast('Abriría console.anthropic.com') }], 272, true)}>
