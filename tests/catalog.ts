@@ -187,6 +187,8 @@ async function main() {
     assert(!persistenceRequest(repo, { action: 'save', changes: { prefs: { apiKey: fakeKey } } }).error)
     assert(!JSON.stringify(repo.ui()).includes(fakeKey))
     ipcMain.handle('theme:set', () => false)
+    // The search of Configuración mounts every section, among them the one of folders, which asks Main for its registry.
+    ipcMain.handle('environment:request', () => ({ error: 'Registro de carpetas no disponible.' }))
     ipcMain.handle('win:zoom', () => {})
     window = new BrowserWindow({
       width: 1280, height: 800, show: false,
@@ -211,6 +213,38 @@ async function main() {
       await frame()
       window.dispatchEvent(new KeyboardEvent('keydown', {key: ',', ctrlKey: true}))
       await frame()
+      // Búsqueda de Configuración: sobre lo que las secciones muestran de verdad, sin tildes ni mayúsculas.
+      {
+        const box = document.querySelector('.setm')
+        const field = box.querySelector('.snav .srch input')
+        const type = async value => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })); await frame(); await frame() }
+        const shown = () => [...box.querySelectorAll('.scont .setrow')].filter(row => getComputedStyle(row).display !== 'none' && !row.closest('.sres-hide'))
+        const rows = () => shown().map(row => row.innerText.split(String.fromCharCode(10)).join(' ').trim())
+        await type('ZOOM')
+        if (!rows().some(text => text.startsWith('Zoom')) || rows().some(text => text.startsWith('Tema'))) throw new Error('Search by title failed: ' + rows().join(' | '))
+        const nav = [...box.querySelectorAll('.snav .row')].map(row => row.innerText.trim())
+        if (!nav.includes('Apariencia') || nav.includes('Perfil')) throw new Error('Navigation must keep only the sections with results: ' + nav.join(','))
+        await type('conversacion')
+        if (!rows().some(text => text.startsWith('Ancho de la conversación'))) throw new Error('Search without accents failed: ' + rows().join(' | '))
+        await type('desplazarse al final')
+        if (!rows().some(text => text.startsWith('Desplazarse al final'))) throw new Error('Search by title failed: ' + rows().join(' | '))
+        await type('quedarte en la parte que estás leyendo')
+        if (!rows().some(text => text.startsWith('Desplazarse al final'))) throw new Error('Search by description failed: ' + rows().join(' | '))
+        await type('zzzz')
+        if (rows().length || !box.querySelector('.scont').innerText.includes('No se encontraron configuraciones') || box.querySelectorAll('.snav .row').length) throw new Error('Empty result is wrong: ' + box.querySelector('.scont').innerText.slice(0, 80))
+        await type('tema')
+        const category = [...box.querySelectorAll('.scont .sres-cat')].find(item => item.innerText.trim() === 'Apariencia')
+        if (!category) throw new Error('A result must name its section')
+        category.click()
+        await frame(); await frame()
+        if (box.querySelector('.sres') || !box.querySelector('.scont').innerText.includes('Fuente de la interfaz') || field.value !== '') throw new Error('Opening a result must show its section')
+        await type('zoom'); await type('')
+        if (box.querySelector('.sres') || !box.querySelector('.scont').innerText.includes('Fuente de la interfaz')) throw new Error('Clearing must restore the section')
+        document.querySelector('.setm .hd [aria-label=Cerrar]').click()
+        await frame()
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: ',', ctrlKey: true}))
+        await frame()
+      }
       await click(document, 'Proveedores')
       const settings = document.querySelector('.setm')
       const content = settings.querySelector('.scont')

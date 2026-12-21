@@ -12,6 +12,7 @@ import { useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { ProfileAvatar } from './ProfileAvatar'
 import { saveSessionEnvironment } from '../environment'
+import { SettingsResults } from './SettingsResults'
 import { closeModal, createConv, deleteConv, getState, go, openMenu, openModal, renameConversation, set, setPref, toast, updateConv, updateProject, useS } from '../store'
 import { Overlay, Toggle } from './ui'
 import { ProjectSettings } from '../views/Project'
@@ -154,7 +155,7 @@ function CapabilitySettings() {
 }
 
 export function SettingsModal({ section }: { section: string }) {
-  const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState('')
+  const p = useS(s => s.prefs); const theme = useS(s => s.theme); const def = useS(s => s.defaults); const plugins = useS(s => s.plugins); const [q, setQ] = useState(''); const [found, setFound] = useState<string[]>()
   const T = ({ k, t, d }: { k: string; t: ReactNode; d?: ReactNode }) => <Row t={t} d={d}><Toggle on={!!p[k]} onChange={v => setPref(k, v)} /></Row>
   const body: Record<string, ReactNode> = {
     Perfil: <><h3>Perfil</h3>
@@ -191,13 +192,17 @@ export function SettingsModal({ section }: { section: string }) {
     'Aplicación de escritorio': <><h3>Aplicación de escritorio</h3><T k="startup" t="Iniciar con el sistema" /><T k="tray" t="Mantener CAS en ejecución en la bandeja del sistema" /><T k="quick" t="Entrada rápida" d="Atajo: Ctrl+Alt+Espacio" /><T k="autoUpdate" t="Actualizaciones automáticas" /><Row t="Versión" d="19.28495.1"><button className="btn" onClick={() => toast('Estás al día')}>Buscar actualizaciones</button></Row><TrustedFolders /></>,
   }
   const cur = section === 'Modelos' ? 'Proveedores' : section === 'desktop' ? 'Aplicación de escritorio' : section
-  const filt = (n: string) => !q || n.toLowerCase().includes(q.toLowerCase())
+  // Searching shows the real content of every section filtered; the navigation keeps the sections where something was found.
+  const searching = q.trim() !== ''
+  const filt = (n: string) => !searching || !found || found.includes(n)
+  const names = NAV.flat().map(item => item as unknown as string[]).map(item => item[0])
+  const open = (n: string) => { setQ(''); openModal({ k: 'settings', s: n }) }
   return <Overlay><div className="modal setm" role="dialog" aria-label="Configuración">
     <div className="hd"><span>Configuración</span><button className="ib" aria-label="Cerrar" onClick={closeModal}><Icon n="x" s={16} /></button></div>
     <div className="bd"><nav className="snav" aria-label="Secciones"><label className="srch"><Icon n="search" s={15} /><input placeholder="Buscar" value={q} onChange={e => setQ(e.target.value)} /></label>
-      {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => filt(n as string) && <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => openModal({ k: 'settings', s: n as string })}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
+      {NAV.map((g, i) => <div key={i}>{i > 0 && <hr />}{g.map(([n, ic]) => filt(n as string) && <button key={n as string} className={'row' + (n === cur ? ' on' : '')} onClick={() => open(n as string)}><Icon n={ic as string} s={16} /><span>{n}</span></button>)}</div>)}
       </nav>
-      <div className="scont">{body[cur]}</div></div></div></Overlay>
+      <div className="scont">{searching ? <SettingsResults query={q} sections={names.map(name => ({ name, content: body[name === 'Modelos' ? 'Proveedores' : name] }))} onFound={result => setFound(prev => prev && prev.join('|') === result.sections.join('|') ? prev : result.sections)} onOpen={open} /> : body[cur]}</div></div></div></Overlay>
 }
 
 function Form({ title, fields, ok, onOk, children }: { title: string; fields: { l: string; opt?: boolean; ph: string; area?: boolean; v?: string }[]; ok: string; onOk: (v: string[]) => void; children?: ReactNode }) {

@@ -106,6 +106,11 @@ En Code con modo Manual se piden edición y comando; «Permitir siempre» en una
 - **Tooltip del botón de la sidebar** alineado a la izquierda (`data-tipl`) para que no se corte.
 - **Barras de desplazamiento como Claude:** 12 px, pista transparente (mismo fondo que su contenedor), pulgar redondeado de 6 px (`#aaa` en claro, `--faint` en oscuro; `--muted` al pasar) y flechas arriba/abajo (izquierda/derecha en horizontales), con variante oscura. Reemplaza el `::-webkit-scrollbar` anterior.
 
+- **Reintentar un turno sin respuesta (ex Experimento 03):** icono «Reintentar» junto a la línea de estado de error o «Respuesta detenida.» (`.exec-status .ib`); deshabilitado, con «Hubo cambios: continuá con un mensaje nuevo», si el turno pidió write, edit o powershell. Acción `retryfail`.
+- **Sin carpeta:** el selector del Composer muestra «Sin carpeta» (antes «Empezar desde cero»); la opción «Empezar desde cero» del menú se conserva. La barra lateral sigue agrupando como «Sin proyecto».
+- **Guardar como entorno:** entrada del menú de la sesión Code para una sesión sin carpeta (modal «Guardar como entorno»). En el prototipo solo crea el entorno simulado; en CAS conserva la carpeta propia de la sesión.
+- **Búsqueda de Configuración (pendiente):** CAS busca ahora en títulos, descripciones y controles de todas las secciones («No se encontraron configuraciones» si no hay coincidencias). El prototipo sigue filtrando solo por nombre de sección hasta recibir las referencias visuales; es una diferencia registrada, no una regresión de CAS.
+
 ## Experimentos en curso
 Ninguno. La sección «EXPERIMENTOS» del HTML está vacía.
 

@@ -1,0 +1,4 @@
+.scont .sres-hide{display:none!important}
+.scont .sres-cat{display:block;margin:26px 0 8px;padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;text-align:left}
+.scont section[data-section]:first-child .sres-cat{margin-top:0}
+.scont .sres-cat:hover{color:var(--fg)}
